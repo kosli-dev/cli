@@ -109,6 +109,7 @@ add_test_tag:
 build_release: check_dirty add_test_tag
 	rm -rf dist/
 	goreleaser release --skip=publish,changelog --verbose
+	bash scripts/npm-publish.sh 0.0.99 --dry-run
 	@git tag -d v0.0.99 2> /dev/null || true
 
 clean: ## Clean build artefacts
