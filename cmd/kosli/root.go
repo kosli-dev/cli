@@ -610,7 +610,7 @@ func newRootCmd(out, errOut io.Writer, args []string) (*cobra.Command, error) {
 				return err
 			}
 
-			if err := validateHost(global.Host); err != nil {
+			if err := validateHost(global.Host, global.HttpProxy); err != nil {
 				return err
 			}
 

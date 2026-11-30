@@ -37,7 +37,7 @@ func TestValidateHost(t *testing.T) {
 		{name: "unparseable", host: "http://[::1", refused: "http://[::1"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateHost(tt.host)
+			err := validateHost(tt.host, "")
 			if tt.refused == "" {
 				require.NoError(t, err)
 				return
@@ -45,6 +45,13 @@ func TestValidateHost(t *testing.T) {
 			require.EqualError(t, err, "host ["+tt.refused+"] must start with https://. Only localhost and loopback addresses may use http://. Set the host with --host, KOSLI_HOST or 'kosli config --host https://...'")
 		})
 	}
+}
+
+func TestValidateHostWithAProxy(t *testing.T) {
+	const proxy = "http://proxy.example:3128"
+	require.NoError(t, validateHost("https://app.kosli.com", proxy))
+	require.EqualError(t, validateHost("https://app.kosli.com,http://localhost:8001", proxy),
+		"host [http://localhost:8001] uses http://, which cannot be combined with --http-proxy: the proxy would receive the API token in clear text. Use an https:// host or unset the proxy")
 }
 
 func TestCommandsRefuseAnInsecureHost(t *testing.T) {
@@ -61,6 +68,8 @@ func TestCommandsRefuseAnInsecureHost(t *testing.T) {
 		{name: "no scheme", cmd: "list flows --host kosli.example --api-token secret --org o", refused: true},
 		{name: "flag repairs a config file host", cmd: "version --config-file testdata/config/http-host.yaml --host https://kosli.example"},
 		{name: "env var repairs a config file host", cmd: "version --config-file testdata/config/http-host.yaml", env: map[string]string{"KOSLI_HOST": "https://kosli.example"}},
+		{name: "http host through a proxy", cmd: "version --host http://localhost:8001 --http-proxy http://proxy.example:3128", refused: true},
+		{name: "https host through a proxy", cmd: "version --host https://kosli.example --http-proxy http://proxy.example:3128"},
 		{name: "https", cmd: "version --host https://kosli.example"},
 		{name: "local development", cmd: "version --host http://localhost:8001"},
 	} {
@@ -70,7 +79,8 @@ func TestCommandsRefuseAnInsecureHost(t *testing.T) {
 			}
 			_, _, _, _, err := executeCommandC(tt.cmd)
 			if tt.refused {
-				require.ErrorContains(t, err, "must start with https://")
+				require.ErrorContains(t, err, "https://")
+				require.ErrorContains(t, err, "host [")
 			} else {
 				require.NoError(t, err)
 			}
@@ -94,5 +104,24 @@ func TestMultiHostSendsNothingWhenOneHostIsInsecure(t *testing.T) {
 	_, _, err := runMultiHost(args)
 
 	require.ErrorContains(t, err, "[http://other.example]\n[kosli list flows cli-version="+version.GetVersion()+"] host [http://other.example] must start with https://")
+	require.Zero(t, requests.Load())
+}
+
+func TestMultiHostSendsNothingWhenAnHTTPHostMeetsAProxy(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		_, _ = w.Write([]byte("[]"))
+	}))
+	defer server.Close()
+
+	args := []string{"kosli", "list", "flows", "--org", "o", "--http-proxy=" + server.URL,
+		"--host=https://kosli.example," + server.URL, "--api-token=one,two"}
+	defer func(original []string) { os.Args = original }(os.Args)
+	os.Args = args
+
+	_, _, err := runMultiHost(args)
+
+	require.ErrorContains(t, err, "cannot be combined with --http-proxy")
 	require.Zero(t, requests.Load())
 }
