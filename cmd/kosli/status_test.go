@@ -22,7 +22,7 @@ func (suite *StatusTestSuite) TestStatusCmd() {
 		},
 		{
 			name:      "assert fail",
-			cmd:       "status --assert --host 123",
+			cmd:       "status --assert --host http://localhost:1",
 			wantError: true,
 		},
 	}

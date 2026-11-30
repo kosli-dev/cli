@@ -51,6 +51,18 @@ func runMultiHost(args []string) (string, string, error) {
 
 	opts := getMultiOpts()
 
+	// Checked before the first call so an insecure host later in the list stops
+	// the earlier hosts being sent anything.
+	for _, host := range opts.hosts {
+		// An empty element is refused by its own call, as an empty flag value.
+		if host == "" {
+			continue
+		}
+		if err := validateHost(host); err != nil {
+			return "", "", err
+		}
+	}
+
 	argsAppendHostApiTokenFlags := func(n int) []string {
 		// Return args appended with the [n]th host/api-token.
 		// No need to strip existing --host/--api-token flags from args
