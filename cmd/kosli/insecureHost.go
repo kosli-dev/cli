@@ -13,7 +13,7 @@ import (
 func validateHost(hosts string) error {
 	for _, host := range strings.Split(hosts, ",") {
 		if !isSecureHost(host) {
-			return fmt.Errorf("host [%s] must start with https://. Only localhost, 127.0.0.1 and [::1] may use http://", host)
+			return fmt.Errorf("host [%s] must start with https://. Only localhost and loopback addresses may use http://. Set the host with --host, KOSLI_HOST or 'kosli config --host https://...'", host)
 		}
 	}
 	return nil

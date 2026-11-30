@@ -298,7 +298,7 @@ func HelpStatusLines() []string {
 		"  -a, --api-token string      The Kosli API token.",
 		"  -c, --config-file string    [optional] The Kosli config file path. (default \"kosli\")",
 		"      --debug                 [optional] Print debug logs to stdout. A boolean flag https://docs.kosli.com/faq/#boolean-flags (default false)",
-		"  -H, --host string           [defaulted] The Kosli endpoint. Must start with https://, unless it is localhost, 127.0.0.1 or [::1]. (default \"https://app.kosli.com\")",
+		"  -H, --host string           [defaulted] The Kosli endpoint. Must start with https://, unless it is localhost or a loopback address such as 127.0.0.1. (default \"https://app.kosli.com\")",
 		"  -r, --max-api-retries int   [defaulted] How many times should API calls be retried when the API host is not reachable. (default 3)",
 		"      --org string            The Kosli organization.",
 		"",

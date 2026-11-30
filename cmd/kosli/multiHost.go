@@ -51,18 +51,6 @@ func runMultiHost(args []string) (string, string, error) {
 
 	opts := getMultiOpts()
 
-	// Checked before the first call so an insecure host later in the list stops
-	// the earlier hosts being sent anything.
-	for _, host := range opts.hosts {
-		// An empty element is refused by its own call, as an empty flag value.
-		if host == "" {
-			continue
-		}
-		if err := validateHost(host); err != nil {
-			return "", "", err
-		}
-	}
-
 	argsAppendHostApiTokenFlags := func(n int) []string {
 		// Return args appended with the [n]th host/api-token.
 		// No need to strip existing --host/--api-token flags from args
@@ -70,6 +58,24 @@ func runMultiHost(args []string) (string, string, error) {
 		hostFlag := fmt.Sprintf("--host=%s", opts.hosts[n])
 		apiTokenFlag := fmt.Sprintf("--api-token=%s", opts.apiTokens[n])
 		return append(args, hostFlag, apiTokenFlag)
+	}
+
+	// Checked before the first call so an insecure host later in the list stops
+	// the earlier hosts being sent anything.
+	for i, host := range opts.hosts {
+		// An empty element is refused by its own call, as an empty flag value.
+		if host == "" {
+			continue
+		}
+		if hostErr := validateHost(host); hostErr != nil {
+			// The refused host's own call fails before sending anything, and
+			// words the error as every other command error is worded.
+			_, stdErr, err := runBufferedInnerMain(argsAppendHostApiTokenFlags(i))
+			if err == nil {
+				err = hostErr
+			}
+			return "", stdErr, fmt.Errorf("[%s]\n%w", host, err)
+		}
 	}
 
 	args0 := argsAppendHostApiTokenFlags(0)

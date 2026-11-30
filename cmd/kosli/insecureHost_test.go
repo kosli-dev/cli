@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/kosli-dev/cli/internal/version"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,6 +24,8 @@ func TestValidateHost(t *testing.T) {
 		{name: "localhost in upper case", host: "HTTP://LOCALHOST:8001"},
 		{name: "IPv4 loopback", host: "http://127.0.0.1:18765"},
 		{name: "IPv6 loopback", host: "http://[::1]:8001"},
+		{name: "another address in 127.0.0.0/8", host: "http://127.0.0.2:8001"},
+		{name: "IPv4-mapped loopback", host: "http://[::ffff:127.0.0.1]:8001"},
 		{name: "http to a remote host", host: "http://kosli.example", refused: "http://kosli.example"},
 		{name: "http to a private address", host: "http://10.0.0.5:8001", refused: "http://10.0.0.5:8001"},
 		{name: "a name that only starts with localhost", host: "http://localhost.kosli.example", refused: "http://localhost.kosli.example"},
@@ -39,7 +42,7 @@ func TestValidateHost(t *testing.T) {
 				require.NoError(t, err)
 				return
 			}
-			require.EqualError(t, err, "host ["+tt.refused+"] must start with https://. Only localhost, 127.0.0.1 and [::1] may use http://")
+			require.EqualError(t, err, "host ["+tt.refused+"] must start with https://. Only localhost and loopback addresses may use http://. Set the host with --host, KOSLI_HOST or 'kosli config --host https://...'")
 		})
 	}
 }
@@ -56,6 +59,8 @@ func TestCommandsRefuseAnInsecureHost(t *testing.T) {
 		{name: "config file", cmd: "list flows --config-file testdata/config/http-host.yaml --api-token secret --org o", refused: true},
 		{name: "dry run", cmd: "create flow f --dry-run --host http://kosli.example --api-token secret --org o", refused: true},
 		{name: "no scheme", cmd: "list flows --host kosli.example --api-token secret --org o", refused: true},
+		{name: "flag repairs a config file host", cmd: "version --config-file testdata/config/http-host.yaml --host https://kosli.example"},
+		{name: "env var repairs a config file host", cmd: "version --config-file testdata/config/http-host.yaml", env: map[string]string{"KOSLI_HOST": "https://kosli.example"}},
 		{name: "https", cmd: "version --host https://kosli.example"},
 		{name: "local development", cmd: "version --host http://localhost:8001"},
 	} {
@@ -88,6 +93,6 @@ func TestMultiHostSendsNothingWhenOneHostIsInsecure(t *testing.T) {
 
 	_, _, err := runMultiHost(args)
 
-	require.ErrorContains(t, err, "host [http://other.example] must start with https://")
+	require.ErrorContains(t, err, "[http://other.example]\n[kosli list flows cli-version="+version.GetVersion()+"] host [http://other.example] must start with https://")
 	require.Zero(t, requests.Load())
 }
