@@ -54,7 +54,16 @@ func TestValidateHostWithAProxy(t *testing.T) {
 		"host [http://localhost:8001] uses http://, which cannot be combined with --http-proxy: the proxy would receive the API token in clear text. Use an https:// host or unset the proxy")
 }
 
+// keepKosliClient restores the shared client after a test whose command built
+// one with an --http-proxy, which later tests would otherwise send through.
+func keepKosliClient(t *testing.T) {
+	t.Helper()
+	original := kosliClient
+	t.Cleanup(func() { kosliClient = original })
+}
+
 func TestCommandsRefuseAnInsecureHost(t *testing.T) {
+	keepKosliClient(t)
 	for _, tt := range []struct {
 		name    string
 		cmd     string
@@ -108,6 +117,7 @@ func TestMultiHostSendsNothingWhenOneHostIsInsecure(t *testing.T) {
 }
 
 func TestMultiHostSendsNothingWhenAnHTTPHostMeetsAProxy(t *testing.T) {
+	keepKosliClient(t)
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
