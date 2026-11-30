@@ -610,6 +610,9 @@ func newRootCmd(out, errOut io.Writer, args []string) (*cobra.Command, error) {
 				return err
 			}
 
+			// SPIKE (kosli-dev/cloud-capture#242): see login.go.
+			useStoredLogin(cmd)
+
 			if global.ApiToken == "DRY_RUN" {
 				global.DryRun = true
 			}
@@ -673,6 +676,7 @@ func newRootCmd(out, errOut io.Writer, args []string) (*cobra.Command, error) {
 		newTagCmd(out),
 		newDismissCmd(out),
 		newConfigCmd(out),
+		newLoginCmd(out),
 		newAttachPolicyCmd(out),
 		newDetachPolicyCmd(out),
 		newEvaluateCmd(out),
