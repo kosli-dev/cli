@@ -130,7 +130,7 @@ Paths the list already matches stay excluded whatever is later added there, so k
 	artifactName                    = "[optional] Artifact display name, if different from file, image or directory name."
 	artifactDisplayName             = "[optional] Artifact display name, if different from file, image or directory name."
 	orgFlag                         = "The Kosli organization."
-	hostFlag                        = "[defaulted] The Kosli endpoint."
+	hostFlag                        = "[defaulted] The Kosli endpoint. Must start with https://, unless it is localhost or a loopback address such as 127.0.0.1."
 	httpProxyFlag                   = "[optional] The HTTP proxy URL including protocol and port number. e.g. 'http://proxy-server-ip:proxy-port'"
 	dryRunFlag                      = "[optional] Run in dry-run mode. When enabled, no data is sent to Kosli and the CLI exits with 0 exit code regardless of any errors."
 	maxAPIRetryFlag                 = "[defaulted] How many times should API calls be retried when the API host is not reachable."
@@ -608,6 +608,10 @@ func newRootCmd(out, errOut io.Writer, args []string) (*cobra.Command, error) {
 			// You can bind cobra and viper in a few locations, but PersistencePreRunE on the root command works well
 			err := initialize(cmd, out, errOut)
 			if err != nil {
+				return err
+			}
+
+			if err := validateHost(global.Host, global.HttpProxy); err != nil {
 				return err
 			}
 

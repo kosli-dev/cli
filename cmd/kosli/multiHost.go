@@ -60,6 +60,24 @@ func runMultiHost(args []string) (string, string, error) {
 		return append(args, hostFlag, apiTokenFlag)
 	}
 
+	// Checked before the first call so an insecure host later in the list stops
+	// the earlier hosts being sent anything.
+	for i, host := range opts.hosts {
+		// An empty element is refused by its own call, as an empty flag value.
+		if host == "" {
+			continue
+		}
+		if hostErr := validateHost(host, opts.httpProxy); hostErr != nil {
+			// The refused host's own call fails before sending anything, and
+			// words the error as every other command error is worded.
+			_, stdErr, err := runBufferedInnerMain(argsAppendHostApiTokenFlags(i))
+			if err == nil {
+				err = hostErr
+			}
+			return "", stdErr, fmt.Errorf("[%s]\n%w", host, err)
+		}
+	}
+
 	args0 := argsAppendHostApiTokenFlags(0)
 	stdOut, stdErr, err0 := runBufferedInnerMain(args0)
 
@@ -164,6 +182,7 @@ func moveDeprecationNoticeToStderr(c *cobra.Command, stdout, stderr string) (str
 type MultiOpts struct {
 	hosts     []string
 	apiTokens []string
+	httpProxy string
 	debug     bool
 	// buildCommand is set for attest artifact with a build command; see runsPerHost.
 	buildCommand bool
@@ -238,6 +257,7 @@ func getMultiOpts() MultiOpts {
 	return MultiOpts{
 		hosts:        strings.Split(global.Host, ","),
 		apiTokens:    strings.Split(global.ApiToken, ","),
+		httpProxy:    global.HttpProxy,
 		debug:        global.Debug,
 		buildCommand: buildCommand,
 	}

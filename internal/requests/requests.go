@@ -162,6 +162,8 @@ func NewKosliClient(httpProxyURL string, maxAPIRetries int, debug bool, logger *
 		retryClient.Logger = nil // this silences logging each individual attempt
 	}
 
+	retryClient.HTTPClient.Transport.(*http.Transport).DialContext = loopbackGuardDialer().DialContext
+
 	client := retryClient.StandardClient() // return a standard *http.Client from the retryable client
 	if httpProxyURL != "" {
 		proxyURL, err := url.Parse(httpProxyURL)
@@ -181,7 +183,9 @@ func NewKosliClient(httpProxyURL string, maxAPIRetries int, debug bool, logger *
 	}
 	// Wrapped below the retry client, since its inner http.Client is the one
 	// that follows redirects.
-	retryClient.HTTPClient.Transport = &usageHeaderTransport{next: retryClient.HTTPClient.Transport, client: c}
+	retryClient.HTTPClient.Transport = &loopbackOnlyTransport{
+		next: &usageHeaderTransport{next: retryClient.HTTPClient.Transport, client: c},
+	}
 	return c, nil
 }
 
@@ -623,6 +627,9 @@ func conflictRetryAfter(resp *http.Response) (time.Duration, bool) {
 func customCheckRetry(ctx context.Context, resp *http.Response, err error) (bool, error) {
 	// Get the default retry policy for errors and certain status codes.
 	// It will retry on 5xx, 429 (rate limit) and we add 409 (lock conflict) via a custom check.
+	if isNonLoopbackDialError(err) {
+		return false, err
+	}
 	shouldRetry, retryErr := retryablehttp.DefaultRetryPolicy(ctx, resp, err)
 	if retryErr != nil {
 		return false, retryErr
