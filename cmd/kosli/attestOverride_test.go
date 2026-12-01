@@ -123,10 +123,39 @@ func (suite *AttestOverrideCommandTestSuite) TestAttestOverrideCmd() {
 			goldenRegex: `(?s)THIS IS A DRY-RUN.*attestations/docs-cmd-test-user/attest-override/trail/test-123/override.*"attestation_name": "bar".*"reason": "r".*"new_compliance_status": true.*"original_attestation_type": "generic"`,
 		},
 		{
+			name:        "dry-run with --control prints the control in the payload",
+			cmd:         fmt.Sprintf("attest override --name bar --reason r --original-attestation-type system:decision --control RCTL-043 --new-compliance-status=true --dry-run %s", suite.defaultKosliArguments),
+			goldenRegex: `(?s)THIS IS A DRY-RUN.*"original_attestation_type": "system:decision".*"control": "RCTL-043"`,
+		},
+		{
+			wantError: true,
+			name:      "fails when --control is given for an attestation that is not a decision",
+			cmd:       fmt.Sprintf("attest override --name bar --reason r --original-attestation-type generic --control RCTL-043 --new-compliance-status=true %s", suite.defaultKosliArguments),
+			golden:    "Error: --control is only allowed when --original-attestation-type is system:decision\n",
+		},
+		{
 			wantError: true,
 			name:      "fails when annotation key is invalid",
 			cmd:       fmt.Sprintf("attest override --name bar --reason r --original-attestation-type generic --new-compliance-status=true --annotate foo.baz=bar %s", suite.defaultKosliArguments),
 			golden:    "Error: --annotate flag should be in the format key=value. Invalid key: 'foo.baz'. Key can only contain [A-Za-z0-9_]\n",
+		},
+	}
+
+	runTestCmd(suite.T(), tests)
+}
+
+func (suite *AttestOverrideCommandTestSuite) TestAttestOverrideOfDecisionNeverReportedCmd() {
+	flowName := "attest-override-decision"
+	CreateControl(global.Org, "RCTL-043", "Test Control", suite.T())
+	CreateFlowWithTemplate(flowName, "testdata/decision_template.yml", suite.T())
+	BeginTrail(suite.trailName, flowName, "", suite.T())
+	arguments := fmt.Sprintf(" --flow %s --trail %s --repo-root ../.. --host %s --org %s --api-token %s", flowName, suite.trailName, global.Host, global.Org, global.ApiToken)
+
+	tests := []cmdTestCase{
+		{
+			name:   "can override a decision that was never reported, naming its control",
+			cmd:    fmt.Sprintf("attest override --name release-approval --reason 'approved in the board meeting' --original-attestation-type system:decision --control RCTL-043 --new-compliance-status=true %s", arguments),
+			golden: "attestation 'release-approval' has been overridden in trail: test-123\n",
 		},
 	}
 
