@@ -188,13 +188,17 @@ jobs:
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
-          distribution: goreleaser-pro
+          distribution: goreleaser
           version: '~> v2' # latest
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FURY_TOKEN: ${{ secrets.FURY_TOKEN }}
-          GORELEASER_KEY: ${{ secrets.KOSLI_GORELEASERPRO }}
+
+      # The build post-hooks in .goreleaser.yml have already copied each
+      # binary into npm/cli-*/bin.
+      - name: Pack and publish npm packages
+        run: bash scripts/npm-publish.sh "${GITHUB_REF_NAME#v}"
 
       - name: Copy npm packages into dist for provenance
         run: find npm -name "*.tgz" -exec cp {} dist/ \;
