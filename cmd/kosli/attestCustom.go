@@ -24,7 +24,10 @@ const attestCustomShortDesc = `Report a custom attestation to an artifact or a t
 
 const attestCustomLongDesc = attestCustomShortDesc + `
 The name of the custom attestation type is specified using the ^--type^ flag.
-The path to the JSON file the custom type will evaluate is specified using the ^--attestation-data^ flag.
+The path to the JSON or YAML file the custom type will evaluate is specified using the ^--attestation-data^ flag.
+A ^.yaml^ or ^.yml^ file is converted to JSON before it is sent: dates and timestamps stay strings exactly as written,
+^yes^, ^no^, ^on^ and ^off^ stay strings, and aliases and merge keys are resolved. Duplicate keys are an error.
+A YAML file with several documents needs ^--attestation-data-as-list^, which sends the documents as a JSON list.
 ` + attestationBindingDesc + `
 
 ` + kosliIgnoreDesc + `
@@ -83,6 +86,17 @@ kosli attest custom \
 	--flow yourFlowName \
 	--trail yourTrailName \
 	--attachments yourAttachmentPathName \
+	--api-token yourAPIToken \
+	--org yourOrgName
+
+# report a custom attestation about a trail from a multi-document YAML file (sent as a JSON list, one item per document):
+kosli attest custom \
+	--type customTypeName \
+	--name yourAttestationName \
+	--attestation-data yourYamlFilePath \
+	--attestation-data-as-list \
+	--flow yourFlowName \
+	--trail yourTrailName \
 	--api-token yourAPIToken \
 	--org yourOrgName
 `
