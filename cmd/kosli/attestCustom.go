@@ -156,7 +156,7 @@ func (o *attestCustomOptions) run(args []string) error {
 		return err
 	}
 
-	o.payload.AttestationData, err = LoadJsonData(o.attestationDataFile)
+	o.payload.AttestationData, err = LoadAttestationData(o.attestationDataFile)
 	if err != nil {
 		return fmt.Errorf("failed to load attestation data. %s", err)
 	}

@@ -159,6 +159,16 @@ func (suite *AttestCustomCommandTestSuite) TestAttestCustomCmd() {
 			golden:    "Error: --annotate flag should be in the format key=value. Invalid key: 'foo.baz'. Key can only contain [A-Za-z0-9_]\n",
 		},
 		{
+			name:   "can attest custom with YAML attestation data",
+			cmd:    fmt.Sprintf("attest custom --name bar --attestation-data testdata/person-type-data-example.yaml %s", suite.defaultKosliArguments),
+			golden: "custom:person attestation 'bar' is reported to trail: test-321\n",
+		},
+		{
+			name:        "dry-run prints YAML attestation data as the converted JSON",
+			cmd:         fmt.Sprintf("attest custom --name bar --attestation-data testdata/person-type-data-example.yaml --dry-run %s", suite.defaultKosliArguments),
+			goldenRegex: `(?s)"attestation_data": \{\s+"age": 34,\s+"born": "1990-05-17",\s+"name": "Jane"\s+\}`,
+		},
+		{
 			wantError: true,
 			name:      "fails when --name has invalid dot format",
 			cmd:       fmt.Sprintf("attest custom --name .foo %s", suite.defaultKosliArguments),
