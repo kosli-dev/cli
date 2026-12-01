@@ -162,6 +162,46 @@ func (suite *AttestOverrideCommandTestSuite) TestAttestOverrideOfDecisionNeverRe
 	runTestCmd(suite.T(), tests)
 }
 
+func (suite *AttestOverrideCommandTestSuite) TestAttestOverrideTakesEffectOnTheTrail() {
+	slot := "compliance_status.attestations_statuses.[0]"
+	getTrail := fmt.Sprintf("get trail %s --flow %s --output json --host %s --org %s --api-token %s", suite.trailName, suite.flowName, global.Host, global.Org, global.ApiToken)
+
+	tests := []cmdTestCase{
+		{
+			name:   "a failed trail attestation is reported",
+			cmd:    fmt.Sprintf("attest generic --name bar --compliant=false %s", suite.defaultKosliArguments),
+			golden: "generic attestation 'bar' is reported to trail: test-123\n",
+		},
+		{
+			name: "the slot is non-compliant and is not an override",
+			cmd:  getTrail,
+			goldenJson: []jsonCheck{
+				{slot + ".attestation_name", "bar"},
+				{slot + ".is_compliant", false},
+				{slot + ".is_override", false},
+			},
+		},
+		{
+			name:   "the failed attestation is overridden as compliant",
+			cmd:    fmt.Sprintf("attest override --name bar --reason 'manual review' --original-attestation-type generic --new-compliance-status=true %s", suite.defaultKosliArguments),
+			golden: "attestation 'bar' has been overridden in trail: test-123\n",
+		},
+		{
+			name: "the slot is compliant, and is the override of the attestation that failed",
+			cmd:  getTrail,
+			goldenJson: []jsonCheck{
+				{slot + ".attestation_name", "bar"},
+				{slot + ".attestation_type", "generic"},
+				{slot + ".is_compliant", true},
+				{slot + ".is_override", true},
+				{slot + ".original_attestation_id", "not-nil"},
+			},
+		},
+	}
+
+	runTestCmd(suite.T(), tests)
+}
+
 func TestAttestOverrideCommandTestSuite(t *testing.T) {
 	suite.Run(t, new(AttestOverrideCommandTestSuite))
 }
