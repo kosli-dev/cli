@@ -468,7 +468,11 @@ func LoadOptionalJsonData(filepath string) (any, error) {
 // LoadAttestationData loads the data of a custom attestation from a JSON or
 // YAML file. The extension picks the format, and YAML is converted to the
 // JSON value it describes.
-func LoadAttestationData(path string) (any, error) {
+//
+// A file holds a stream of documents: any number in YAML, exactly one in
+// JSON. With asList the data is the list of those documents, otherwise the
+// file must hold exactly one document and the data is that document.
+func LoadAttestationData(path string, asList bool) (any, error) {
 	var documents []any
 	format := "JSON"
 	switch strings.ToLower(filepath.Ext(path)) {
@@ -490,9 +494,12 @@ func LoadAttestationData(path string) (any, error) {
 		documents = []any{document}
 	}
 
+	if asList {
+		return documents, nil
+	}
 	switch len(documents) {
 	case 0:
-		return nil, fmt.Errorf("%s contains no %s documents", path, format)
+		return nil, fmt.Errorf("%s contains no %s documents. Use --attestation-data-as-list to send an empty list", path, format)
 	case 1:
 		return documents[0], nil
 	default:

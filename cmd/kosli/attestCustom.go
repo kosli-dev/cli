@@ -15,8 +15,9 @@ type CustomAttestationPayload struct {
 
 type attestCustomOptions struct {
 	*CommonAttestationOptions
-	attestationDataFile string
-	payload             CustomAttestationPayload
+	attestationDataFile   string
+	attestationDataAsList bool
+	payload               CustomAttestationPayload
 }
 
 const attestCustomShortDesc = `Report a custom attestation to an artifact or a trail in a Kosli flow. `
@@ -141,6 +142,7 @@ func newAttestCustomCmd(out io.Writer) *cobra.Command {
 	addAttestationFlags(cmd, o.CommonAttestationOptions, o.payload.CommonAttestationPayload, ci)
 	cmd.Flags().StringVar(&o.payload.TypeName, "type", "", attestationCustomTypeNameFlag)
 	cmd.Flags().StringVar(&o.attestationDataFile, "attestation-data", "", attestationCustomDataFileFlag)
+	cmd.Flags().BoolVar(&o.attestationDataAsList, "attestation-data-as-list", false, attestationCustomDataAsListFlag)
 
 	err := RequireFlags(cmd, []string{"type", "attestation-data", "flow", "trail", "name"})
 	if err != nil {
@@ -156,7 +158,7 @@ func (o *attestCustomOptions) run(args []string) error {
 		return err
 	}
 
-	o.payload.AttestationData, err = LoadAttestationData(o.attestationDataFile)
+	o.payload.AttestationData, err = LoadAttestationData(o.attestationDataFile, o.attestationDataAsList)
 	if err != nil {
 		return fmt.Errorf("failed to load attestation data. %s", err)
 	}

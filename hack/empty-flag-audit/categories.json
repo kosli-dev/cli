@@ -7,6 +7,7 @@
  "assume-yes": "switch",
  "attachments": "identity",
  "attestation-data": "identity",
+ "attestation-data-as-list": "switch",
  "attestation-id": "identity",
  "attestations": "filter",
  "aws-key-id": "credentials",

@@ -1,0 +1,55 @@
+[
+  {
+    "apiVersion": "backstage.io/v1alpha1",
+    "kind": "System",
+    "metadata": {
+      "name": "checkout",
+      "description": "Everything a shopper touches between basket and receipt"
+    },
+    "spec": {
+      "owner": "team-payments"
+    }
+  },
+  {
+    "apiVersion": "backstage.io/v1alpha1",
+    "kind": "Component",
+    "metadata": {
+      "name": "checkout-api",
+      "annotations": {
+        "github.com/project-slug": "example/checkout-api"
+      }
+    },
+    "spec": {
+      "type": "service",
+      "lifecycle": "production",
+      "owner": "team-payments",
+      "system": "checkout"
+    }
+  },
+  {
+    "apiVersion": "backstage.io/v1alpha1",
+    "kind": "Component",
+    "metadata": {
+      "name": "receipt-mailer",
+      "annotations": {
+        "github.com/project-slug": "example/receipt-mailer"
+      }
+    },
+    "spec": {
+      "type": "service",
+      "lifecycle": "experimental",
+      "system": "checkout"
+    }
+  },
+  {
+    "apiVersion": "backstage.io/v1alpha1",
+    "kind": "Group",
+    "metadata": {
+      "name": "team-payments"
+    },
+    "spec": {
+      "type": "team",
+      "children": []
+    }
+  }
+]
