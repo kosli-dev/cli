@@ -7,6 +7,7 @@ import (
 	"io"
 	urlPackage "net/url"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -462,6 +463,48 @@ func LoadOptionalJsonData(filepath string) (any, error) {
 		return nil, nil
 	}
 	return LoadJsonData(filepath)
+}
+
+// LoadAttestationData loads the data of a custom attestation from a JSON or
+// YAML file. The extension picks the format, and YAML is converted to the
+// JSON value it describes.
+//
+// A file holds a stream of documents: any number in YAML, exactly one in
+// JSON. With asList the data is the list of those documents, otherwise the
+// file must hold exactly one document and the data is that document.
+func LoadAttestationData(path string, asList bool) (any, error) {
+	var documents []any
+	format := "JSON"
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".yaml", ".yml":
+		format = "YAML"
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		documents, err = utils.YAMLDocuments(content)
+		if err != nil {
+			return nil, fmt.Errorf("%s does not contain valid YAML: %w", path, err)
+		}
+	default:
+		document, err := LoadJsonData(path)
+		if err != nil {
+			return nil, err
+		}
+		documents = []any{document}
+	}
+
+	if asList {
+		return documents, nil
+	}
+	switch len(documents) {
+	case 0:
+		return nil, fmt.Errorf("%s contains no %s documents. Use --attestation-data-as-list to send an empty list", path, format)
+	case 1:
+		return documents[0], nil
+	default:
+		return nil, fmt.Errorf("%s contains %d %s documents. Use --attestation-data-as-list to send them as a list", path, len(documents), format)
+	}
 }
 
 // ValidateArtifactArg validates the artifact name or path argument

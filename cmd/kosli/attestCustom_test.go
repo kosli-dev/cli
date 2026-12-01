@@ -159,6 +159,37 @@ func (suite *AttestCustomCommandTestSuite) TestAttestCustomCmd() {
 			golden:    "Error: --annotate flag should be in the format key=value. Invalid key: 'foo.baz'. Key can only contain [A-Za-z0-9_]\n",
 		},
 		{
+			name:   "can attest custom with YAML attestation data",
+			cmd:    fmt.Sprintf("attest custom --name bar %s --attestation-data testdata/person-type-data-example.yaml", suite.defaultKosliArguments),
+			golden: "custom:person attestation 'bar' is reported to trail: test-321\n",
+		},
+		{
+			name:        "dry-run prints YAML attestation data as the converted JSON",
+			cmd:         fmt.Sprintf("attest custom --name bar %s --attestation-data testdata/person-type-data-example.yaml --dry-run", suite.defaultKosliArguments),
+			goldenRegex: `(?s)"attestation_data": \{\s+"age": 34,\s+"born": "1990-05-17",\s+"name": "Jane"\s+\}`,
+		},
+		{
+			wantError: true,
+			name:      "fails when a YAML file has several documents and --attestation-data-as-list is not set",
+			cmd:       fmt.Sprintf("attest custom --name bar %s --attestation-data testdata/backstage-catalog-info.yaml", suite.defaultKosliArguments),
+			golden:    "Error: failed to load attestation data. testdata/backstage-catalog-info.yaml contains 4 YAML documents. Use --attestation-data-as-list to send them as a list\n",
+		},
+		{
+			name:   "can attest custom with a multi-document YAML file as a list",
+			cmd:    fmt.Sprintf("attest custom --name bar %s --attestation-data testdata/backstage-catalog-info.yaml --attestation-data-as-list", suite.defaultKosliArguments),
+			golden: "custom:person attestation 'bar' is reported to trail: test-321\n",
+		},
+		{
+			name:        "dry-run prints a multi-document YAML file as a root-level list",
+			cmd:         fmt.Sprintf("attest custom --name bar %s --attestation-data testdata/backstage-catalog-info.yaml --attestation-data-as-list --dry-run", suite.defaultKosliArguments),
+			goldenRegex: `(?s)"attestation_data": \[\s+\{\s+"apiVersion": "backstage.io/v1alpha1",\s+"kind": "System",.*"kind": "Component",.*"kind": "Component",.*"kind": "Group",`,
+		},
+		{
+			name:        "dry-run wraps JSON attestation data in a list with --attestation-data-as-list",
+			cmd:         fmt.Sprintf("attest custom --name bar --attestation-data-as-list --dry-run %s", suite.defaultKosliArguments),
+			goldenRegex: `(?s)"attestation_data": \[\s+\{\s+"age": 34,\s+"name": "Jane"\s+\}\s+\]`,
+		},
+		{
 			wantError: true,
 			name:      "fails when --name has invalid dot format",
 			cmd:       fmt.Sprintf("attest custom --name .foo %s", suite.defaultKosliArguments),

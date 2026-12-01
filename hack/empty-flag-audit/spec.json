@@ -568,6 +568,7 @@
       "artifact-type",
       "attachments",
       "attestation-data",
+      "attestation-data-as-list",
       "commit",
       "description",
       "dry-run",
@@ -619,7 +620,8 @@
       "trail": "{trail}",
       "type": "{name}",
       "user-data": "cmd/kosli/testdata/person-schema.json",
-      "no-commit-info": "true"
+      "no-commit-info": "true",
+      "attestation-data-as-list": "true"
     },
     "setup": [
       {

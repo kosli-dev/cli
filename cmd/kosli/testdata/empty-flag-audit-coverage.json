@@ -119,6 +119,7 @@
   "artifact-type": "string",
   "attachments": "stringSlice",
   "attestation-data": "string",
+  "attestation-data-as-list": "bool",
   "commit": "string",
   "description": "string",
   "dry-run": "bool",
