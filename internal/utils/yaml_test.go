@@ -1,0 +1,106 @@
+package utils
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func yamlToJSON(t *testing.T, in string) string {
+	t.Helper()
+	docs, err := YAMLDocuments([]byte(in))
+	require.NoError(t, err)
+	out, err := json.Marshal(docs)
+	require.NoError(t, err)
+	return string(out)
+}
+
+// This table is the scalar conversion contract documented for users.
+func TestYAMLDocumentsScalars(t *testing.T) {
+	for _, tc := range []struct {
+		yaml string
+		json string
+	}{
+		{`d: 2026-12-01`, `[{"d":"2026-12-01"}]`},
+		{`t: 2026-12-01T10:00:00Z`, `[{"t":"2026-12-01T10:00:00Z"}]`},
+		{`t: !!timestamp 2026-12-01`, `[{"t":"2026-12-01"}]`},
+		{`v: 1.10`, `[{"v":1.1}]`},
+		{`v: "1.10"`, `[{"v":"1.10"}]`},
+		{`c: NO`, `[{"c":"NO"}]`},
+		{`e: yes`, `[{"e":"yes"}]`},
+		{`e: no`, `[{"e":"no"}]`},
+		{`e: on`, `[{"e":"on"}]`},
+		{`e: off`, `[{"e":"off"}]`},
+		{`b: true`, `[{"b":true}]`},
+		{`n: ~`, `[{"n":null}]`},
+		{`i: 12345678901234567890`, `[{"i":12345678901234567890}]`},
+		{`i: -9223372036854775808`, `[{"i":-9223372036854775808}]`},
+		{`o: 0123`, `[{"o":83}]`},
+		{`o: "0123"`, `[{"o":"0123"}]`},
+		{`f: !!float 5`, `[{"f":5}]`},
+	} {
+		t.Run(tc.yaml, func(t *testing.T) {
+			require.Equal(t, tc.json, yamlToJSON(t, tc.yaml))
+		})
+	}
+}
+
+func TestYAMLDocumentsStructure(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		yaml string
+		json string
+	}{
+		{"aliases resolve", "a: &x [1, 2]\nb: *x", `[{"a":[1,2],"b":[1,2]}]`},
+		{"merge keys resolve", "base: &b {x: 1, y: 1}\nc:\n  <<: *b\n  y: 2", `[{"base":{"x":1,"y":1},"c":{"x":1,"y":2}}]`},
+		{"a quoted << is an ordinary key", `{"<<": 1}`, `[{"\u003c\u003c":1}]`},
+		{"scalar keys become strings as written", "1: a\n1.10: b\ntrue: c\n~: d\n2026-12-01: e\n0123: f", `[{"0123":"f","1":"a","1.10":"b","2026-12-01":"e","true":"c","~":"d"}]`},
+		{"an aliased scalar key becomes a string", "a: &k 1\n*k : b", `[{"1":"b","a":1}]`},
+		{"nested keys become strings", "a:\n  - 1: x", `[{"a":[{"1":"x"}]}]`},
+		{"a top-level list is one document", "- a\n- b", `[["a","b"]]`},
+		{"a top-level scalar is one document", "hello", `["hello"]`},
+		{"several documents keep file order", "a: 1\n---\nb: 2\n---\n- c", `[{"a":1},{"b":2},["c"]]`},
+		{"empty and null documents are dropped", "---\na: 1\n---\n---\n~\n---\nnull\n---\n# comment\n---\nb: 2\n", `[{"a":1},{"b":2}]`},
+		{"empty input has no documents", "", `[]`},
+		{"only separators has no documents", "---\n---\n", `[]`},
+		{"only comments has no documents", "# nothing\n", `[]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.json, yamlToJSON(t, tc.yaml))
+		})
+	}
+}
+
+func TestYAMLDocumentsNoDocumentsIsEmptyNotNil(t *testing.T) {
+	docs, err := YAMLDocuments(nil)
+	require.NoError(t, err)
+	require.NotNil(t, docs)
+	require.Empty(t, docs)
+}
+
+func TestYAMLDocumentsErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		yaml    string
+		wantErr string
+	}{
+		{"duplicate keys", "a: 1\na: 2", `line 2: mapping key "a" already defined at line 1`},
+		{"keys that collide once they are strings", "1: a\n\"1\": b", `line 2: mapping key "1" already defined at line 1`},
+		{"a list as a key", "[a, b]: c", "line 1: a mapping key must be a scalar, found a sequence"},
+		{"a mapping as a key", "x:\n  {a: b}: c", "line 2: a mapping key must be a scalar, found a mapping"},
+		{"an alias to a list as a key", "a: &k [1]\n*k : b", "line 2: a mapping key must be a scalar, found a sequence"},
+		{"an integer beyond uint64", "i: 123456789012345678901234567890", "line 1: integer 123456789012345678901234567890 does not fit in 64 bits; quote it to send it as a string"},
+		{"a negative integer beyond int64", "i: -9223372036854775809", "line 1: integer -9223372036854775809 does not fit in 64 bits; quote it to send it as a string"},
+		{"infinity", "f: .inf", "line 1: .inf has no JSON representation; quote it to send it as a string"},
+		{"negative infinity in a list", "- 1\n- -.Inf", "line 2: -.Inf has no JSON representation; quote it to send it as a string"},
+		{"not a number", "f: .nan", "line 1: .nan has no JSON representation; quote it to send it as a string"},
+		{"invalid yaml", "a: [1, 2", "yaml: "},
+		{"an error in a later document names the document", "a: 1\n---\nb: 1\nb: 2", "document 2: "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := YAMLDocuments([]byte(tc.yaml))
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}

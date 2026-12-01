@@ -1,0 +1,154 @@
+package utils
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"regexp"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	yamlStrTag       = "!!str"
+	yamlNullTag      = "!!null"
+	yamlFloatTag     = "!!float"
+	yamlTimestampTag = "!!timestamp"
+	yamlMergeTag     = "!!merge"
+)
+
+var yamlIntegerLiteral = regexp.MustCompile(`^[-+]?[0-9]+$`)
+
+// YAMLDocuments converts a YAML stream into one JSON-encodable value per
+// document, in stream order. Empty and null documents are dropped, so the
+// result can be empty but is never nil.
+//
+// Scalars follow the YAML 1.2 core schema, with one exception inherited from
+// yaml.v3: an integer with a leading zero is octal. Dates and timestamps stay
+// strings exactly as written, and scalar mapping keys become strings exactly
+// as written. Duplicate keys, non-scalar keys, and numbers that JSON cannot
+// carry exactly (integers beyond 64 bits, infinities, NaN) are errors.
+func YAMLDocuments(content []byte) ([]any, error) {
+	documents := []any{}
+	decoder := yaml.NewDecoder(bytes.NewReader(content))
+	for position := 1; ; position++ {
+		var document yaml.Node
+		err := decoder.Decode(&document)
+		if errors.Is(err, io.EOF) {
+			return documents, nil
+		}
+		if err != nil {
+			return nil, inYAMLDocument(position, err)
+		}
+		if isNullYAMLDocument(&document) {
+			continue
+		}
+		if err := prepareYAMLNode(&document); err != nil {
+			return nil, inYAMLDocument(position, err)
+		}
+		var value any
+		if err := document.Decode(&value); err != nil {
+			return nil, inYAMLDocument(position, err)
+		}
+		documents = append(documents, value)
+	}
+}
+
+func inYAMLDocument(position int, err error) error {
+	if position == 1 {
+		return err
+	}
+	return fmt.Errorf("document %d: %w", position, err)
+}
+
+func isNullYAMLDocument(document *yaml.Node) bool {
+	if len(document.Content) == 0 {
+		return true
+	}
+	root := document.Content[0]
+	return root.Kind == yaml.ScalarNode && root.ShortTag() == yamlNullTag
+}
+
+// prepareYAMLNode rewrites the tree so that decoding it into any gives a
+// value encoding/json can marshal without changing what the author wrote.
+// Alias nodes are not followed: their targets are visited where they are
+// anchored.
+func prepareYAMLNode(node *yaml.Node) error {
+	switch node.Kind {
+	case yaml.ScalarNode:
+		return prepareYAMLScalar(node)
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			key, err := yamlStringKey(node.Content[i])
+			if err != nil {
+				return err
+			}
+			node.Content[i] = key
+			if err := prepareYAMLNode(node.Content[i+1]); err != nil {
+				return err
+			}
+		}
+	case yaml.DocumentNode, yaml.SequenceNode:
+		for _, child := range node.Content {
+			if err := prepareYAMLNode(child); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func prepareYAMLScalar(node *yaml.Node) error {
+	switch node.ShortTag() {
+	case yamlTimestampTag:
+		// yaml.v3 would decode this to a time.Time, which marshals as a
+		// full RFC 3339 timestamp even when only a date was written.
+		node.Tag = yamlStrTag
+	case yamlFloatTag:
+		// yaml.v3 resolves an integer that overflows 64 bits to a float.
+		explicitlyTagged := node.Style&yaml.TaggedStyle != 0
+		if !explicitlyTagged && yamlIntegerLiteral.MatchString(strings.ReplaceAll(node.Value, "_", "")) {
+			return fmt.Errorf("line %d: integer %s does not fit in 64 bits; quote it to send it as a string", node.Line, node.Value)
+		}
+		var value float64
+		if err := node.Decode(&value); err != nil {
+			return err
+		}
+		if math.IsInf(value, 0) || math.IsNaN(value) {
+			return fmt.Errorf("line %d: %s has no JSON representation; quote it to send it as a string", node.Line, node.Value)
+		}
+	}
+	return nil
+}
+
+// yamlStringKey returns the node to use as a mapping key in place of key, so
+// that every mapping decodes to a map[string]any.
+func yamlStringKey(key *yaml.Node) (*yaml.Node, error) {
+	target := key
+	if key.Kind == yaml.AliasNode {
+		target = key.Alias
+	}
+	if target.Kind != yaml.ScalarNode {
+		return nil, fmt.Errorf("line %d: a mapping key must be a scalar, found %s", key.Line, yamlKindName(target.Kind))
+	}
+	switch target.ShortTag() {
+	case yamlStrTag, yamlMergeTag:
+		return key, nil
+	}
+	// A copy, because an aliased key's target may also be used as a value.
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: yamlStrTag, Value: target.Value, Line: key.Line, Column: key.Column}, nil
+}
+
+func yamlKindName(kind yaml.Kind) string {
+	switch kind {
+	case yaml.SequenceNode:
+		return "a sequence"
+	case yaml.MappingNode:
+		return "a mapping"
+	default:
+		return "a non-scalar node"
+	}
+}
