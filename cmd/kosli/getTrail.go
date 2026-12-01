@@ -276,15 +276,16 @@ func writeAttestationTable(b *strings.Builder, attestations []any, trailURL stri
 		}
 		status, _ := att["status"].(string)
 		unexpected, _ := att["unexpected"].(bool)
-		fmt.Fprintf(b, "| %s | %s |\n", name, mdAttestationCompliance(status, att["is_compliant"], unexpected))
+		isOverride, _ := att["is_override"].(bool)
+		fmt.Fprintf(b, "| %s | %s |\n", name, mdAttestationCompliance(status, att["is_compliant"], isOverride, unexpected))
 	}
 }
 
 // mdAttestationCompliance maps an attestation's compliance to a glanceable emoji
 // label, covering every status the server produces: MISSING (not yet reported),
-// COMPLETE with is_compliant true/false, and the unexpected flag (reported but
-// not expected by the template).
-func mdAttestationCompliance(status string, isCompliant any, unexpected bool) string {
+// COMPLETE with is_compliant true/false, an override as the newest attestation,
+// and the unexpected flag (reported but not expected by the template).
+func mdAttestationCompliance(status string, isCompliant any, isOverride bool, unexpected bool) string {
 	var label string
 	switch status {
 	case "MISSING":
@@ -299,6 +300,9 @@ func mdAttestationCompliance(status string, isCompliant any, unexpected bool) st
 		} else {
 			label = "⏳ pending"
 		}
+	}
+	if isOverride {
+		label += " (override)"
 	}
 	if unexpected {
 		label += " (+)"
@@ -436,11 +440,7 @@ func eventFields(event any) (trailEventFields, error) {
 	eventDescription := ""
 	eventCompliance := ""
 	if isCompliant, ok := eventMap["is_compliant"].(bool); ok {
-		if isCompliant {
-			eventCompliance = "compliant"
-		} else if !isCompliant {
-			eventCompliance = "non-compliant"
-		}
+		eventCompliance = complianceLabel(isCompliant)
 	}
 
 	eventCommit := ""
@@ -479,6 +479,20 @@ func eventFields(event any) (trailEventFields, error) {
 		if id, ok := eventMap["attestation_id"].(string); ok {
 			eventAttestationID = id
 		}
+	case "attestation_overridden":
+		eventAttestationRef = fmt.Sprintf("%v", eventMap["attestation_name"])
+		where := " on the trail"
+		if artifact, ok := eventMap["target_artifact"].(string); ok && artifact != "" {
+			eventAttestationRef = fmt.Sprintf("%s.%s", artifact, eventAttestationRef)
+			where = ""
+		}
+		eventDescription = fmt.Sprintf("'%s' attestation overridden for %s%s: %s", eventMap["original_attestation_type"], eventAttestationRef, where, eventMap["reason"])
+		if id, ok := eventMap["override_attestation_id"].(string); ok {
+			eventAttestationID = id
+		}
+		if isCompliant, ok := eventMap["new_compliance_status"].(bool); ok {
+			eventCompliance = complianceLabel(isCompliant)
+		}
 	case "artifact_approval_reported":
 		if eventMap["state"].(string) != "PENDING" {
 			eventDescription = fmt.Sprintf("approval #%.0f created by '%s'", eventMap["approval_number"].(float64), eventMap["reviewer"])
@@ -511,6 +525,13 @@ func eventFields(event any) (trailEventFields, error) {
 		attestationID:   eventAttestationID,
 		attestationRef:  eventAttestationRef,
 	}, nil
+}
+
+func complianceLabel(isCompliant bool) string {
+	if isCompliant {
+		return "compliant"
+	}
+	return "non-compliant"
 }
 
 // stringOrNA renders an optional string field, since commit info may carry only a sha1.

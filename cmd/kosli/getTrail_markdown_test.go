@@ -33,7 +33,7 @@ func TestPrintTrailAsMarkdown(t *testing.T) {
 			"status": "INCOMPLETE",
 			"is_compliant": false,
 			"attestations_statuses": [
-				{"attestation_name": "bar", "attestation_type": "generic", "attestation_id": null, "overridden_attestation_id": null, "status": "MISSING", "is_compliant": null, "unexpected": false}
+				{"attestation_name": "bar", "attestation_type": "generic", "attestation_id": null, "is_override": false, "original_attestation_id": null, "status": "MISSING", "is_compliant": null, "unexpected": false}
 			],
 			"artifacts_statuses": {
 				"cli": {
@@ -42,7 +42,7 @@ func TestPrintTrailAsMarkdown(t *testing.T) {
 					"status": "MISSING",
 					"is_compliant": null,
 					"attestations_statuses": [
-						{"attestation_name": "foo", "attestation_type": "generic", "attestation_id": null, "overridden_attestation_id": null, "status": "MISSING", "is_compliant": null, "unexpected": false}
+						{"attestation_name": "foo", "attestation_type": "generic", "attestation_id": null, "is_override": false, "original_attestation_id": null, "status": "MISSING", "is_compliant": null, "unexpected": false}
 					],
 					"unexpected": false
 				}
@@ -432,3 +432,91 @@ func TestPrintTrailAsMarkdownPartialCommitInfo(t *testing.T) {
 	require.NoError(t, o.printTrailAsMarkdown(missingSha, &buf, 0))
 	require.Contains(t, buf.String(), "| Sha1 | N/A |")
 }
+
+// TestPrintTrailAsMarkdownOverrides covers a trail with overrides: a slot whose
+// newest attestation is an override is marked as one, and an override event is
+// described with what it overrode and why, linked to the override, with the
+// compliance it gave.
+func TestPrintTrailAsMarkdownOverrides(t *testing.T) {
+	t.Setenv("KOSLI_TESTS", "true")
+	global = &GlobalOpts{
+		Host: "https://app.kosli.com",
+		Org:  "my-org",
+	}
+	o := &getTrailOptions{flowName: "my-flow"}
+
+	var buf bytes.Buffer
+	err := o.printTrailAsMarkdown(trailWithOverrides, &buf, 0)
+	require.NoError(t, err)
+
+	got := buf.String()
+	trailURL := "https://app.kosli.com/my-org/flows/my-flow/trails/cli-build-9"
+
+	require.Contains(t, got, fmt.Sprintf("| [bar](%s?attestation_id=ovr-bar) | ✅ compliant (override) |", trailURL))
+	require.Contains(t, got, fmt.Sprintf("| [foo](%s?attestation_id=ovr-foo) | ❌ non-compliant (override) (+) |", trailURL))
+	require.Contains(t, got, fmt.Sprintf("| [baz](%s?attestation_id=aaa-baz) | ✅ compliant |", trailURL),
+		"a slot that holds no override is not marked")
+	require.Contains(t, got, fmt.Sprintf("| 'generic' attestation overridden for [bar](%s?attestation_id=ovr-bar) on the trail: manual review |  | ✅ compliant |", trailURL))
+	require.Contains(t, got, fmt.Sprintf("| 'snyk' attestation overridden for [cli.foo](%s?attestation_id=ovr-foo): scan was of the wrong image |  | ❌ non-compliant |", trailURL))
+}
+
+// TestPrintTrailAsTableOverrides covers the same override events in the table
+// output, which has no links.
+func TestPrintTrailAsTableOverrides(t *testing.T) {
+	t.Setenv("KOSLI_TESTS", "true")
+
+	var buf bytes.Buffer
+	err := printTrailAsTable(trailWithOverrides, &buf, 0)
+	require.NoError(t, err)
+
+	got := buf.String()
+	require.Regexp(t, `'generic' attestation overridden for bar on the trail: manual review\s+compliant`, got)
+	require.Regexp(t, `'snyk' attestation overridden for cli.foo: scan was of the wrong image\s+non-compliant`, got)
+}
+
+const trailWithOverrides = `{
+	"name": "cli-build-9",
+	"description": "overrides trail",
+	"compliance_state": "NON_COMPLIANT",
+	"last_modified_at": 1452902400,
+	"compliance_status": {
+		"status": "NON-COMPLIANT",
+		"is_compliant": false,
+		"attestations_statuses": [
+			{"attestation_name": "bar", "attestation_type": "generic", "attestation_id": "ovr-bar", "is_override": true, "original_attestation_id": "aaa-bar", "status": "COMPLETE", "is_compliant": true, "unexpected": false}
+		],
+		"artifacts_statuses": {
+			"cli": {
+				"status": "NON-COMPLIANT",
+				"is_compliant": false,
+				"attestations_statuses": [
+					{"attestation_name": "foo", "attestation_type": "snyk", "attestation_id": "ovr-foo", "is_override": true, "original_attestation_id": null, "status": "COMPLETE", "is_compliant": false, "unexpected": true},
+					{"attestation_name": "baz", "attestation_type": "junit", "attestation_id": "aaa-baz", "is_override": false, "original_attestation_id": null, "status": "COMPLETE", "is_compliant": true, "unexpected": false}
+				]
+			}
+		}
+	},
+	"events": [
+		{
+			"type": "attestation_overridden",
+			"timestamp": 1452902400,
+			"override_attestation_id": "ovr-bar",
+			"attestation_name": "bar",
+			"reason": "manual review",
+			"new_compliance_status": true,
+			"original_attestation_id": "aaa-bar",
+			"original_attestation_type": "generic",
+			"original_attestation_status": false
+		},
+		{
+			"type": "attestation_overridden",
+			"timestamp": 1452902400,
+			"override_attestation_id": "ovr-foo",
+			"attestation_name": "foo",
+			"target_artifact": "cli",
+			"reason": "scan was of the wrong image",
+			"new_compliance_status": false,
+			"original_attestation_type": "snyk"
+		}
+	]
+}`
