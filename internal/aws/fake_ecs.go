@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecsTypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
@@ -18,6 +19,42 @@ type FakeECSClient struct {
 	ServiceArns []string
 	// Services is the list of services returned by DescribeServices.
 	Services []ecsTypes.Service
+	// TaskPages are the tasks ListTasks returns, one page at a time, and
+	// DescribeTasks describes by ARN.
+	TaskPages [][]ecsTypes.Task
+}
+
+func (f *FakeECSClient) ListTasks(_ context.Context, params *ecs.ListTasksInput, _ ...func(*ecs.Options)) (*ecs.ListTasksOutput, error) {
+	page := 0
+	if params.NextToken != nil {
+		_, err := fmt.Sscanf(*params.NextToken, "page-%d", &page)
+		if err != nil {
+			return nil, err
+		}
+	}
+	output := &ecs.ListTasksOutput{TaskArns: []string{}}
+	if page < len(f.TaskPages) {
+		for _, task := range f.TaskPages[page] {
+			output.TaskArns = append(output.TaskArns, *task.TaskArn)
+		}
+	}
+	if page+1 < len(f.TaskPages) {
+		next := fmt.Sprintf("page-%d", page+1)
+		output.NextToken = &next
+	}
+	return output, nil
+}
+
+func (f *FakeECSClient) DescribeTasks(_ context.Context, params *ecs.DescribeTasksInput, _ ...func(*ecs.Options)) (*ecs.DescribeTasksOutput, error) {
+	output := &ecs.DescribeTasksOutput{}
+	for _, page := range f.TaskPages {
+		for _, task := range page {
+			if slices.Contains(params.Tasks, *task.TaskArn) {
+				output.Tasks = append(output.Tasks, task)
+			}
+		}
+	}
+	return output, nil
 }
 
 func (f *FakeECSClient) ListClusters(_ context.Context, _ *ecs.ListClustersInput, _ ...func(*ecs.Options)) (*ecs.ListClustersOutput, error) {

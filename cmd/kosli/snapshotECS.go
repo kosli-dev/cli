@@ -98,6 +98,7 @@ type snapshotECSOptions struct {
 	serviceFilter  *filters.ResourceFilterOptions
 	serviceName    string
 	awsStaticCreds *aws.AWSStaticCreds
+	generic        bool
 }
 
 func newSnapshotECSCmd(out io.Writer) *cobra.Command {
@@ -181,6 +182,7 @@ func newSnapshotECSCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringVarP(&o.serviceName, "service-name", "s", "", ecsServiceFlag)
 	addAWSAuthFlags(cmd, o.awsStaticCreds)
 	addDryRunFlag(cmd)
+	addGenericFlag(cmd, &o.generic)
 
 	err := DeprecateFlags(cmd, map[string]string{
 		"cluster":      "use --clusters instead",
@@ -194,6 +196,9 @@ func newSnapshotECSCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *snapshotECSOptions) run(args []string) error {
+	if o.generic {
+		return o.runGeneric(args)
+	}
 	envName := args[0]
 	return newSnapshotReporter().report(envName, "ECS", func() (any, string, error) {
 		tasksData, err := o.awsStaticCreds.GetEcsTasksData(o.clustersFilter, o.serviceFilter, logger)
