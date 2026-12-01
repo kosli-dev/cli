@@ -30,7 +30,9 @@ var yamlIntegerLiteral = regexp.MustCompile(`^[-+]?[0-9]+$`)
 // yaml.v3: an integer with a leading zero is octal. Dates and timestamps stay
 // strings exactly as written, and scalar mapping keys become strings exactly
 // as written. Duplicate keys, non-scalar keys, and numbers that JSON cannot
-// carry exactly (integers beyond 64 bits, infinities, NaN) are errors.
+// carry exactly (decimal integers beyond 64 bits, infinities, NaN) are
+// errors. Hex, octal and binary integers beyond 64 bits, and floats beyond
+// float64, are strings exactly as written.
 func YAMLDocuments(content []byte) ([]any, error) {
 	documents := []any{}
 	decoder := yaml.NewDecoder(bytes.NewReader(content))
@@ -108,9 +110,15 @@ func prepareYAMLScalar(node *yaml.Node) error {
 		// full RFC 3339 timestamp even when only a date was written.
 		node.Tag = yamlStrTag
 	case yamlFloatTag:
-		// yaml.v3 resolves an integer that overflows 64 bits to a float.
+		// yaml.v3 resolves a decimal integer it cannot parse as one to a
+		// float: one that overflows 64 bits, or one with a leading zero
+		// that is not octal, such as 089.
 		explicitlyTagged := node.Style&yaml.TaggedStyle != 0
-		if !explicitlyTagged && yamlIntegerLiteral.MatchString(strings.ReplaceAll(node.Value, "_", "")) {
+		literal := strings.ReplaceAll(node.Value, "_", "")
+		if !explicitlyTagged && yamlIntegerLiteral.MatchString(literal) {
+			if strings.HasPrefix(strings.TrimLeft(literal, "+-"), "0") {
+				return fmt.Errorf("line %d: %s has a leading zero but is not an octal number; quote it to send it as a string", node.Line, node.Value)
+			}
 			return fmt.Errorf("line %d: integer %s does not fit in 64 bits; quote it to send it as a string", node.Line, node.Value)
 		}
 		var value float64
@@ -133,6 +141,13 @@ func yamlStringKey(key *yaml.Node) (*yaml.Node, error) {
 	}
 	if target.Kind != yaml.ScalarNode {
 		return nil, fmt.Errorf("line %d: a mapping key must be a scalar, found %s", key.Line, yamlKindName(target.Kind))
+	}
+	if key.Anchor != "" {
+		// An alias elsewhere can use this node as a value, and the walk
+		// reaches it only here.
+		if err := prepareYAMLScalar(key); err != nil {
+			return nil, err
+		}
 	}
 	switch target.ShortTag() {
 	case yamlStrTag, yamlMergeTag:
