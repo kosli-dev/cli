@@ -146,7 +146,7 @@ func (suite *AttestOverrideCommandTestSuite) TestAttestOverrideCmd() {
 
 func (suite *AttestOverrideCommandTestSuite) TestAttestOverrideOfDecisionNeverReportedCmd() {
 	flowName := "attest-override-decision"
-	CreateControl(global.Org, "RCTL-043", "Test Control", suite.T())
+	CreateControl(global.Org, "RCTL-OVERRIDE", "Test Control", suite.T())
 	CreateFlowWithTemplate(flowName, "testdata/decision_template.yml", suite.T())
 	BeginTrail(suite.trailName, flowName, "", suite.T())
 	arguments := fmt.Sprintf(" --flow %s --trail %s --repo-root ../.. --host %s --org %s --api-token %s", flowName, suite.trailName, global.Host, global.Org, global.ApiToken)
@@ -154,7 +154,7 @@ func (suite *AttestOverrideCommandTestSuite) TestAttestOverrideOfDecisionNeverRe
 	tests := []cmdTestCase{
 		{
 			name:   "can override a decision that was never reported, naming its control",
-			cmd:    fmt.Sprintf("attest override --name release-approval --reason 'approved in the board meeting' --original-attestation-type system:decision --control RCTL-043 --new-compliance-status=true %s", arguments),
+			cmd:    fmt.Sprintf("attest override --name release-approval --reason 'approved in the board meeting' --original-attestation-type system:decision --control RCTL-OVERRIDE --new-compliance-status=true %s", arguments),
 			golden: "attestation 'release-approval' has been overridden in trail: test-123\n",
 		},
 	}
