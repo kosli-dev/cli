@@ -972,6 +972,7 @@
   "exclude-regex": "stringSlice",
   "exclude-services": "stringSlice",
   "exclude-services-regex": "stringSlice",
+  "generic": "bool",
   "service-name": "string",
   "services": "stringSlice",
   "services-regex": "stringSlice"

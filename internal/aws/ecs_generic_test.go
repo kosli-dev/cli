@@ -91,8 +91,7 @@ func TestEcsWorkload(t *testing.T) {
 			}],
 			"instances": [{
 				"id": "`+billingTaskArn+`",
-				"started_at": "2025-11-24T16:00:00Z",
-				"platform_status": "RUNNING"
+				"started_at": "2025-11-24T16:00:00Z"
 			}]
 		}`, string(actual))
 	})
@@ -109,8 +108,8 @@ func TestEcsWorkloadRollout(t *testing.T) {
 
 		require.NoError(t, err)
 		require.JSONEq(t, `[
-			{"id": "`+billingTaskArn+`", "started_at": "2025-11-24T16:00:00Z", "platform_status": "RUNNING"},
-			{"id": "`+billingNextTaskArn+`", "started_at": "2025-11-24T16:00:00Z", "platform_status": "RUNNING",
+			{"id": "`+billingTaskArn+`", "started_at": "2025-11-24T16:00:00Z"},
+			{"id": "`+billingNextTaskArn+`", "started_at": "2025-11-24T16:00:00Z",
 			 "components": [{
 				"name": "billing",
 				"artifact": {"name": "`+billingNextImage+`", "fingerprint": "`+billingNextSha+`"}
@@ -120,31 +119,28 @@ func TestEcsWorkloadRollout(t *testing.T) {
 }
 
 func TestEcsWorkloadTaskNotRunning(t *testing.T) {
-	t.Run("a draining task is sent, with its status, for the server to leave out", func(t *testing.T) {
-		draining := billingTask(billingContainer(billingImage, billingSha))
-		draining.LastStatus = aws.String("DEACTIVATING")
-
-		workload := ecsWorkload("prod", billingService(), []ecsTypes.Task{draining})
-		actual, err := json.Marshal(workload.Instances)
-
-		require.NoError(t, err)
-		require.JSONEq(t, `[
-			{"id": "`+billingTaskArn+`", "started_at": "2025-11-24T16:00:00Z", "platform_status": "DEACTIVATING"}
-		]`, string(actual))
-	})
-
-	t.Run("a pending task, not started yet, is sent with no start time", func(t *testing.T) {
-		pending := billingTask(billingContainer(billingImage, billingSha))
+	t.Run("a task not running yet is left out, as the typed report leaves it out", func(t *testing.T) {
+		pending := billingTask(billingContainer(billingNextImage, billingNextSha))
+		pending.TaskArn = aws.String(billingNextTaskArn)
 		pending.LastStatus = aws.String("PENDING")
 		pending.StartedAt = nil
+		running := billingTask(billingContainer(billingImage, billingSha))
 
-		workload := ecsWorkload("prod", billingService(), []ecsTypes.Task{pending})
-		actual, err := json.Marshal(workload.Instances)
+		workload := ecsWorkload("prod", billingService(), []ecsTypes.Task{pending, running})
+		actual, err := json.Marshal(workload)
 
 		require.NoError(t, err)
-		require.JSONEq(t, `[
-			{"id": "`+billingTaskArn+`", "platform_status": "PENDING"}
-		]`, string(actual))
+		require.JSONEq(t, `{
+			"id": "`+billingServiceArn+`",
+			"name": "billing",
+			"kind": "service",
+			"metadata": {"aws.ecs.cluster.name": "prod"},
+			"components": [{
+				"name": "billing",
+				"artifact": {"name": "`+billingImage+`", "fingerprint": "`+billingSha+`"}
+			}],
+			"instances": [{"id": "`+billingTaskArn+`", "started_at": "2025-11-24T16:00:00Z"}]
+		}`, string(actual))
 	})
 }
 

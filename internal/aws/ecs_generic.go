@@ -105,15 +105,22 @@ func ecsServiceTasks(client ECSTasksAPI, clusterName string, service ecsTypes.Se
 }
 
 // ecsWorkload is the version 1 workload of a service: a component per
-// container of its first task, and an instance per task. A service scaled
-// to zero has neither.
+// container of its first running task, and an instance per running task. A
+// task not running is left out, as the typed report leaves it out; a service
+// with no running task has neither.
 func ecsWorkload(clusterName string, service ecsTypes.Service, tasks []ecsTypes.Task) envreport.Workload {
+	running := []ecsTypes.Task{}
+	for _, task := range tasks {
+		if aws.ToString(task.LastStatus) == "RUNNING" {
+			running = append(running, task)
+		}
+	}
 	components := []envreport.Component{}
-	if len(tasks) > 0 {
-		components = ecsComponents(tasks[0])
+	if len(running) > 0 {
+		components = ecsComponents(running[0])
 	}
 	instances := []envreport.Instance{}
-	for _, task := range tasks {
+	for _, task := range running {
 		instances = append(instances, ecsInstance(task, components))
 	}
 	return envreport.Workload{
@@ -138,16 +145,12 @@ func ecsComponents(task ecsTypes.Task) []envreport.Component {
 	return components
 }
 
-// ecsInstance is the task as a version 1 instance, with components of its
-// own only when it runs other artifacts than its workload's components. A
-// task not started yet, such as a pending one, has no start time.
+// ecsInstance is the running task as a version 1 instance, with components
+// of its own only when it runs other artifacts than its workload's components.
 func ecsInstance(task ecsTypes.Task, workloadComponents []envreport.Component) envreport.Instance {
 	instance := envreport.Instance{
-		ID:             *task.TaskArn,
-		PlatformStatus: *task.LastStatus,
-	}
-	if task.StartedAt != nil {
-		instance.StartedAt = task.StartedAt.UTC().Format("2006-01-02T15:04:05Z")
+		ID:        *task.TaskArn,
+		StartedAt: task.StartedAt.UTC().Format("2006-01-02T15:04:05Z"),
 	}
 	components := ecsComponents(task)
 	if !reflect.DeepEqual(components, workloadComponents) {

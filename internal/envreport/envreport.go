@@ -58,8 +58,7 @@ type Artifact struct {
 // Instance is one copy of a whole workload. Components is set only when the
 // copy runs other artifacts than its workload, as during a rollout.
 type Instance struct {
-	ID             string       `json:"id,omitempty"`
-	StartedAt      string       `json:"started_at,omitempty"`
-	PlatformStatus string       `json:"platform_status,omitempty"`
-	Components     *[]Component `json:"components,omitempty"`
+	ID         string       `json:"id,omitempty"`
+	StartedAt  string       `json:"started_at,omitempty"`
+	Components *[]Component `json:"components,omitempty"`
 }
