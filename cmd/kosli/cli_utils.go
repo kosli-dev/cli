@@ -449,8 +449,11 @@ func LoadJsonData(filepath string) (any, error) {
 		}
 		logger.Debug("loaded user data file content from: %s", filepath)
 	}
-	err = json.Unmarshal([]byte(content), &result)
-	if err != nil {
+	// A float64 holds integers exactly only up to 2^53, so numbers stay as
+	// json.Number and are marshalled back as written.
+	decoder := json.NewDecoder(strings.NewReader(content))
+	decoder.UseNumber()
+	if err := decoder.Decode(&result); err != nil {
 		return result, err
 	}
 	return result, nil

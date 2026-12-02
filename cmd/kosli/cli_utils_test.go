@@ -569,6 +569,42 @@ func (suite *CliUtilsTestSuite) TestLoadUserData() {
 	}
 }
 
+func (suite *CliUtilsTestSuite) TestLoadJsonDataKeepsNumbersAsWritten() {
+	for _, t := range []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "an integer beyond 2^53",
+			content: `{"i": 12345678901234567890}`,
+			want:    `{"i":12345678901234567890}`,
+		},
+		{
+			name:    "a negative integer beyond 2^53 nested in a list",
+			content: `[{"i": [-9007199254740993]}]`,
+			want:    `[{"i":[-9007199254740993]}]`,
+		},
+		{
+			name:    "a decimal with more digits than a float64 holds",
+			content: `{"f": 0.12345678901234567890}`,
+			want:    `{"f":0.12345678901234567890}`,
+		},
+	} {
+		suite.Run(t.name, func() {
+			path := filepath.Join(suite.T().TempDir(), "data.json")
+			require.NoError(suite.T(), os.WriteFile(path, []byte(t.content), 0o600))
+
+			data, err := LoadJsonData(path)
+			require.NoError(suite.T(), err)
+
+			got, err := json.Marshal(data)
+			require.NoError(suite.T(), err)
+			require.Equal(suite.T(), t.want, string(got))
+		})
+	}
+}
+
 // No filepath means the caller has nothing to send. Returning nil is what lets
 // omitempty keep the key out of the payload, so the CLI behaves like an API
 // client that omits the field rather than one that sends an empty object.
