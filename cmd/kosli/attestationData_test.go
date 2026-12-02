@@ -33,6 +33,12 @@ func TestLoadAttestationData(t *testing.T) {
 			wantJSON: `{"born":"1990-05-17","name":"Jane"}`,
 		},
 		{
+			name:     "YAML numbers beyond float64 precision are sent exactly",
+			filename: "data.yaml",
+			content:  "i: 123456789012345678901234567890\nf: 0.12345678901234567890\n",
+			wantJSON: `{"f":0.12345678901234567890,"i":123456789012345678901234567890}`,
+		},
+		{
 			name:     "a .yml file is YAML too",
 			filename: "data.yml",
 			content:  "- a\n- b\n",

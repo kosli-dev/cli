@@ -590,6 +590,16 @@ func (suite *CliUtilsTestSuite) TestLoadJsonDataKeepsNumbersAsWritten() {
 			content: `{"f": 0.12345678901234567890}`,
 			want:    `{"f":0.12345678901234567890}`,
 		},
+		{
+			name:    "a decimal with a trailing zero",
+			content: `{"f": 1.0}`,
+			want:    `{"f":1.0}`,
+		},
+		{
+			name:    "an exponent",
+			content: `{"e": 1e2}`,
+			want:    `{"e":1e2}`,
+		},
 	} {
 		suite.Run(t.name, func() {
 			path := filepath.Join(suite.T().TempDir(), "data.json")
