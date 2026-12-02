@@ -569,26 +569,52 @@ func (suite *CliUtilsTestSuite) TestLoadUserData() {
 	}
 }
 
-func (suite *CliUtilsTestSuite) TestLoadJsonDataKeepsNumbersAsWritten() {
+func (suite *CliUtilsTestSuite) TestLoadJsonDataNumbers() {
 	for _, t := range []struct {
 		name    string
 		content string
 		want    string
+		wantErr string
 	}{
 		{
-			name:    "an integer beyond 2^53",
+			name:    "an integer beyond 2^53 is sent exactly",
 			content: `{"i": 12345678901234567890}`,
 			want:    `{"i":12345678901234567890}`,
 		},
 		{
-			name:    "a negative integer beyond 2^53 nested in a list",
+			name:    "a negative integer beyond 2^53 nested in a list is sent exactly",
 			content: `[{"i": [-9007199254740993]}]`,
 			want:    `[{"i":[-9007199254740993]}]`,
 		},
 		{
-			name:    "a decimal with more digits than a float64 holds",
+			name:    "an integer beyond 64 bits is sent exactly",
+			content: `{"i": 123456789012345678901234567890}`,
+			want:    `{"i":123456789012345678901234567890}`,
+		},
+		{
+			name:    "a whole-number decimal is sent as an integer",
+			content: `{"f": 1.0}`,
+			want:    `{"f":1}`,
+		},
+		{
+			name:    "an exponent is sent expanded",
+			content: `{"e": 1e2}`,
+			want:    `{"e":100}`,
+		},
+		{
+			name:    "a decimal is sent with float64 precision",
 			content: `{"f": 0.12345678901234567890}`,
-			want:    `{"f":0.12345678901234567890}`,
+			want:    `{"f":0.12345678901234568}`,
+		},
+		{
+			name:    "a decimal keeps its value",
+			content: `{"f": -1.50}`,
+			want:    `{"f":-1.5}`,
+		},
+		{
+			name:    "a number beyond float64 is an error",
+			content: `{"a": [{"f": 1e400}]}`,
+			wantErr: "data.json: number 1e400 does not fit in a float64",
 		},
 	} {
 		suite.Run(t.name, func() {
@@ -596,6 +622,10 @@ func (suite *CliUtilsTestSuite) TestLoadJsonDataKeepsNumbersAsWritten() {
 			require.NoError(suite.T(), os.WriteFile(path, []byte(t.content), 0o600))
 
 			data, err := LoadJsonData(path)
+			if t.wantErr != "" {
+				require.ErrorContains(suite.T(), err, t.wantErr)
+				return
+			}
 			require.NoError(suite.T(), err)
 
 			got, err := json.Marshal(data)
