@@ -2,7 +2,6 @@ package utils
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -26,19 +25,7 @@ func TestYAMLDocumentsScalars(t *testing.T) {
 		{`d: 2026-12-01`, `[{"d":"2026-12-01"}]`},
 		{`t: 2026-12-01T10:00:00Z`, `[{"t":"2026-12-01T10:00:00Z"}]`},
 		{`t: !!timestamp 2026-12-01`, `[{"t":"2026-12-01"}]`},
-		{`v: 1.10`, `[{"v":1.10}]`},
-		{`v: 1.0`, `[{"v":1.0}]`},
-		{`v: 1e2`, `[{"v":1e2}]`},
-		{`v: 0.12345678901234567890`, `[{"v":0.12345678901234567890}]`},
-		{`v: -1.5E-3`, `[{"v":-1.5E-3}]`},
-		{`v: +1.50`, `[{"v":1.50}]`},
-		{`v: +1.5e+3`, `[{"v":1.5e+3}]`},
-		{`v: .50`, `[{"v":0.50}]`},
-		{`v: -.5`, `[{"v":-0.5}]`},
-		{`v: 1.`, `[{"v":1}]`},
-		{`v: 1.e3`, `[{"v":1e3}]`},
-		{`v: 01.50`, `[{"v":1.50}]`},
-		{`v: 00.5`, `[{"v":0.5}]`},
+		{`v: 1.10`, `[{"v":1.1}]`},
 		{`v: "1.10"`, `[{"v":"1.10"}]`},
 		{`c: NO`, `[{"c":"NO"}]`},
 		{`e: yes`, `[{"e":"yes"}]`},
@@ -49,14 +36,9 @@ func TestYAMLDocumentsScalars(t *testing.T) {
 		{`n: ~`, `[{"n":null}]`},
 		{`i: 12345678901234567890`, `[{"i":12345678901234567890}]`},
 		{`i: -9223372036854775808`, `[{"i":-9223372036854775808}]`},
-		{`i: 123456789012345678901234567890`, `[{"i":123456789012345678901234567890}]`},
-		{`i: -9223372036854775809`, `[{"i":-9223372036854775809}]`},
-		{`i: +123456789012345678901234567890`, `[{"i":123456789012345678901234567890}]`},
-		{`i: 123_456_789_012_345_678_901_234_567_890`, `[{"i":123456789012345678901234567890}]`},
 		{`o: 0123`, `[{"o":83}]`},
 		{`o: "0123"`, `[{"o":"0123"}]`},
 		{`f: !!float 5`, `[{"f":5}]`},
-		{`f: !!float 1.10`, `[{"f":1.1}]`},
 	} {
 		t.Run(tc.yaml, func(t *testing.T) {
 			require.Equal(t, tc.json, yamlToJSON(t, tc.yaml))
@@ -79,13 +61,6 @@ func TestYAMLDocumentsStructure(t *testing.T) {
 		{"an anchored number key keeps its type where its alias is a value", "&k 1: x\nb: *k", `[{"1":"x","b":1}]`},
 		{"a leading-zero key that is not octal is a string as written", "089: x\n.inf: y", `[{".inf":"y","089":"x"}]`},
 		{"integers in other bases that overflow 64 bits are strings as written", "h: 0x1FFFFFFFFFFFFFFFFFFF\ne: 1e400", `[{"e":"1e400","h":"0x1FFFFFFFFFFFFFFFFFFF"}]`},
-		{"a decimal integer beyond float64 is a string as written", "i: 1" + strings.Repeat("0", 400), `[{"i":"1` + strings.Repeat("0", 400) + `"}]`},
-		{"an aliased decimal is sent as written", "a: &x 1.10\nb: [*x, *x]", `[{"a":1.10,"b":[1.10,1.10]}]`},
-		{"an aliased decimal key is a string as written", "a: &k +1.10\n*k : b", `[{"+1.10":"b","a":1.10}]`},
-		{"an anchored decimal key stays as written where its alias is a value", "&k +1.10: x\nb: *k", `[{"+1.10":"x","b":1.10}]`},
-		{"a merged decimal is sent as written", "base: &b {x: 1.10}\nc:\n  <<: *b", `[{"base":{"x":1.10},"c":{"x":1.10}}]`},
-		{"decimals keep their form in every document", "1.10\n---\n- 2.0", `[1.10,[2.0]]`},
-		{"a string that looks like a number stays a string", `["1.10", '2.0', !!str 3.0]`, `[["1.10","2.0","3.0"]]`},
 		{"nested keys become strings", "a:\n  - 1: x", `[{"a":[{"1":"x"}]}]`},
 		{"a top-level list is one document", "- a\n- b", `[["a","b"]]`},
 		{"a top-level scalar is one document", "hello", `["hello"]`},
@@ -119,6 +94,8 @@ func TestYAMLDocumentsErrors(t *testing.T) {
 		{"a list as a key", "[a, b]: c", "line 1: a mapping key must be a scalar, found a sequence"},
 		{"a mapping as a key", "x:\n  {a: b}: c", "line 2: a mapping key must be a scalar, found a mapping"},
 		{"an alias to a list as a key", "a: &k [1]\n*k : b", "line 2: a mapping key must be a scalar, found a sequence"},
+		{"an integer beyond uint64", "i: 123456789012345678901234567890", "line 1: integer 123456789012345678901234567890 does not fit in 64 bits; quote it to send it as a string"},
+		{"a negative integer beyond int64", "i: -9223372036854775809", "line 1: integer -9223372036854775809 does not fit in 64 bits; quote it to send it as a string"},
 		{"a leading-zero number that is not octal", "o: 089", "line 1: 089 has a leading zero but is not an octal number; quote it to send it as a string"},
 		{"a negative leading-zero number that is not octal", "o: -01890", "line 1: -01890 has a leading zero but is not an octal number; quote it to send it as a string"},
 		{"an anchored key whose alias is a value JSON cannot carry", "&k .inf: x\nb: *k", "line 1: .inf has no JSON representation; quote it to send it as a string"},

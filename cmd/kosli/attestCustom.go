@@ -26,8 +26,7 @@ const attestCustomLongDesc = attestCustomShortDesc + `
 The name of the custom attestation type is specified using the ^--type^ flag.
 The path to the JSON or YAML file the custom type will evaluate is specified using the ^--attestation-data^ flag.
 A ^.yaml^ or ^.yml^ file is converted to JSON before it is sent: dates and timestamps stay strings exactly as written,
-^yes^, ^no^, ^on^ and ^off^ stay strings, decimal numbers keep every digit, and aliases and merge keys are resolved.
-Duplicate keys are an error.
+^yes^, ^no^, ^on^ and ^off^ stay strings, and aliases and merge keys are resolved. Duplicate keys are an error.
 A YAML file with several documents needs ^--attestation-data-as-list^, which sends the documents as a JSON list.
 ` + attestationBindingDesc + `
 
