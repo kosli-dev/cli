@@ -135,6 +135,7 @@ type snapshotK8SOptions struct {
 	kubeconfig     string
 	configFilePath string
 	filter         *filters.ResourceFilterOptions
+	generic        bool
 }
 
 func newSnapshotK8SCmd(out io.Writer) *cobra.Command {
@@ -208,6 +209,7 @@ func newSnapshotK8SCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringSliceVarP(&o.filter.ExcludeNames, "exclude-namespaces", "x", []string{}, excludeNamespacesFlag)
 	cmd.Flags().StringSliceVar(&o.filter.ExcludeNamesRegex, "exclude-namespaces-regex", []string{}, excludeNamespacesRegexFlag)
 	addDryRunFlag(cmd)
+	addGenericFlag(cmd, &o.generic)
 	return cmd
 }
 
@@ -245,6 +247,9 @@ func (o *snapshotK8SOptions) runMultiEnv() error {
 }
 
 func (o *snapshotK8SOptions) reportEnvironment(reporter *snapshotReporter, clientset *kube.K8SConnection, envName string, filter *filters.ResourceFilterOptions) error {
+	if o.generic {
+		return o.reportEnvironmentGeneric(reporter, clientset, envName, filter)
+	}
 	return reporter.report(envName, "K8S", func() (any, string, error) {
 		podsData, err := clientset.GetPodsData(filter, logger)
 		if err != nil {

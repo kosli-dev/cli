@@ -996,6 +996,7 @@
   "dry-run": "bool",
   "exclude-namespaces": "stringSlice",
   "exclude-namespaces-regex": "stringSlice",
+  "generic": "bool",
   "kubeconfig": "string",
   "namespaces": "stringSlice",
   "namespaces-regex": "stringSlice"

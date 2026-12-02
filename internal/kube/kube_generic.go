@@ -1,0 +1,65 @@
+package kube
+
+import (
+	"time"
+
+	"github.com/kosli-dev/cli/internal/envreport"
+	"github.com/kosli-dev/cli/internal/filters"
+	"github.com/kosli-dev/cli/internal/logger"
+	corev1 "k8s.io/api/core/v1"
+)
+
+// This file is the snapshot k8s --generic path only. Nothing here is called
+// by the legacy path, so the report today's command sends cannot change.
+
+// GetPodWorkloads is the version 1 workload of each Running or Failed pod in
+// the namespaces the filter keeps, or on the whole cluster when it names none.
+func (clientset *K8SConnection) GetPodWorkloads(filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]envreport.Workload, error) {
+	pods, err := clientset.listPods(filter, logger)
+	if err != nil {
+		return nil, err
+	}
+	return podWorkloads(pods), nil
+}
+
+// podWorkloads is the version 1 workload of each Running or Failed pod, in
+// order, the pods the typed path reports, with none skipped for lacking a
+// usable image ID.
+func podWorkloads(pods []corev1.Pod) []envreport.Workload {
+	workloads := []envreport.Workload{}
+	for i := range pods {
+		phase := pods[i].Status.Phase
+		if phase == corev1.PodRunning || phase == corev1.PodFailed {
+			workloads = append(workloads, podWorkload(&pods[i]))
+		}
+	}
+	return workloads
+}
+
+// podWorkload is the version 1 workload of one pod: a component per
+// container, kept with no fingerprint when its image ID is unusable, and
+// the pod as its one instance.
+func podWorkload(pod *corev1.Pod) envreport.Workload {
+	components := []envreport.Component{}
+	for _, cs := range pod.Status.ContainerStatuses {
+		name := artifactName(pod, cs)
+		artifact := envreport.Artifact{Name: name}
+		fingerprint, err := imageFingerprint(cs.ImageID)
+		if err != nil {
+			artifact.Unidentified = err.Error()
+		} else {
+			artifact.Fingerprint = &fingerprint
+		}
+		components = append(components, envreport.Component{Name: name, Artifact: artifact})
+	}
+	return envreport.Workload{
+		Metadata: map[string]any{
+			"k8s.namespace.name": pod.Namespace,
+			"k8s.pod.owners":     pod.GetOwnerReferences(),
+		},
+		Components: components,
+		Instances: []envreport.Instance{
+			{ID: pod.Name, StartedAt: pod.CreationTimestamp.UTC().Format(time.RFC3339)},
+		},
+	}
+}
