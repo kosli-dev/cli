@@ -119,6 +119,7 @@
   "artifact-type": "string",
   "attachments": "stringSlice",
   "attestation-data": "string",
+  "attestation-data-as-list": "bool",
   "commit": "string",
   "description": "string",
   "dry-run": "bool",
@@ -973,6 +974,7 @@
   "exclude-regex": "stringSlice",
   "exclude-services": "stringSlice",
   "exclude-services-regex": "stringSlice",
+  "generic": "bool",
   "service-name": "string",
   "services": "stringSlice",
   "services-regex": "stringSlice"

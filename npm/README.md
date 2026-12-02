@@ -60,8 +60,9 @@ hooks:
   post:
     - cmd: >-
         bash -c '
-        OS="{{ .Os }}";
         ARCH="{{ .Arch }}";
+        if [ "$ARCH" = "s390x" ]; then exit 0; fi;
+        OS="{{ .Os }}";
         [ "$OS" = "windows" ] && OS="win32";
         [ "$ARCH" = "amd64" ] && ARCH="x64";
         EXT="";
@@ -82,7 +83,7 @@ This hook runs once per build target immediately after goreleaser compiles the b
 | `arm64`    | `arm64`         |
 | `arm`      | `arm`           |
 
-Windows binaries are copied as `kosli.exe`; all others as `kosli`. The `windows/arm` combination is excluded from builds.
+Windows binaries are copied as `kosli.exe`; all others as `kosli`. The `windows/arm` combination is excluded from builds, and `s390x` binaries are built but have no npm package.
 
 The `before` hooks in `.goreleaser.yml` clean up stale artifacts before each build run:
 
@@ -142,18 +143,18 @@ The dist-tag is determined by the version format:
 | `X.Y.Z`        | `latest`     |
 | `X.Y.Z-*`      | `snapshot`   |
 
-### Integration with GoReleaser
+### Integration with the release workflow
 
-GoReleaser calls this script automatically via the `after` hook once all platform binaries have been built and copied into the `bin/` directories:
+The `goreleaser` job in [`.github/workflows/release.yml`](../.github/workflows/release.yml) runs this script in a step right after GoReleaser, once all platform binaries have been built and copied into the `bin/` directories:
 
 ```yaml
-after:
-  hooks:
-    - cmd: bash scripts/npm-publish.sh "{{ .Version }}" ...
-      output: true
+- name: Pack and publish npm packages
+  run: bash scripts/npm-publish.sh "${GITHUB_REF_NAME#v}"
 ```
 
-The script output is surfaced in the goreleaser log (`output: true`).
+The step runs in the same job as GoReleaser, so it inherits the `id-token: write` permission needed for trusted publishing and `--provenance`.
+
+To check the packaging locally without publishing, `make build_release` runs the script with `--dry-run` after a local GoReleaser build.
 
 ## Versioning
 
