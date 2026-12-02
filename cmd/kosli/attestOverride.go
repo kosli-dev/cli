@@ -15,7 +15,10 @@ type OverrideAttestationPayload struct {
 	Reason                  string `json:"reason"`
 	NewComplianceStatus     bool   `json:"new_compliance_status"`
 	OriginalAttestationType string `json:"original_attestation_type"`
+	Control                 string `json:"control,omitempty"`
 }
+
+const decisionAttestationType = "system:decision"
 
 type attestOverrideOptions struct {
 	*CommonAttestationOptions
@@ -54,6 +57,18 @@ kosli attest override \
 	--original-attestation-type generic \
 	--api-token yourAPIToken \
 	--org yourOrgName
+
+# override a decision that was never reported, naming its control:
+kosli attest override \
+	--name yourDecisionName \
+	--flow yourFlowName \
+	--trail yourTrailName \
+	--reason "approved in the board meeting" \
+	--original-attestation-type system:decision \
+	--control yourControlIdentifier \
+	--new-compliance-status=true \
+	--api-token yourAPIToken \
+	--org yourOrgName
 `
 
 func newAttestOverrideCmd(out io.Writer) *cobra.Command {
@@ -84,6 +99,10 @@ func newAttestOverrideCmd(out io.Writer) *cobra.Command {
 
 			if !cmd.Flags().Changed("new-compliance-status") {
 				return fmt.Errorf(`required flag(s) "new-compliance-status" not set`)
+			}
+
+			if o.payload.Control != "" && o.payload.OriginalAttestationType != decisionAttestationType {
+				return fmt.Errorf("--control is only allowed when --original-attestation-type is %s", decisionAttestationType)
 			}
 
 			err = MuXRequiredFlags(cmd, []string{"fingerprint", "artifact-type"}, false)
@@ -118,6 +137,7 @@ func newAttestOverrideCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringVar(&o.payload.Reason, "reason", "", attestationOverrideReasonFlag)
 	cmd.Flags().BoolVar(&o.payload.NewComplianceStatus, "new-compliance-status", false, newComplianceStatusFlag)
 	cmd.Flags().StringVar(&o.payload.OriginalAttestationType, "original-attestation-type", "", originalAttestationTypeFlag)
+	cmd.Flags().StringVar(&o.payload.Control, "control", "", attestationOverrideControlFlag)
 
 	err := RequireFlags(cmd, []string{"flow", "trail", "name", "reason", "original-attestation-type"})
 	if err != nil {

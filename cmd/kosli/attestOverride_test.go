@@ -123,10 +123,79 @@ func (suite *AttestOverrideCommandTestSuite) TestAttestOverrideCmd() {
 			goldenRegex: `(?s)THIS IS A DRY-RUN.*attestations/docs-cmd-test-user/attest-override/trail/test-123/override.*"attestation_name": "bar".*"reason": "r".*"new_compliance_status": true.*"original_attestation_type": "generic"`,
 		},
 		{
+			name:        "dry-run with --control prints the control in the payload",
+			cmd:         fmt.Sprintf("attest override --name bar --reason r --original-attestation-type system:decision --control RCTL-043 --new-compliance-status=true --dry-run %s", suite.defaultKosliArguments),
+			goldenRegex: `(?s)THIS IS A DRY-RUN.*"original_attestation_type": "system:decision".*"control": "RCTL-043"`,
+		},
+		{
+			wantError: true,
+			name:      "fails when --control is given for an attestation that is not a decision",
+			cmd:       fmt.Sprintf("attest override --name bar --reason r --original-attestation-type generic --control RCTL-043 --new-compliance-status=true %s", suite.defaultKosliArguments),
+			golden:    "Error: --control is only allowed when --original-attestation-type is system:decision\n",
+		},
+		{
 			wantError: true,
 			name:      "fails when annotation key is invalid",
 			cmd:       fmt.Sprintf("attest override --name bar --reason r --original-attestation-type generic --new-compliance-status=true --annotate foo.baz=bar %s", suite.defaultKosliArguments),
 			golden:    "Error: --annotate flag should be in the format key=value. Invalid key: 'foo.baz'. Key can only contain [A-Za-z0-9_]\n",
+		},
+	}
+
+	runTestCmd(suite.T(), tests)
+}
+
+func (suite *AttestOverrideCommandTestSuite) TestAttestOverrideOfDecisionNeverReportedCmd() {
+	flowName := "attest-override-decision"
+	CreateControl(global.Org, "RCTL-OVERRIDE", "Test Control", suite.T())
+	CreateFlowWithTemplate(flowName, "testdata/decision_template.yml", suite.T())
+	BeginTrail(suite.trailName, flowName, "", suite.T())
+	arguments := fmt.Sprintf(" --flow %s --trail %s --repo-root ../.. --host %s --org %s --api-token %s", flowName, suite.trailName, global.Host, global.Org, global.ApiToken)
+
+	tests := []cmdTestCase{
+		{
+			name:   "can override a decision that was never reported, naming its control",
+			cmd:    fmt.Sprintf("attest override --name release-approval --reason 'approved in the board meeting' --original-attestation-type system:decision --control RCTL-OVERRIDE --new-compliance-status=true %s", arguments),
+			golden: "attestation 'release-approval' has been overridden in trail: test-123\n",
+		},
+	}
+
+	runTestCmd(suite.T(), tests)
+}
+
+func (suite *AttestOverrideCommandTestSuite) TestAttestOverrideTakesEffectOnTheTrail() {
+	slot := "compliance_status.attestations_statuses.[0]"
+	getTrail := fmt.Sprintf("get trail %s --flow %s --output json --host %s --org %s --api-token %s", suite.trailName, suite.flowName, global.Host, global.Org, global.ApiToken)
+
+	tests := []cmdTestCase{
+		{
+			name:   "a failed trail attestation is reported",
+			cmd:    fmt.Sprintf("attest generic --name bar --compliant=false %s", suite.defaultKosliArguments),
+			golden: "generic attestation 'bar' is reported to trail: test-123\n",
+		},
+		{
+			name: "the slot is non-compliant and is not an override",
+			cmd:  getTrail,
+			goldenJson: []jsonCheck{
+				{slot + ".attestation_name", "bar"},
+				{slot + ".is_compliant", false},
+				{slot + ".is_override", false},
+			},
+		},
+		{
+			name:   "the failed attestation is overridden as compliant",
+			cmd:    fmt.Sprintf("attest override --name bar --reason 'manual review' --original-attestation-type generic --new-compliance-status=true %s", suite.defaultKosliArguments),
+			golden: "attestation 'bar' has been overridden in trail: test-123\n",
+		},
+		{
+			name: "the slot is compliant, and is the override of the attestation that failed",
+			cmd:  getTrail,
+			goldenJson: []jsonCheck{
+				{slot + ".attestation_name", "bar"},
+				{slot + ".attestation_type", "generic"},
+				{slot + ".is_compliant", true},
+				{slot + ".is_override", true},
+				{slot + ".original_attestation_id", "not-nil"},
+			},
 		},
 	}
 

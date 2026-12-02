@@ -83,6 +83,12 @@ services:
     ports: ["27018:27017"]
     env_file: [ "./mongo/mongo.env" ]
     tmpfs: [ /tmp, /data/db ]
+    # Each reset of the test database recreates every collection and index,
+    # and mongo aborts at the default limit of open files.
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
 
   minio:
     networks: [ cli_net ]
