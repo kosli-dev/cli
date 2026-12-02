@@ -34,11 +34,13 @@ var (
 // Scalars follow the YAML 1.2 core schema, with one exception inherited from
 // yaml.v3: an integer with a leading zero is octal. Dates and timestamps stay
 // strings exactly as written, and scalar mapping keys become strings exactly
-// as written. Decimal numbers keep their digits, whatever their size or
-// precision, as a json.Number in JSON's spelling: 1.10 stays 1.10 and +.5
-// becomes 0.5. Duplicate keys, non-scalar keys, and numbers that JSON
-// cannot carry (infinities, NaN) are errors. Hex, octal and binary integers
-// beyond 64 bits, and floats beyond float64, are strings exactly as written.
+// as written. Decimal numbers within float64's range keep every digit, as
+// a json.Number in JSON's spelling: 1.10 stays 1.10, +.5 becomes 0.5, and
+// 01.50 becomes 1.50. A leading zero is dropped only where a decimal point
+// or an exponent rules out octal: 089 is an error. Duplicate keys,
+// non-scalar keys, and numbers that JSON cannot carry (infinities, NaN) are
+// errors. Hex, octal and binary integers beyond 64 bits, and decimal
+// numbers beyond float64's range, are strings exactly as written.
 func YAMLDocuments(content []byte) ([]any, error) {
 	documents := []any{}
 	numbers := yamlNumbers{marker: "\x00" + rand.Text() + ":", written: map[*yaml.Node]string{}}

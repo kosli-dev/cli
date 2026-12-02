@@ -2,6 +2,7 @@ package utils
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -31,6 +32,7 @@ func TestYAMLDocumentsScalars(t *testing.T) {
 		{`v: 0.12345678901234567890`, `[{"v":0.12345678901234567890}]`},
 		{`v: -1.5E-3`, `[{"v":-1.5E-3}]`},
 		{`v: +1.50`, `[{"v":1.50}]`},
+		{`v: +1.5e+3`, `[{"v":1.5e+3}]`},
 		{`v: .50`, `[{"v":0.50}]`},
 		{`v: -.5`, `[{"v":-0.5}]`},
 		{`v: 1.`, `[{"v":1}]`},
@@ -77,6 +79,7 @@ func TestYAMLDocumentsStructure(t *testing.T) {
 		{"an anchored number key keeps its type where its alias is a value", "&k 1: x\nb: *k", `[{"1":"x","b":1}]`},
 		{"a leading-zero key that is not octal is a string as written", "089: x\n.inf: y", `[{".inf":"y","089":"x"}]`},
 		{"integers in other bases that overflow 64 bits are strings as written", "h: 0x1FFFFFFFFFFFFFFFFFFF\ne: 1e400", `[{"e":"1e400","h":"0x1FFFFFFFFFFFFFFFFFFF"}]`},
+		{"a decimal integer beyond float64 is a string as written", "i: 1" + strings.Repeat("0", 400), `[{"i":"1` + strings.Repeat("0", 400) + `"}]`},
 		{"an aliased decimal is sent as written", "a: &x 1.10\nb: [*x, *x]", `[{"a":1.10,"b":[1.10,1.10]}]`},
 		{"an aliased decimal key is a string as written", "a: &k +1.10\n*k : b", `[{"+1.10":"b","a":1.10}]`},
 		{"an anchored decimal key stays as written where its alias is a value", "&k +1.10: x\nb: *k", `[{"+1.10":"x","b":1.10}]`},
