@@ -1,6 +1,7 @@
 package deps
 
 import (
+	"errors"
 	"os/exec"
 	"strings"
 	"testing"
@@ -20,6 +21,10 @@ func TestBinaryLinksNoFrozenDockerModule(t *testing.T) {
 	out, err := exec.Command("go", "list", "-deps",
 		"-f", "{{with .Module}}{{.Path}}{{with .Replace}} => {{.Path}}{{end}}{{end}}",
 		"../../cmd/kosli").Output()
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		t.Fatalf("go list failed: %v\n%s", err, exitErr.Stderr)
+	}
 	require.NoError(t, err)
 
 	linked := map[string]bool{}
