@@ -449,11 +449,48 @@ func LoadJsonData(filepath string) (any, error) {
 		}
 		logger.Debug("loaded user data file content from: %s", filepath)
 	}
-	err = json.Unmarshal([]byte(content), &result)
-	if err != nil {
+	decoder := json.NewDecoder(strings.NewReader(content))
+	decoder.UseNumber()
+	if err := decoder.Decode(&result); err != nil {
 		return result, err
 	}
+	result, err = exactIntegers(result)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", filepath, err)
+	}
 	return result, nil
+}
+
+// exactIntegers replaces each json.Number in a decoded JSON value: an
+// integer stays as written, because a float64 holds integers exactly only
+// up to 2^53, and any other number becomes a float64, so that 1.0 is still
+// sent as 1.
+func exactIntegers(value any) (any, error) {
+	var err error
+	switch value := value.(type) {
+	case json.Number:
+		if !strings.ContainsAny(value.String(), ".eE") {
+			return value, nil
+		}
+		number, err := value.Float64()
+		if err != nil {
+			return nil, fmt.Errorf("number %s does not fit in a float64", value)
+		}
+		return number, nil
+	case []any:
+		for i, item := range value {
+			if value[i], err = exactIntegers(item); err != nil {
+				return nil, err
+			}
+		}
+	case map[string]any:
+		for key, item := range value {
+			if value[key], err = exactIntegers(item); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return value, nil
 }
 
 // LoadOptionalJsonData loads json data from a file, and returns nil when no

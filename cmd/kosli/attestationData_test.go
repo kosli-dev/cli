@@ -57,6 +57,12 @@ func TestLoadAttestationData(t *testing.T) {
 			wantJSON: `[1,2]`,
 		},
 		{
+			name:     "a JSON integer beyond 2^53 is sent exactly as written",
+			filename: "data.json",
+			content:  `{"i": 12345678901234567890}`,
+			wantJSON: `{"i":12345678901234567890}`,
+		},
+		{
 			name:     "YAML in a file without a YAML extension is not converted",
 			filename: "data.txt",
 			content:  "name: Jane\n",
