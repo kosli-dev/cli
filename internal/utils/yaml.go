@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/big"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -34,11 +34,12 @@ var yamlIntegerLiteral = regexp.MustCompile(`^[-+]?[0-9]+$`)
 // yaml.v3: an integer with a leading zero is octal. Dates and timestamps stay
 // strings exactly as written, and scalar mapping keys become strings exactly
 // as written. A decimal integer beyond 64 bits keeps every digit, as a
-// json.Number. Duplicate keys, non-scalar keys, and numbers that JSON
-// cannot carry (infinities, NaN) are errors. Hex, octal and binary integers
-// beyond 64 bits are strings exactly as written. So are a decimal integer
-// too long for float64 to parse (over about 309 digits) and a decimal float
-// beyond float64's range, because yaml.v3 resolves each of them to a string.
+// json.Number, and so does an integer in any base tagged !!int. Duplicate
+// keys, non-scalar keys, and numbers that JSON cannot carry (infinities,
+// NaN) are errors. Untagged, these are strings exactly as written, because
+// yaml.v3 resolves each of them to a string: a hex, octal or binary integer
+// beyond 64 bits, a decimal integer too long for float64 to parse (over
+// about 309 digits), and a decimal float beyond float64's range.
 func YAMLDocuments(content []byte) ([]any, error) {
 	documents := []any{}
 	preparer := yamlPreparer{marker: "\x00" + rand.Text() + ":", written: map[*yaml.Node]string{}}
@@ -130,10 +131,11 @@ func (p yamlPreparer) prepareScalar(node *yaml.Node) error {
 		node.Tag = yamlStrTag
 	case yamlIntTag:
 		// Only an explicit !!int can hold an integer beyond 64 bits here,
-		// and yaml.v3 refuses to decode it.
-		literal := strings.ReplaceAll(node.Value, "_", "")
-		if yamlIntegerLiteral.MatchString(literal) && !hasLeadingZero(literal) && !fitsIn64Bits(literal) {
-			p.sendExactly(node, literal)
+		// and yaml.v3 refuses to decode it. Base 0 reads the same prefixes
+		// as yaml.v3: 0x, 0o, 0b, and a leading zero for octal.
+		integer, ok := new(big.Int).SetString(strings.ReplaceAll(node.Value, "_", ""), 0)
+		if ok && !integer.IsInt64() && !integer.IsUint64() {
+			p.sendExactly(node, integer.String())
 		}
 	case yamlFloatTag:
 		// yaml.v3 resolves a decimal integer it cannot parse as one to a
@@ -168,14 +170,6 @@ func (p yamlPreparer) sendExactly(node *yaml.Node, literal string) {
 
 func hasLeadingZero(integer string) bool {
 	return strings.HasPrefix(strings.TrimLeft(integer, "+-"), "0")
-}
-
-func fitsIn64Bits(integer string) bool {
-	if _, err := strconv.ParseInt(integer, 10, 64); err == nil {
-		return true
-	}
-	_, err := strconv.ParseUint(integer, 10, 64)
-	return err == nil
 }
 
 // restore replaces, throughout a decoded value, each string prepareScalar
