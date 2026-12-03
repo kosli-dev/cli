@@ -40,7 +40,7 @@ func (r *recordingRegistry) manifestAuthorizations() []string {
 // requireBasicAuth it answers only requests carrying its user and secret.
 func newRecordingRegistry(t *testing.T, requireBasicAuth bool, manifest http.HandlerFunc) *recordingRegistry {
 	t.Helper()
-	registry := &recordingRegistry{user: "robot", secret: randomSecret(t)}
+	registry := &recordingRegistry{user: randomSecret(t), secret: randomSecret(t)}
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if requireBasicAuth {
 			user, secret, ok := r.BasicAuth()
@@ -65,6 +65,7 @@ func newRecordingRegistry(t *testing.T, requireBasicAuth bool, manifest http.Han
 	return registry
 }
 
+// randomSecret makes up a credential, so the tests hold no literal one.
 func randomSecret(t *testing.T) string {
 	t.Helper()
 	raw := make([]byte, 16)
@@ -326,7 +327,7 @@ func TestOciSha256RefusesAPlainHTTPRegistry(t *testing.T) {
 	t.Cleanup(srv.Close)
 	host := strings.TrimPrefix(srv.URL, "http://")
 
-	fingerprint, err := OciSha256(host+"/repo:tag", "robot", randomSecret(t))
+	fingerprint, err := OciSha256(host+"/repo:tag", randomSecret(t), randomSecret(t))
 
 	require.Error(t, err)
 	require.Empty(t, fingerprint)
