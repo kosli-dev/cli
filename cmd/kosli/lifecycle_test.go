@@ -83,6 +83,17 @@ func TestLifecycleAttestDecisionIsVisibleAndNotBeta(t *testing.T) {
 	}
 }
 
+func TestLifecycleAttestOverrideIsVisibleAndNotBeta(t *testing.T) {
+	global = &GlobalOpts{}
+	cmd := newAttestOverrideCmd(io.Discard)
+	if cmd.Hidden {
+		t.Error("expected attest override to be visible (not Hidden)")
+	}
+	if isBeta(cmd) {
+		t.Error("expected attest override to not be beta")
+	}
+}
+
 func TestLifecyclePublishRegoPolicyIsVisibleAndNotBeta(t *testing.T) {
 	global = &GlobalOpts{}
 	cmd := newPublishRegoPolicyCmd(io.Discard)
