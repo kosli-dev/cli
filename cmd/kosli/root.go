@@ -192,6 +192,7 @@ Paths the list already matches stay excluded whatever is later added there, so k
 	rotateApiKeyExpiresAtFlag       = "[optional] When the new API key expires. Accepts an epoch timestamp or a date like '2026-06-04', '2026-06-04 15:04:05', or an RFC3339 timestamp. Defaults to the rotated key's current expiry, and is capped by the maximum allowed key lifetime."
 	apiKeyGracePeriodHoursFlag      = "[optional] How many hours the old API key remains valid after rotation, to allow time to update dependent systems. Defaults to the standard grace period when not set."
 	apiKeyAssumeYesFlag             = "[optional] Skip the confirmation prompt and delete the API key without asking. (alias: --yes)"
+	loginNoBrowserFlag              = "[optional] Do not offer to open a browser. Only print the one-time code and the address to open."
 	environmentNameFlag             = "The environment name."
 	pageNumberFlag                  = "[defaulted] The page number of a response."
 	pageLimitFlag                   = "[defaulted] The number of elements per page."
@@ -680,6 +681,7 @@ func newRootCmd(out, errOut io.Writer, args []string) (*cobra.Command, error) {
 		newTagCmd(out),
 		newDismissCmd(out),
 		newConfigCmd(out),
+		newLoginCmd(out),
 		newAttachPolicyCmd(out),
 		newDetachPolicyCmd(out),
 		newEvaluateCmd(out),

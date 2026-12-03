@@ -1,0 +1,179 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+
+	"github.com/kosli-dev/cli/internal/login"
+	"github.com/pkg/browser"
+	"github.com/spf13/cobra"
+	"golang.org/x/term"
+)
+
+const loginShortDesc = `Log in to Kosli from the command line.`
+
+const loginLongDesc = loginShortDesc + `
+
+The command shows a one-time code and the address of a page on the Kosli host. Open the
+page in a browser, sign in to Kosli if you are not signed in, and confirm the code. The
+browser can be on any device: use ^--no-browser^, or run the command where there is no
+terminal, and it only prints the address.
+
+The command waits until you confirm, and then keeps your login in the system credentials
+store (Keychain on macOS, Credential Manager on Windows, the Secret Service on Linux) for
+the host you logged in to. Nothing is kept if you refuse the login in the browser, the
+code expires, or you interrupt the command.
+
+You log in to one host at a time: the one set with ^--host^, ^KOSLI_HOST^ or
+^kosli config --host^.`
+
+const loginExample = `
+# log in to Kosli
+kosli login
+
+# log in to another Kosli host
+kosli login --host https://app.us.kosli.com
+
+# log in from a machine with no browser, such as one reached over SSH
+kosli login --no-browser
+`
+
+const loginUseAnAPIToken = "use an API token instead (--api-token or KOSLI_API_TOKEN)"
+
+// The edges of kosli login that reach outside the process. They are variables
+// so that tests can stand in for the Kosli server, the browser and the
+// terminal.
+var (
+	loginHTTPClient  = func() *http.Client { return kosliClient.HttpClient }
+	loginOpenBrowser = openInBrowser
+	loginIsTerminal  = isTerminal
+)
+
+type loginOptions struct {
+	noBrowser bool
+}
+
+func newLoginCmd(out io.Writer) *cobra.Command {
+	o := new(loginOptions)
+	cmd := &cobra.Command{
+		Use:     "login",
+		Short:   loginShortDesc,
+		Long:    loginLongDesc,
+		Example: loginExample,
+		// Hidden until short-lived tokens are announced. It has no
+		// docgen.DocHiddenAnnotation, so no docs page is generated for it either.
+		Hidden: true,
+		Args:   cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
+			defer stop()
+			return o.run(ctx, cmd.InOrStdin())
+		},
+	}
+
+	cmd.Flags().BoolVar(&o.noBrowser, "no-browser", false, loginNoBrowserFlag)
+
+	return cmd
+}
+
+func (o *loginOptions) run(ctx context.Context, in io.Reader) error {
+	if hosts := strings.Split(global.Host, ","); len(hosts) > 1 {
+		return fmt.Errorf("'kosli login' logs in to one host at a time, and --host names %d. Run it once for each host, with --host", len(hosts))
+	}
+	host := login.HostKey(global.Host)
+	if global.DryRun {
+		logger.Info("This is a dry run: not logging in to %s", host)
+		return nil
+	}
+	// Checked first, so that nobody confirms a login that cannot then be kept.
+	if err := login.CheckStore(host); err != nil {
+		return fmt.Errorf("%w. 'kosli login' keeps the login there; %s", err, loginUseAnAPIToken)
+	}
+
+	flow := login.NewFlow(host, loginHTTPClient())
+	logger.Debug("asking %s for a one-time code", host)
+	code, err := flow.Start(ctx)
+	if err != nil {
+		return loginNotStarted(err)
+	}
+
+	logger.Info("First copy your one-time code: %s", code.UserCode)
+	if o.noBrowser || !loginIsTerminal(in) {
+		logger.Info("Then open %s in a browser on any device.", code.VerificationURI)
+	} else {
+		logger.Info("Press Enter to open %s in your browser, or open it yourself on any device.", code.VerificationURI)
+		// Polling does not wait for Enter: the page may be opened on another
+		// device, and then Enter is never pressed.
+		go openBrowserOnEnter(in, code)
+	}
+	logger.Info("\nWaiting for you to confirm...")
+
+	confirmed, err := flow.Wait(ctx, code)
+	if err != nil {
+		return loginNotCompleted(err)
+	}
+	if err := login.Save(host, confirmed); err != nil {
+		return fmt.Errorf("you confirmed the login, but it could not be kept: %w", err)
+	}
+	logger.Debug("the login for %s is in the system credentials store", host)
+
+	if confirmed.LoginName == "" {
+		logger.Info("Logged in to %s.", host)
+	} else {
+		logger.Info("Logged in as %s.", confirmed.LoginName)
+	}
+	return nil
+}
+
+// openBrowserOnEnter opens the login page once Enter is pressed. It returns
+// without opening anything if stdin ends first.
+func openBrowserOnEnter(in io.Reader, code *login.Code) {
+	if _, err := bufio.NewReader(in).ReadString('\n'); err != nil {
+		return
+	}
+	page := code.VerificationURIComplete
+	if page == "" {
+		page = code.VerificationURI
+	}
+	if err := loginOpenBrowser(page); err != nil {
+		logger.Debug("opening a browser failed: %v", err)
+		logger.Info("Could not open a browser here. Open %s in a browser on any device.", code.VerificationURI)
+	}
+}
+
+// loginNotStarted words a failure to get a one-time code.
+func loginNotStarted(err error) error {
+	var notOffered *login.NotOfferedError
+	if errors.As(err, &notOffered) {
+		return fmt.Errorf("%w. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)", err)
+	}
+	return err
+}
+
+// loginNotCompleted words a login that got a code and then did not finish.
+func loginNotCompleted(err error) error {
+	if errors.Is(err, login.ErrExpired) {
+		return fmt.Errorf("%w. Run 'kosli login' again for a new code", err)
+	}
+	return fmt.Errorf("%w. Nothing was stored", err)
+}
+
+func isTerminal(in io.Reader) bool {
+	file, ok := in.(*os.File)
+	return ok && term.IsTerminal(int(file.Fd()))
+}
+
+func openInBrowser(address string) error {
+	// The opener's own output (xdg-open's complaints, for one) would land in
+	// the middle of the prompt, and what to do instead is said there anyway.
+	browser.Stdout = io.Discard
+	browser.Stderr = io.Discard
+	return browser.OpenURL(address)
+}

@@ -1,0 +1,445 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	log "github.com/kosli-dev/cli/internal/logger"
+	"github.com/kosli-dev/cli/internal/login"
+	"github.com/kosli-dev/cli/internal/login/logintest"
+	"github.com/stretchr/testify/require"
+	keyring "github.com/zalando/go-keyring"
+)
+
+// lockedBuffer collects output written from the command and from the
+// goroutine that waits for Enter.
+type lockedBuffer struct {
+	mu     sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.String()
+}
+
+// loginRun is one run of kosli login against a stand-in server. The command's
+// run method is called directly, rather than through the root command, so
+// that a test can run it inside a synctest bubble: the polling interval then
+// passes on the bubble's clock, and no test waits for it.
+type loginRun struct {
+	server *logintest.Server
+	// host is the value of --host. It defaults to the stand-in's host.
+	host      string
+	noBrowser bool
+	dryRun    bool
+	debug     bool
+	// terminal says whether stdin is to be taken for a terminal.
+	terminal bool
+	stdin    io.Reader
+	// browserErr is what opening a browser fails with, if it is to fail.
+	browserErr error
+}
+
+type loginResult struct {
+	output string
+	err    error
+	// opened are the addresses a browser was opened at.
+	opened []string
+}
+
+func (r loginRun) do(t *testing.T, ctx context.Context) loginResult {
+	t.Helper()
+	output := new(lockedBuffer)
+	var mu sync.Mutex
+	opened := []string{}
+
+	originalLogger, originalGlobal := logger, global
+	originalClient, originalBrowser, originalTerminal := loginHTTPClient, loginOpenBrowser, loginIsTerminal
+	defer func() {
+		logger, global = originalLogger, originalGlobal
+		loginHTTPClient, loginOpenBrowser, loginIsTerminal = originalClient, originalBrowser, originalTerminal
+	}()
+
+	host := r.host
+	if host == "" {
+		host = logintest.Host
+	}
+	stdin := r.stdin
+	if stdin == nil {
+		stdin = bytes.NewReader(nil)
+	}
+	logger = log.NewLogger(output, output, r.debug)
+	global = &GlobalOpts{Host: host, DryRun: r.dryRun, Debug: r.debug}
+	loginHTTPClient = func() *http.Client { return r.server.Client() }
+	loginIsTerminal = func(io.Reader) bool { return r.terminal }
+	loginOpenBrowser = func(address string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		opened = append(opened, address)
+		return r.browserErr
+	}
+
+	err := (&loginOptions{noBrowser: r.noBrowser}).run(ctx, stdin)
+
+	mu.Lock()
+	defer mu.Unlock()
+	return loginResult{output: output.String(), err: err, opened: opened}
+}
+
+func requireNothingStored(t *testing.T, host string) {
+	t.Helper()
+	_, err := login.Load(host)
+	require.ErrorIs(t, err, login.ErrNotLoggedIn)
+}
+
+func TestLoginShowsTheCodeWaitsAndStoresTheLogin(t *testing.T) {
+	keyring.MockInit()
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		server := logintest.Confirming(2)
+
+		result := loginRun{server: server}.do(t, t.Context())
+
+		require.NoError(t, result.err)
+		require.Equal(t, `First copy your one-time code: WDJB-MJHT
+Then open https://kosli.example/settings/device in a browser on any device.
+
+Waiting for you to confirm...
+Logged in as jane@example.com.
+`, result.output)
+		stored, err := login.Load(logintest.Host)
+		require.NoError(t, err)
+		require.Equal(t, &login.Login{
+			AccessToken:  logintest.AccessToken,
+			ExpiresAt:    time.Now().Add(logintest.TokenLifetime).UTC(),
+			RefreshToken: logintest.RefreshToken,
+			LoginName:    logintest.LoginName,
+		}, stored)
+		require.Equal(t,
+			[]time.Duration{logintest.Interval, logintest.Interval, logintest.Interval},
+			server.PollGaps(start))
+	})
+}
+
+func TestLoginWithoutATerminalNeverOpensABrowserOrReadsStdin(t *testing.T) {
+	keyring.MockInit()
+	synctest.Test(t, func(t *testing.T) {
+		stdin := bytes.NewBufferString("\n")
+
+		result := loginRun{server: logintest.Confirming(1), stdin: stdin}.do(t, t.Context())
+
+		require.NoError(t, result.err)
+		require.Empty(t, result.opened)
+		require.Equal(t, 1, stdin.Len(), "stdin was read")
+	})
+}
+
+func TestLoginAtATerminalOpensTheBrowserOnEnter(t *testing.T) {
+	keyring.MockInit()
+	synctest.Test(t, func(t *testing.T) {
+		stdin, keyboard := io.Pipe()
+		go func() {
+			time.Sleep(2 * time.Second)
+			_, _ = keyboard.Write([]byte("\n"))
+		}()
+
+		result := loginRun{server: logintest.Confirming(1), terminal: true, stdin: stdin}.do(t, t.Context())
+		_ = keyboard.Close()
+
+		require.NoError(t, result.err)
+		require.Equal(t, []string{logintest.PageWithCode}, result.opened)
+		require.Equal(t, `First copy your one-time code: WDJB-MJHT
+Press Enter to open https://kosli.example/settings/device in your browser, or open it yourself on any device.
+
+Waiting for you to confirm...
+Logged in as jane@example.com.
+`, result.output)
+	})
+}
+
+func TestLoginAtATerminalWorksWhenTheBrowserIsOnAnotherMachine(t *testing.T) {
+	keyring.MockInit()
+	synctest.Test(t, func(t *testing.T) {
+		stdin, keyboard := io.Pipe()
+
+		// Enter is never pressed: the page was opened somewhere else.
+		result := loginRun{server: logintest.Confirming(3), terminal: true, stdin: stdin}.do(t, t.Context())
+		_ = keyboard.Close()
+
+		require.NoError(t, result.err)
+		require.Empty(t, result.opened)
+		require.Contains(t, result.output, "Logged in as jane@example.com.")
+	})
+}
+
+func TestLoginCarriesOnWhenNoBrowserCanBeOpened(t *testing.T) {
+	keyring.MockInit()
+	synctest.Test(t, func(t *testing.T) {
+		result := loginRun{
+			server:     logintest.Confirming(1),
+			terminal:   true,
+			stdin:      bytes.NewBufferString("\n"),
+			browserErr: errors.New("exec: \"xdg-open\": executable file not found in $PATH"),
+		}.do(t, t.Context())
+
+		require.NoError(t, result.err)
+		require.Contains(t, result.output,
+			"Could not open a browser here. Open https://kosli.example/settings/device in a browser on any device.\n")
+		require.Contains(t, result.output, "Logged in as jane@example.com.")
+	})
+}
+
+func TestLoginWithNoBrowserFlagDoesNotOfferToOpenOne(t *testing.T) {
+	keyring.MockInit()
+	synctest.Test(t, func(t *testing.T) {
+		stdin := bytes.NewBufferString("\n")
+
+		result := loginRun{server: logintest.Confirming(1), terminal: true, noBrowser: true, stdin: stdin}.do(t, t.Context())
+
+		require.NoError(t, result.err)
+		require.Empty(t, result.opened)
+		require.NotContains(t, result.output, "Press Enter")
+		require.Contains(t, result.output, "Then open https://kosli.example/settings/device in a browser on any device.")
+	})
+}
+
+func TestLoginOnlyOpensAWebAddress(t *testing.T) {
+	keyring.MockInit()
+	synctest.Test(t, func(t *testing.T) {
+		server := logintest.Confirming(1)
+		server.Device = logintest.JSON(http.StatusOK, `{
+			"device_code": "`+logintest.DeviceCode+`",
+			"user_code": "WDJB-MJHT",
+			"verification_uri": "file:///Applications/Calculator.app",
+			"expires_in": 600,
+			"interval": 5
+		}`)
+
+		result := loginRun{server: server, terminal: true, stdin: bytes.NewBufferString("\n")}.do(t, t.Context())
+
+		require.Error(t, result.err)
+		require.Contains(t, result.err.Error(), "does not offer 'kosli login'")
+		require.Empty(t, result.opened)
+		require.Zero(t, len(server.TokenForms()))
+	})
+}
+
+func TestLoginThatDoesNotCompleteStoresNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		server *logintest.Server
+		want   string
+	}{
+		"denied in the browser": {
+			server: &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Pending, logintest.Denied}},
+			want:   "the login was denied in the browser. Nothing was stored",
+		},
+		"the server says the code expired": {
+			server: &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Pending, logintest.Expired}},
+			want:   "the one-time code expired before the login was confirmed. Run 'kosli login' again for a new code",
+		},
+		"nobody confirms before the code runs out": {
+			server: &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Pending}},
+			want:   "the one-time code expired before the login was confirmed. Run 'kosli login' again for a new code",
+		},
+		"a server without the endpoint": {
+			server: &logintest.Server{Device: logintest.HTML(http.StatusNotFound)},
+			want:   "https://kosli.example does not offer 'kosli login'. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
+		},
+		"a server that answers with its sign-in page": {
+			server: &logintest.Server{Device: logintest.HTML(http.StatusOK)},
+			want:   "https://kosli.example does not offer 'kosli login'. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
+		},
+		"a server that cannot be reached": {
+			server: &logintest.Server{Device: logintest.Unreachable("dial tcp: lookup kosli.example: no such host")},
+			want:   `could not reach https://kosli.example: Post "https://kosli.example/oauth/device_authorization": dial tcp: lookup kosli.example: no such host`,
+		},
+		"a server that stops answering part way": {
+			server: &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Pending, logintest.Unreachable("connection reset by peer")}},
+			want:   `could not reach https://kosli.example: Post "https://kosli.example/oauth/token": connection reset by peer. Nothing was stored`,
+		},
+		"a token answer that is not a login": {
+			server: &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.OAuthError("invalid_grant")}},
+			want:   "https://kosli.example refused the login: invalid_grant. Nothing was stored",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			keyring.MockInit()
+			synctest.Test(t, func(t *testing.T) {
+				result := loginRun{server: tc.server}.do(t, t.Context())
+
+				require.EqualError(t, result.err, tc.want)
+				require.NotContains(t, result.output, "Logged in")
+				requireNothingStored(t, logintest.Host)
+			})
+		})
+	}
+}
+
+func TestLoginInterruptedWhileWaitingStoresNothing(t *testing.T) {
+	keyring.MockInit()
+	synctest.Test(t, func(t *testing.T) {
+		// Cancelling the context is what Ctrl+C does to the command.
+		ctx, interrupt := context.WithCancel(t.Context())
+		go func() {
+			time.Sleep(12 * time.Second)
+			interrupt()
+		}()
+		server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Pending}}
+
+		result := loginRun{server: server}.do(t, ctx)
+
+		require.EqualError(t, result.err, "the login was cancelled. Nothing was stored")
+		requireNothingStored(t, logintest.Host)
+		synctest.Wait()
+		require.Len(t, server.TokenForms(), 2, "polling carried on after the interrupt")
+	})
+}
+
+func TestLoginThatFailsLeavesAnEarlierLoginAsItWas(t *testing.T) {
+	keyring.MockInit()
+	earlier := &login.Login{AccessToken: "earlier", RefreshToken: "earlier-refresh", LoginName: "earlier@example.com"}
+	require.NoError(t, login.Save(logintest.Host, earlier))
+	synctest.Test(t, func(t *testing.T) {
+		server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Denied}}
+
+		result := loginRun{server: server}.do(t, t.Context())
+
+		require.Error(t, result.err)
+		stored, err := login.Load(logintest.Host)
+		require.NoError(t, err)
+		require.Equal(t, earlier, stored)
+	})
+}
+
+func TestLoginWithNoCredentialsStoreFailsBeforeAskingAnyone(t *testing.T) {
+	keyring.MockInitWithError(errors.New("The name org.freedesktop.secrets was not provided by any .service files"))
+	server := logintest.Confirming(0)
+
+	result := loginRun{server: server}.do(t, context.Background())
+
+	require.EqualError(t, result.err,
+		"the system credentials store cannot be used: The name org.freedesktop.secrets was not provided by any .service files. "+
+			"'kosli login' keeps the login there; use an API token instead (--api-token or KOSLI_API_TOKEN)")
+	require.Zero(t, server.Requests())
+	require.Empty(t, result.output)
+}
+
+func TestLoginRefusesMoreThanOneHost(t *testing.T) {
+	keyring.MockInit()
+	server := logintest.Confirming(0)
+
+	result := loginRun{server: server, host: "https://app.kosli.com,https://app.us.kosli.com"}.do(t, context.Background())
+
+	require.EqualError(t, result.err,
+		"'kosli login' logs in to one host at a time, and --host names 2. Run it once for each host, with --host")
+	require.Zero(t, server.Requests())
+}
+
+func TestLoginInADryRunDoesNothing(t *testing.T) {
+	keyring.MockInit()
+	server := logintest.Confirming(0)
+
+	result := loginRun{server: server, dryRun: true}.do(t, context.Background())
+
+	require.NoError(t, result.err)
+	require.Equal(t, "This is a dry run: not logging in to https://kosli.example\n", result.output)
+	require.Zero(t, server.Requests())
+	requireNothingStored(t, logintest.Host)
+}
+
+func TestLoginNeverPrintsASecretEvenWithDebug(t *testing.T) {
+	for name, server := range map[string]*logintest.Server{
+		"confirmed": logintest.Confirming(1),
+		"denied":    {Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Denied}},
+		"token answer that echoes the device code": {Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{
+			logintest.JSON(http.StatusBadRequest, `{"error":"invalid_request","device_code":"`+logintest.DeviceCode+`"}`),
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			keyring.MockInit()
+			synctest.Test(t, func(t *testing.T) {
+				result := loginRun{server: server, debug: true}.do(t, t.Context())
+
+				shown := result.output
+				if result.err != nil {
+					shown += result.err.Error()
+				}
+				require.Contains(t, shown, "[debug]")
+				for _, secret := range []string{logintest.DeviceCode, logintest.AccessToken, logintest.RefreshToken} {
+					require.NotContains(t, shown, secret)
+				}
+			})
+		})
+	}
+}
+
+func TestLoginCommand(t *testing.T) {
+	keyring.MockInit()
+	server := &logintest.Server{Device: logintest.HTML(http.StatusOK)}
+	original := loginHTTPClient
+	loginHTTPClient = func() *http.Client { return server.Client() }
+	defer func() { loginHTTPClient = original }()
+
+	runTestCmd(t, []cmdTestCase{
+		{
+			name:        "has help of its own",
+			cmd:         "login --help",
+			goldenRegex: `(?s)Log in to Kosli.*--no-browser`,
+		},
+		{
+			name:        "takes no arguments",
+			wantError:   true,
+			cmd:         "login now",
+			goldenRegex: `unknown command "now" for "kosli login"`,
+		},
+		{
+			name:        "runs against the host it is given",
+			wantError:   true,
+			cmd:         "login --host https://kosli.example",
+			goldenRegex: `https://kosli.example does not offer 'kosli login'`,
+		},
+		{
+			name:        "refuses a list of hosts",
+			wantError:   true,
+			cmd:         "login --host https://kosli.example,https://other.example",
+			goldenRegex: `logs in to one host at a time`,
+		},
+	})
+}
+
+func TestLoginIsHiddenWhileItIsUnannounced(t *testing.T) {
+	_, help, _, _, err := executeCommandC("--help")
+
+	require.NoError(t, err)
+	require.Contains(t, help, "\n  config ")
+	require.NotRegexp(t, `(?m)^\s+login\s`, help)
+}
+
+// With a list of hosts and a matching list of API tokens, main runs a command
+// once per host and holds back its output until the end. A login run that way
+// would wait for a code nobody had been shown.
+func TestLoginIsNotRunOncePerHost(t *testing.T) {
+	defer func(original []string) { os.Args = original }(os.Args)
+	os.Args = []string{"kosli", "login", "--host=https://a.example,https://b.example", "--api-token=one,two"}
+
+	opts := getMultiOpts()
+
+	require.True(t, opts.multiHost())
+	require.False(t, opts.runsPerHost())
+}
