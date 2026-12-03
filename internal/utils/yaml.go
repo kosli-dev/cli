@@ -2,6 +2,8 @@ package utils
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -29,12 +31,14 @@ var yamlIntegerLiteral = regexp.MustCompile(`^[-+]?[0-9]+$`)
 // Scalars follow the YAML 1.2 core schema, with one exception inherited from
 // yaml.v3: an integer with a leading zero is octal. Dates and timestamps stay
 // strings exactly as written, and scalar mapping keys become strings exactly
-// as written. Duplicate keys, non-scalar keys, and numbers that JSON cannot
-// carry exactly (decimal integers beyond 64 bits, infinities, NaN) are
-// errors. Hex, octal and binary integers beyond 64 bits, and floats beyond
-// float64, are strings exactly as written.
+// as written. A decimal integer beyond 64 bits keeps every digit, as a
+// json.Number. Duplicate keys, non-scalar keys, and numbers that JSON
+// cannot carry (infinities, NaN) are errors. Hex, octal and binary integers
+// beyond 64 bits, and decimal numbers beyond float64's range, are strings
+// exactly as written.
 func YAMLDocuments(content []byte) ([]any, error) {
 	documents := []any{}
+	integers := yamlBigIntegers{marker: "\x00" + rand.Text() + ":", written: map[*yaml.Node]string{}}
 	decoder := yaml.NewDecoder(bytes.NewReader(content))
 	for position := 1; ; position++ {
 		var document yaml.Node
@@ -48,14 +52,14 @@ func YAMLDocuments(content []byte) ([]any, error) {
 		if isNullYAMLDocument(&document) {
 			continue
 		}
-		if err := prepareYAMLNode(&document); err != nil {
+		if err := integers.prepareNode(&document); err != nil {
 			return nil, inYAMLDocument(position, err)
 		}
 		var value any
 		if err := document.Decode(&value); err != nil {
 			return nil, inYAMLDocument(position, err)
 		}
-		documents = append(documents, value)
+		documents = append(documents, integers.restore(value))
 	}
 }
 
@@ -74,28 +78,39 @@ func isNullYAMLDocument(document *yaml.Node) bool {
 	return root.Kind == yaml.ScalarNode && root.ShortTag() == yamlNullTag
 }
 
-// prepareYAMLNode rewrites the tree so that decoding it into any gives a
+// yamlBigIntegers carries decimal integers beyond 64 bits through yaml.v3,
+// which decodes a number only to an int64, a uint64 or a float64. Such a
+// node becomes a string holding marker and the integer, and restore turns
+// those strings back into numbers.
+type yamlBigIntegers struct {
+	// marker is random, so no string in a document starts with it.
+	marker string
+	// written holds the original text of each node turned into a string.
+	written map[*yaml.Node]string
+}
+
+// prepareNode rewrites the tree so that decoding it into any gives a
 // value encoding/json can marshal without changing what the author wrote.
 // Alias nodes are not followed: their targets are visited where they are
 // anchored.
-func prepareYAMLNode(node *yaml.Node) error {
+func (b yamlBigIntegers) prepareNode(node *yaml.Node) error {
 	switch node.Kind {
 	case yaml.ScalarNode:
-		return prepareYAMLScalar(node)
+		return b.prepareScalar(node)
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(node.Content); i += 2 {
-			key, err := yamlStringKey(node.Content[i])
+			key, err := b.stringKey(node.Content[i])
 			if err != nil {
 				return err
 			}
 			node.Content[i] = key
-			if err := prepareYAMLNode(node.Content[i+1]); err != nil {
+			if err := b.prepareNode(node.Content[i+1]); err != nil {
 				return err
 			}
 		}
 	case yaml.DocumentNode, yaml.SequenceNode:
 		for _, child := range node.Content {
-			if err := prepareYAMLNode(child); err != nil {
+			if err := b.prepareNode(child); err != nil {
 				return err
 			}
 		}
@@ -103,7 +118,7 @@ func prepareYAMLNode(node *yaml.Node) error {
 	return nil
 }
 
-func prepareYAMLScalar(node *yaml.Node) error {
+func (b yamlBigIntegers) prepareScalar(node *yaml.Node) error {
 	switch node.ShortTag() {
 	case yamlTimestampTag:
 		// yaml.v3 would decode this to a time.Time, which marshals as a
@@ -119,7 +134,10 @@ func prepareYAMLScalar(node *yaml.Node) error {
 			if strings.HasPrefix(strings.TrimLeft(literal, "+-"), "0") {
 				return fmt.Errorf("line %d: %s has a leading zero but is not an octal number; quote it to send it as a string", node.Line, node.Value)
 			}
-			return fmt.Errorf("line %d: integer %s does not fit in 64 bits; quote it to send it as a string", node.Line, node.Value)
+			b.written[node] = node.Value
+			node.Tag = yamlStrTag
+			node.Value = b.marker + strings.TrimPrefix(literal, "+")
+			return nil
 		}
 		var value float64
 		if err := node.Decode(&value); err != nil {
@@ -132,9 +150,29 @@ func prepareYAMLScalar(node *yaml.Node) error {
 	return nil
 }
 
-// yamlStringKey returns the node to use as a mapping key in place of key, so
+// restore replaces, throughout a decoded value, each string prepareScalar
+// made from an integer with that integer.
+func (b yamlBigIntegers) restore(value any) any {
+	switch value := value.(type) {
+	case string:
+		if integer, ok := strings.CutPrefix(value, b.marker); ok {
+			return json.Number(integer)
+		}
+	case []any:
+		for i, item := range value {
+			value[i] = b.restore(item)
+		}
+	case map[string]any:
+		for key, item := range value {
+			value[key] = b.restore(item)
+		}
+	}
+	return value
+}
+
+// stringKey returns the node to use as a mapping key in place of key, so
 // that every mapping decodes to a map[string]any.
-func yamlStringKey(key *yaml.Node) (*yaml.Node, error) {
+func (b yamlBigIntegers) stringKey(key *yaml.Node) (*yaml.Node, error) {
 	target := key
 	if key.Kind == yaml.AliasNode {
 		target = key.Alias
@@ -145,16 +183,20 @@ func yamlStringKey(key *yaml.Node) (*yaml.Node, error) {
 	if key.Anchor != "" {
 		// An alias elsewhere can use this node as a value, and the walk
 		// reaches it only here.
-		if err := prepareYAMLScalar(key); err != nil {
+		if err := b.prepareScalar(key); err != nil {
 			return nil, err
 		}
 	}
-	switch target.ShortTag() {
-	case yamlStrTag, yamlMergeTag:
-		return key, nil
+	written, isBigInteger := b.written[target]
+	if !isBigInteger {
+		switch target.ShortTag() {
+		case yamlStrTag, yamlMergeTag:
+			return key, nil
+		}
+		written = target.Value
 	}
 	// A copy, because an aliased key's target may also be used as a value.
-	return &yaml.Node{Kind: yaml.ScalarNode, Tag: yamlStrTag, Value: target.Value, Line: key.Line, Column: key.Column}, nil
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: yamlStrTag, Value: written, Line: key.Line, Column: key.Column}, nil
 }
 
 func yamlKindName(kind yaml.Kind) string {

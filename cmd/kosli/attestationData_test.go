@@ -33,6 +33,12 @@ func TestLoadAttestationData(t *testing.T) {
 			wantJSON: `{"born":"1990-05-17","name":"Jane"}`,
 		},
 		{
+			name:     "a YAML integer beyond 64 bits is sent exactly as written",
+			filename: "data.yaml",
+			content:  "i: 123456789012345678901234567890\n",
+			wantJSON: `{"i":123456789012345678901234567890}`,
+		},
+		{
 			name:     "a .yml file is YAML too",
 			filename: "data.yml",
 			content:  "- a\n- b\n",
