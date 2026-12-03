@@ -211,24 +211,33 @@ func NewK8sClientSet(kubeconfigPath string) (*K8SConnection, error) {
 // GetPodsData lists pods in the target namespace(s) of a target cluster and creates a list of
 // PodData objects for them
 func (clientset *K8SConnection) GetPodsData(filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]*PodData, error) {
+	pods, err := clientset.listPods(filter, logger)
+	if err != nil {
+		return []*PodData{}, err
+	}
+	return ProcessPods(pods, logger)
+}
+
+// listPods lists the pods in the namespaces the filter keeps, or on the
+// whole cluster when the filter names none.
+func (clientset *K8SConnection) listPods(filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]corev1.Pod, error) {
 	var (
-		podsData = []*PodData{}
-		wg       sync.WaitGroup
-		mutex    = &sync.Mutex{}
+		wg    sync.WaitGroup
+		mutex = &sync.Mutex{}
 	)
 
 	if len(filter.IncludeNames) == 0 && len(filter.IncludeNamesRegex) == 0 &&
 		len(filter.ExcludeNames) == 0 && len(filter.ExcludeNamesRegex) == 0 {
 		list, err := clientset.Clientset.CoreV1().Pods("").List(context.Background(), metav1.ListOptions{})
 		if err != nil {
-			return podsData, fmt.Errorf("could not list pods on cluster scope: %v ", err)
+			return nil, fmt.Errorf("could not list pods on cluster scope: %v ", err)
 		}
-		return ProcessPods(list.Items, logger)
+		return list.Items, nil
 	} else {
 		list := &corev1.PodList{}
 		filteredNamespaces, err := clientset.filterNamespaces(filter, logger)
 		if err != nil {
-			return podsData, fmt.Errorf("could not filter namespaces: %v ", err)
+			return nil, fmt.Errorf("could not filter namespaces: %v ", err)
 		}
 
 		logger.Info("scanning the following namespaces: %v ", filteredNamespaces)
@@ -274,10 +283,10 @@ func (clientset *K8SConnection) GetPodsData(filter *filters.ResourceFilterOption
 		wg.Wait()
 		// Return (first) error, if any:
 		if ctx.Err() != nil {
-			return podsData, <-errs
+			return nil, <-errs
 		}
 
-		return ProcessPods(list.Items, logger)
+		return list.Items, nil
 	}
 }
 
