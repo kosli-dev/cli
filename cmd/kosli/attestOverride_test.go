@@ -2,10 +2,22 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
+
+func TestAttestOverrideExamplesSetRequiredFlags(t *testing.T) {
+	examples := strings.Split(strings.TrimSpace(attestOverrideExample), "\n\n")
+	require.Len(t, examples, 3)
+	for _, example := range examples {
+		for _, flag := range []string{"--name", "--flow", "--trail", "--reason", "--original-attestation-type", "--new-compliance-status"} {
+			require.Contains(t, example, flag, "example:\n%s", example)
+		}
+	}
+}
 
 type AttestOverrideCommandTestSuite struct {
 	flowName            string
