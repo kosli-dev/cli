@@ -14,7 +14,7 @@ import (
 )
 
 // fakeRegistry answers the manifest HEAD with a chosen Docker-Content-Digest.
-func fakeRegistry(t *testing.T, contentDigest string) string {
+func fakeRegistry(t *testing.T, contentDigest string) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v2/" {
@@ -26,17 +26,23 @@ func fakeRegistry(t *testing.T, contentDigest string) string {
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(srv.Close)
+	return srv
+}
+
+func registryHost(t *testing.T, srv *httptest.Server) string {
+	t.Helper()
 	parsed, err := url.Parse(srv.URL)
 	require.NoError(t, err)
 	return parsed.Host
 }
 
-// trustFakeRegistry accepts the fake's self-signed certificate through the test
-// seam; production never skips TLS verification.
-func trustFakeRegistry(t *testing.T) {
+// trustFakeRegistry makes lookups trust the fake's self-signed certificate.
+func trustFakeRegistry(t *testing.T, srv *httptest.Server) {
 	t.Helper()
+	roots := x509.NewCertPool()
+	roots.AddCert(srv.Certificate())
 	t.Cleanup(SetOciLookupOverride(func(lookup *OciLookup) {
-		lookup.InsecureSkipTLSVerify = true
+		lookup.TrustedRoots = roots
 	}))
 }
 
@@ -52,8 +58,9 @@ func TestOciSha256RejectsNonSha256RegistryDigest(t *testing.T) {
 		{algorithm: "sha512", contentDigest: "sha512:" + strings.Repeat("c", 128)},
 	} {
 		t.Run(tc.algorithm, func(t *testing.T) {
-			trustFakeRegistry(t)
-			host := fakeRegistry(t, tc.contentDigest)
+			srv := fakeRegistry(t, tc.contentDigest)
+			trustFakeRegistry(t, srv)
+			host := registryHost(t, srv)
 
 			fingerprint, err := OciSha256Anonymous(host + "/repo:tag")
 
@@ -66,9 +73,10 @@ func TestOciSha256RejectsNonSha256RegistryDigest(t *testing.T) {
 }
 
 func TestOciSha256ReturnsTheSha256Fingerprint(t *testing.T) {
-	trustFakeRegistry(t)
 	want := strings.Repeat("a", 64)
-	host := fakeRegistry(t, "sha256:"+want)
+	srv := fakeRegistry(t, "sha256:"+want)
+	trustFakeRegistry(t, srv)
+	host := registryHost(t, srv)
 
 	fingerprint, err := OciSha256Anonymous(host + "/repo:tag")
 
@@ -78,7 +86,7 @@ func TestOciSha256ReturnsTheSha256Fingerprint(t *testing.T) {
 
 // Without the override, TLS verification rejects the fake's self-signed certificate.
 func TestOciSha256RefusesAFakeRegistryWithoutTheOverride(t *testing.T) {
-	host := fakeRegistry(t, "sha256:"+strings.Repeat("a", 64))
+	host := registryHost(t, fakeRegistry(t, "sha256:"+strings.Repeat("a", 64)))
 
 	fingerprint, err := OciSha256Anonymous(host + "/repo:tag")
 
@@ -90,7 +98,7 @@ func TestOciSha256RefusesAFakeRegistryWithoutTheOverride(t *testing.T) {
 // Concurrent Set/restore pairs would lose updates and leave an override
 // installed, so only readers race the single setter.
 func TestSetOciLookupOverride_Race(t *testing.T) {
-	fake := func(lookup *OciLookup) { lookup.InsecureSkipTLSVerify = true }
+	fake := func(lookup *OciLookup) { lookup.DiscoverHostCredentials = true }
 	var wg sync.WaitGroup
 	for i := 0; i < 50; i++ {
 		wg.Add(1)
@@ -106,7 +114,7 @@ func TestSetOciLookupOverride_Race(t *testing.T) {
 
 	lookup := OciLookup{}
 	applyOciLookupOverride(&lookup)
-	require.False(t, lookup.InsecureSkipTLSVerify, "override leaked")
+	require.False(t, lookup.DiscoverHostCredentials, "override leaked")
 }
 
 // TestLookupFor pins the credential decision itself, which is the load-bearing

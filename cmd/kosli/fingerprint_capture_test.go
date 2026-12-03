@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/x509"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -183,7 +184,7 @@ type FingerprintOCICaptureTestSuite struct {
 	suite.Suite
 }
 
-func (suite *FingerprintOCICaptureTestSuite) fakeRegistry(contentDigest string) string {
+func (suite *FingerprintOCICaptureTestSuite) fakeRegistry(contentDigest string) *httptest.Server {
 	suite.T().Helper()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v2/" {
@@ -193,7 +194,7 @@ func (suite *FingerprintOCICaptureTestSuite) fakeRegistry(contentDigest string) 
 		w.WriteHeader(http.StatusOK)
 	}))
 	suite.T().Cleanup(srv.Close)
-	return strings.TrimPrefix(srv.URL, "https://")
+	return srv
 }
 
 // TestFingerprintOCI_CaptureCleanliness covers the OCI variant: the registry
@@ -204,14 +205,16 @@ func (suite *FingerprintOCICaptureTestSuite) TestFingerprintOCI_CaptureCleanline
 	defer version.SetCheckForUpdateOverride(func(string) (string, error) {
 		return fakeUpdateNotice, nil
 	})()
-	// Discovering host credentials can shell out to a credential helper.
+	want := strings.Repeat("a", 64)
+	srv := suite.fakeRegistry("sha256:" + want)
+	host := strings.TrimPrefix(srv.URL, "https://")
+	roots := x509.NewCertPool()
+	roots.AddCert(srv.Certificate())
 	defer digest.SetOciLookupOverride(func(lookup *digest.OciLookup) {
-		lookup.InsecureSkipTLSVerify = true
+		lookup.TrustedRoots = roots
+		// Discovering host credentials can shell out to a credential helper.
 		lookup.DiscoverHostCredentials = false
 	})()
-
-	want := strings.Repeat("a", 64)
-	host := suite.fakeRegistry("sha256:" + want)
 
 	_, combined, stdout, stderr, err := executeCommandC(
 		"fingerprint --artifact-type oci " + host + "/repo:tag")

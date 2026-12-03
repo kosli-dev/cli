@@ -3,6 +3,7 @@ package digest
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -21,14 +22,15 @@ import (
 )
 
 // OciLookup is what a registry lookup presents and trusts. Its zero value
-// presents no credential and verifies TLS.
+// presents no credential and trusts the system's certificate authorities.
 type OciLookup struct {
 	Username string
 	Password string
 	// DiscoverHostCredentials lets a lookup with no Username or Password read
 	// the host's auth files and run the credential helpers they name.
 	DiscoverHostCredentials bool
-	InsecureSkipTLSVerify   bool
+	// TrustedRoots replaces the system's certificate authorities when set.
+	TrustedRoots *x509.CertPool
 }
 
 // manifestMediaTypes are every manifest kind a registry may answer with, so
@@ -52,8 +54,8 @@ func registryDigest(ctx context.Context, ref name.Reference, lookup OciLookup) (
 	}
 
 	base := http.DefaultTransport.(*http.Transport).Clone()
-	if lookup.InsecureSkipTLSVerify {
-		base.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // tests only, see SetOciLookupOverride
+	if lookup.TrustedRoots != nil {
+		base.TLSClientConfig = &tls.Config{RootCAs: lookup.TrustedRoots, MinVersion: tls.VersionTLS12}
 	}
 	registryHost := ref.Context().RegistryStr()
 	roundTripper, err := transport.NewWithContext(ctx, ref.Context().Registry, auth,
