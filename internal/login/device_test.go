@@ -2,43 +2,43 @@ package login
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/kosli-dev/cli/internal/login/logintest"
 	"github.com/stretchr/testify/require"
 )
 
 func TestStartAsksTheHostForACodeAsTheKosliCLI(t *testing.T) {
-	server := &stubServer{device: deviceAnswer}
+	server := &logintest.Server{Device: logintest.DeviceAuthorization}
 
-	code, err := NewFlow(testHost+"/", server.client()).Start(context.Background())
+	code, err := NewFlow(logintest.Host+"/", server.Client()).Start(context.Background())
 
 	require.NoError(t, err)
-	require.Equal(t, "WDJB-MJHT", code.UserCode)
-	require.Equal(t, "https://kosli.example/settings/device", code.VerificationURI)
-	require.Equal(t, "https://kosli.example/settings/device?user_code=WDJB-MJHT", code.VerificationURIComplete)
-	require.Len(t, server.deviceForms, 1)
-	require.Equal(t, "kosli-cli", server.deviceForms[0].Get("client_id"))
-	require.Empty(t, server.deviceForms[0].Get("scope"))
+	require.Equal(t, logintest.UserCode, code.UserCode)
+	require.Equal(t, logintest.Page, code.VerificationURI)
+	require.Equal(t, logintest.PageWithCode, code.VerificationURIComplete)
+	require.Len(t, server.DeviceForms(), 1)
+	require.Equal(t, "kosli-cli", server.DeviceForms()[0].Get("client_id"))
+	require.Empty(t, server.DeviceForms()[0].Get("scope"))
 }
 
 func TestStartOnAServerWithoutTheFlow(t *testing.T) {
-	for name, device := range map[string]answer{
-		"not found":                               {status: http.StatusNotFound, contentType: "text/html", body: "<html>404</html>"},
-		"sign-in page after a redirect":           {status: http.StatusOK, contentType: "text/html", body: "<html>Sign in</html>"},
-		"JSON that is not a device authorization": jsonAnswer(http.StatusOK, `{"hello":"world"}`),
+	for name, device := range map[string]logintest.Answer{
+		"not found":                               logintest.HTML(http.StatusNotFound),
+		"sign-in page after a redirect":           logintest.HTML(http.StatusOK),
+		"JSON that is not a device authorization": logintest.JSON(http.StatusOK, `{"hello":"world"}`),
 	} {
 		t.Run(name, func(t *testing.T) {
-			server := &stubServer{device: device}
+			server := &logintest.Server{Device: device}
 
-			_, err := NewFlow(testHost, server.client()).Start(context.Background())
+			_, err := NewFlow(logintest.Host, server.Client()).Start(context.Background())
 
 			var notOffered *NotOfferedError
 			require.ErrorAs(t, err, &notOffered)
-			require.Contains(t, err.Error(), testHost)
+			require.Contains(t, err.Error(), logintest.Host)
 			require.Contains(t, err.Error(), "does not offer")
 			require.NotContains(t, err.Error(), "<html>")
 		})
@@ -46,10 +46,10 @@ func TestStartOnAServerWithoutTheFlow(t *testing.T) {
 }
 
 func TestStartRefusedByTheServerIsReportedByItsCodeOnly(t *testing.T) {
-	server := &stubServer{device: jsonAnswer(http.StatusUnauthorized,
+	server := &logintest.Server{Device: logintest.JSON(http.StatusUnauthorized,
 		`{"error":"invalid_client","error_description":"unknown client","secret":"body-never-shown"}`)}
 
-	_, err := NewFlow(testHost, server.client()).Start(context.Background())
+	_, err := NewFlow(logintest.Host, server.Client()).Start(context.Background())
 
 	var refused *RefusedError
 	require.ErrorAs(t, err, &refused)
@@ -59,22 +59,22 @@ func TestStartRefusedByTheServerIsReportedByItsCodeOnly(t *testing.T) {
 }
 
 func TestStartWhenTheServerCannotBeReached(t *testing.T) {
-	server := &stubServer{device: answer{err: errors.New("connection refused")}}
+	server := &logintest.Server{Device: logintest.Unreachable("connection refused")}
 
-	_, err := NewFlow(testHost, server.client()).Start(context.Background())
+	_, err := NewFlow(logintest.Host, server.Client()).Start(context.Background())
 
 	var unreachable *UnreachableError
 	require.ErrorAs(t, err, &unreachable)
-	require.Contains(t, err.Error(), "could not reach "+testHost)
+	require.Contains(t, err.Error(), "could not reach "+logintest.Host)
 	require.Contains(t, err.Error(), "connection refused")
 }
 
 // waitFor starts the flow against server and waits for its outcome inside a
 // synctest bubble, so the polling interval passes on a fake clock.
-func waitFor(t *testing.T, server *stubServer, check func(login *Login, err error, start time.Time)) {
+func waitFor(t *testing.T, server *logintest.Server, check func(login *Login, err error, start time.Time)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
-		flow := NewFlow(testHost, server.client())
+		flow := NewFlow(logintest.Host, server.Client())
 		code, err := flow.Start(t.Context())
 		require.NoError(t, err)
 		start := time.Now()
@@ -86,47 +86,47 @@ func waitFor(t *testing.T, server *stubServer, check func(login *Login, err erro
 }
 
 func TestWaitPollsUntilTheLoginIsConfirmed(t *testing.T) {
-	server := &stubServer{device: deviceAnswer, tokens: []answer{pending, pending, tokenAnswer}}
+	server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Pending, logintest.Pending, logintest.Token}}
 
 	waitFor(t, server, func(login *Login, err error, start time.Time) {
 		require.NoError(t, err)
 		require.Equal(t, &Login{
-			AccessToken:  testAccess,
-			ExpiresAt:    time.Now().Add(900 * time.Second).UTC(),
-			RefreshToken: testRefresh,
-			LoginName:    "jane@example.com",
+			AccessToken:  logintest.AccessToken,
+			ExpiresAt:    time.Now().Add(logintest.TokenLifetime).UTC(),
+			RefreshToken: logintest.RefreshToken,
+			LoginName:    logintest.LoginName,
 		}, login)
-		require.Equal(t, []time.Duration{5 * time.Second, 5 * time.Second, 5 * time.Second}, server.pollGaps(start))
-		form := server.tokenForms[0]
+		require.Equal(t, []time.Duration{logintest.Interval, logintest.Interval, logintest.Interval}, server.PollGaps(start))
+		form := server.TokenForms()[0]
 		require.Equal(t, "kosli-cli", form.Get("client_id"))
 		require.Equal(t, "urn:ietf:params:oauth:grant-type:device_code", form.Get("grant_type"))
-		require.Equal(t, testDeviceCode, form.Get("device_code"))
+		require.Equal(t, logintest.DeviceCode, form.Get("device_code"))
 	})
 }
 
 func TestWaitSlowsDownByFiveSecondsWhenTold(t *testing.T) {
-	server := &stubServer{device: deviceAnswer, tokens: []answer{pending, oauthError("slow_down"), pending, tokenAnswer}}
+	server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Pending, logintest.SlowDown, logintest.Pending, logintest.Token}}
 
 	waitFor(t, server, func(login *Login, err error, start time.Time) {
 		require.NoError(t, err)
 		require.Equal(t,
-			[]time.Duration{5 * time.Second, 5 * time.Second, 10 * time.Second, 10 * time.Second},
-			server.pollGaps(start))
+			[]time.Duration{logintest.Interval, logintest.Interval, 2 * logintest.Interval, 2 * logintest.Interval},
+			server.PollGaps(start))
 	})
 }
 
 func TestWaitWhenTheLoginIsDenied(t *testing.T) {
-	server := &stubServer{device: deviceAnswer, tokens: []answer{pending, oauthError("access_denied")}}
+	server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Pending, logintest.Denied}}
 
 	waitFor(t, server, func(login *Login, err error, start time.Time) {
 		require.ErrorIs(t, err, ErrDenied)
 		require.Nil(t, login)
-		require.Len(t, server.pollTimes, 2)
+		require.Len(t, server.TokenForms(), 2)
 	})
 }
 
 func TestWaitWhenTheServerSaysTheCodeExpired(t *testing.T) {
-	server := &stubServer{device: deviceAnswer, tokens: []answer{pending, oauthError("expired_token")}}
+	server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Pending, logintest.Expired}}
 
 	waitFor(t, server, func(login *Login, err error, start time.Time) {
 		require.ErrorIs(t, err, ErrExpired)
@@ -135,19 +135,19 @@ func TestWaitWhenTheServerSaysTheCodeExpired(t *testing.T) {
 }
 
 func TestWaitStopsPollingWhenTheCodeLifetimeHasPassed(t *testing.T) {
-	server := &stubServer{device: deviceAnswer, tokens: []answer{pending}}
+	server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Pending}}
 
 	waitFor(t, server, func(login *Login, err error, start time.Time) {
 		require.ErrorIs(t, err, ErrExpired)
-		require.Equal(t, 600*time.Second, time.Since(start))
+		require.Equal(t, logintest.CodeLifetime, time.Since(start))
 	})
 }
 
 func TestWaitCancelledPartWay(t *testing.T) {
-	server := &stubServer{device: deviceAnswer, tokens: []answer{pending}}
+	server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Pending}}
 
 	synctest.Test(t, func(t *testing.T) {
-		flow := NewFlow(testHost, server.client())
+		flow := NewFlow(logintest.Host, server.Client())
 		code, err := flow.Start(t.Context())
 		require.NoError(t, err)
 		ctx, cancel := context.WithCancel(t.Context())
@@ -160,12 +160,12 @@ func TestWaitCancelledPartWay(t *testing.T) {
 
 		require.ErrorIs(t, err, ErrCancelled)
 		require.Nil(t, login)
-		require.Len(t, server.pollTimes, 2)
+		require.Len(t, server.TokenForms(), 2)
 	})
 }
 
 func TestWaitWhenTheServerStopsAnswering(t *testing.T) {
-	server := &stubServer{device: deviceAnswer, tokens: []answer{pending, {err: errors.New("connection reset")}}}
+	server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Pending, logintest.Unreachable("connection reset")}}
 
 	waitFor(t, server, func(login *Login, err error, start time.Time) {
 		var unreachable *UnreachableError
@@ -175,17 +175,17 @@ func TestWaitWhenTheServerStopsAnswering(t *testing.T) {
 }
 
 func TestWaitRefusedForAnotherReasonNeverShowsTheAnswerBody(t *testing.T) {
-	for name, token := range map[string]answer{
-		"an OAuth error": jsonAnswer(http.StatusBadRequest, `{"error":"invalid_grant","device_code":"`+testDeviceCode+`"}`),
-		"not OAuth":      {status: http.StatusInternalServerError, contentType: "text/html", body: "<html>" + testDeviceCode + "</html>"},
+	for name, token := range map[string]logintest.Answer{
+		"an OAuth error": logintest.JSON(http.StatusBadRequest, `{"error":"invalid_grant","device_code":"`+logintest.DeviceCode+`"}`),
+		"not OAuth":      logintest.HTML(http.StatusInternalServerError),
 	} {
 		t.Run(name, func(t *testing.T) {
-			server := &stubServer{device: deviceAnswer, tokens: []answer{token}}
+			server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{token}}
 
 			waitFor(t, server, func(login *Login, err error, start time.Time) {
 				var refused *RefusedError
 				require.ErrorAs(t, err, &refused)
-				require.NotContains(t, err.Error(), testDeviceCode)
+				require.NotContains(t, err.Error(), logintest.DeviceCode)
 				require.NotContains(t, err.Error(), "<html>")
 			})
 		})
@@ -193,22 +193,22 @@ func TestWaitRefusedForAnotherReasonNeverShowsTheAnswerBody(t *testing.T) {
 }
 
 func TestWaitWithoutALoginNameStillLogsIn(t *testing.T) {
-	server := &stubServer{device: deviceAnswer, tokens: []answer{
-		jsonAnswer(http.StatusOK, `{"access_token":"`+testAccess+`","token_type":"Bearer","expires_in":900,"refresh_token":"`+testRefresh+`"}`),
+	server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{
+		logintest.JSON(http.StatusOK, `{"access_token":"`+logintest.AccessToken+`","token_type":"Bearer","expires_in":900,"refresh_token":"`+logintest.RefreshToken+`"}`),
 	}}
 
 	waitFor(t, server, func(login *Login, err error, start time.Time) {
 		require.NoError(t, err)
 		require.Empty(t, login.LoginName)
-		require.Equal(t, testAccess, login.AccessToken)
+		require.Equal(t, logintest.AccessToken, login.AccessToken)
 	})
 }
 
 func TestTheCodeDoesNotPrintItsDeviceCode(t *testing.T) {
-	server := &stubServer{device: deviceAnswer}
+	server := &logintest.Server{Device: logintest.DeviceAuthorization}
 
-	code, err := NewFlow(testHost, server.client()).Start(context.Background())
+	code, err := NewFlow(logintest.Host, server.Client()).Start(context.Background())
 
 	require.NoError(t, err)
-	require.NotContains(t, code.String(), testDeviceCode)
+	require.NotContains(t, code.String(), logintest.DeviceCode)
 }

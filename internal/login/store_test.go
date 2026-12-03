@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kosli-dev/cli/internal/login/logintest"
 	"github.com/kosli-dev/cli/internal/security"
 	"github.com/stretchr/testify/require"
 	keyring "github.com/zalando/go-keyring"
@@ -13,9 +14,9 @@ import (
 
 func aLogin() *Login {
 	return &Login{
-		AccessToken:  testAccess,
+		AccessToken:  logintest.AccessToken,
 		ExpiresAt:    time.Date(2026, 12, 3, 12, 15, 0, 0, time.UTC),
-		RefreshToken: testRefresh,
+		RefreshToken: logintest.RefreshToken,
 		LoginName:    "jane@example.com",
 	}
 }
@@ -78,22 +79,22 @@ func TestTheStoredEntryHasTheDocumentedNameAndMembers(t *testing.T) {
 	var members map[string]any
 	require.NoError(t, json.Unmarshal([]byte(entry), &members))
 	require.Equal(t, map[string]any{
-		"access_token":  testAccess,
+		"access_token":  logintest.AccessToken,
 		"expires_at":    "2026-12-03T12:15:00Z",
-		"refresh_token": testRefresh,
+		"refresh_token": logintest.RefreshToken,
 		"login_name":    "jane@example.com",
 	}, members)
 }
 
 func TestLoadOfAnEntryThatIsNotALogin(t *testing.T) {
 	keyring.MockInit()
-	require.NoError(t, security.SetSecretInCredentialsStore("kosli-login https://app.kosli.com", "not json "+testAccess))
+	require.NoError(t, security.SetSecretInCredentialsStore("kosli-login https://app.kosli.com", "not json "+logintest.AccessToken))
 
 	_, err := Load("https://app.kosli.com")
 
 	require.Error(t, err)
 	require.NotErrorIs(t, err, ErrNotLoggedIn)
-	require.NotContains(t, err.Error(), testAccess)
+	require.NotContains(t, err.Error(), logintest.AccessToken)
 }
 
 func TestCheckStorePassesWhenTheStoreWorks(t *testing.T) {
@@ -115,6 +116,6 @@ func TestAnUnusableStoreIsReported(t *testing.T) {
 		var unavailable *StoreUnavailableError
 		require.ErrorAs(t, err, &unavailable, name)
 		require.Contains(t, err.Error(), "no secret service", name)
-		require.NotContains(t, err.Error(), testAccess, name)
+		require.NotContains(t, err.Error(), logintest.AccessToken, name)
 	}
 }
