@@ -31,8 +31,8 @@ func TestPodWorkloadKeepsAnUnidentifiedContainer(t *testing.T) {
 			"k8s.pod.owners":     []metav1.OwnerReference(nil),
 		},
 		Components: []envreport.Component{
-			{Name: "nginx:1.21.3", Artifact: envreport.Artifact{Name: "nginx:1.21.3", Fingerprint: &fingerprint}},
-			{Name: "busybox:latest", Artifact: envreport.Artifact{Name: "busybox:latest", Unidentified: "empty image ID"}},
+			{Name: "container-0", Artifact: envreport.Artifact{Name: "nginx:1.21.3", Fingerprint: &fingerprint}},
+			{Name: "container-1", Artifact: envreport.Artifact{Name: "busybox:latest", Unidentified: "empty image ID"}},
 		},
 		Instances: []envreport.Instance{
 			{ID: "payments-7d9f8b6c5d-x2kqp", StartedAt: "2025-11-24T16:00:00Z"},
@@ -62,9 +62,11 @@ func (suite *KubeTestSuite) TestGetPodWorkloads() {
 
 // TestPodWorkloadsSendsRunningAndFailedPods pins that snapshot k8s --generic
 // reports the Running and Failed pods, as the typed path does, including one
-// with no usable image ID, which the typed path skips.
+// with no usable image ID, which the typed path skips. A pod with no container
+// statuses yet is skipped, as the typed path does.
 func TestPodWorkloadsSendsRunningAndFailedPods(t *testing.T) {
 	pods := []corev1.Pod{
+		podWithStatuses("just-scheduled", corev1.PodRunning),
 		podWithStatuses("still-pulling", corev1.PodRunning, containerStatus{"busybox:latest", ""}),
 		podWithStatuses("not-started", corev1.PodPending, containerStatus{"nginx:1.21.3", nginxImageID}),
 		podWithStatuses("crashed", corev1.PodFailed, containerStatus{"nginx:1.21.3", nginxImageID}),
@@ -78,6 +80,6 @@ func TestPodWorkloadsSendsRunningAndFailedPods(t *testing.T) {
 	}
 	require.Equal(t, []string{"still-pulling", "crashed"}, podNames)
 	require.Equal(t, []envreport.Component{
-		{Name: "busybox:latest", Artifact: envreport.Artifact{Name: "busybox:latest", Unidentified: "empty image ID"}},
+		{Name: "container-0", Artifact: envreport.Artifact{Name: "busybox:latest", Unidentified: "empty image ID"}},
 	}, workloads[0].Components)
 }

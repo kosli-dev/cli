@@ -24,12 +24,14 @@ func (clientset *K8SConnection) GetPodWorkloads(filter *filters.ResourceFilterOp
 
 // podWorkloads is the version 1 workload of each Running or Failed pod, in
 // order, the pods the typed path reports, with none skipped for lacking a
-// usable image ID.
+// usable image ID. A pod with no container statuses yet, as right after
+// scheduling, has nothing to report and is skipped, as the typed path does.
 func podWorkloads(pods []corev1.Pod) []envreport.Workload {
 	workloads := []envreport.Workload{}
 	for i := range pods {
 		phase := pods[i].Status.Phase
-		if phase == corev1.PodRunning || phase == corev1.PodFailed {
+		hasContainers := len(pods[i].Status.ContainerStatuses) > 0
+		if hasContainers && (phase == corev1.PodRunning || phase == corev1.PodFailed) {
 			workloads = append(workloads, podWorkload(&pods[i]))
 		}
 	}
@@ -37,20 +39,19 @@ func podWorkloads(pods []corev1.Pod) []envreport.Workload {
 }
 
 // podWorkload is the version 1 workload of one pod: a component per
-// container, kept with no fingerprint when its image ID is unusable, and
-// the pod as its one instance.
+// container, named by the container, kept with no fingerprint when its image
+// ID is unusable, and the pod as its one instance.
 func podWorkload(pod *corev1.Pod) envreport.Workload {
 	components := []envreport.Component{}
 	for _, cs := range pod.Status.ContainerStatuses {
-		name := artifactName(pod, cs)
-		artifact := envreport.Artifact{Name: name}
+		artifact := envreport.Artifact{Name: artifactName(pod, cs)}
 		fingerprint, err := imageFingerprint(cs.ImageID)
 		if err != nil {
 			artifact.Unidentified = err.Error()
 		} else {
 			artifact.Fingerprint = &fingerprint
 		}
-		components = append(components, envreport.Component{Name: name, Artifact: artifact})
+		components = append(components, envreport.Component{Name: cs.Name, Artifact: artifact})
 	}
 	return envreport.Workload{
 		Metadata: map[string]any{
