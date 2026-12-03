@@ -140,7 +140,10 @@ func (f *Flow) Start(ctx context.Context) (*Code, error) {
 	if err != nil {
 		return nil, f.startError(ctx, err)
 	}
-	if device.DeviceCode == "" || device.UserCode == "" || device.VerificationURI == "" {
+	if device.DeviceCode == "" || device.UserCode == "" || !isWebAddress(device.VerificationURI) {
+		return nil, &NotOfferedError{Host: f.host}
+	}
+	if device.VerificationURIComplete != "" && !isWebAddress(device.VerificationURIComplete) {
 		return nil, &NotOfferedError{Host: f.host}
 	}
 	return &Code{
@@ -226,6 +229,17 @@ func (f *Flow) refused(retrieve *oauth2.RetrieveError) *RefusedError {
 		Code:        retrieve.ErrorCode,
 		Description: retrieve.ErrorDescription,
 	}
+}
+
+// isWebAddress reports whether address is one a browser can be sent to. The
+// page's address is handed to the operating system to open, and what answered
+// may not be a Kosli server, so nothing but http and https is accepted.
+func isWebAddress(address string) bool {
+	parsed, err := url.Parse(address)
+	if err != nil || parsed.Host == "" {
+		return false
+	}
+	return parsed.Scheme == "http" || parsed.Scheme == "https"
 }
 
 func statusOf(retrieve *oauth2.RetrieveError) int {

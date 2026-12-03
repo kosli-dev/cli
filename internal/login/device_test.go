@@ -212,3 +212,22 @@ func TestTheCodeDoesNotPrintItsDeviceCode(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, code.String(), logintest.DeviceCode)
 }
+
+// The page is opened in a browser, so an address that is not a web address is
+// not one to hand to the operating system.
+func TestStartRefusesAPageThatIsNotAWebAddress(t *testing.T) {
+	for name, fields := range map[string]string{
+		"the page":               `"verification_uri": "file:///Applications/Calculator.app"`,
+		"the page with the code": `"verification_uri": "` + logintest.Page + `", "verification_uri_complete": "javascript:alert(1)"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := &logintest.Server{Device: logintest.JSON(http.StatusOK,
+				`{"device_code": "`+logintest.DeviceCode+`", "user_code": "WDJB-MJHT", `+fields+`}`)}
+
+			_, err := NewFlow(logintest.Host, server.Client()).Start(context.Background())
+
+			var notOffered *NotOfferedError
+			require.ErrorAs(t, err, &notOffered)
+		})
+	}
+}
