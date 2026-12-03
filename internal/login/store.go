@@ -1,0 +1,90 @@
+package login
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+
+	"github.com/kosli-dev/cli/internal/security"
+	keyring "github.com/zalando/go-keyring"
+)
+
+// entryPrefix starts the name of every login in the credentials store. The
+// rest of the name is the host's key, so each host has an entry of its own.
+const entryPrefix = "kosli-login "
+
+// ErrNotLoggedIn reports that the credentials store holds no login for a host.
+var ErrNotLoggedIn = errors.New("not logged in")
+
+// StoreUnavailableError reports that the system credentials store could not
+// be used: there is none (a Linux session with no Secret Service, for
+// example), it is locked, or it refused the entry.
+type StoreUnavailableError struct {
+	Err error
+}
+
+func (e *StoreUnavailableError) Error() string {
+	return fmt.Sprintf("the system credentials store cannot be used: %v", e.Err)
+}
+
+func (e *StoreUnavailableError) Unwrap() error { return e.Err }
+
+// HostKey is the form of host that logins are stored under: the scheme and
+// host in lower case, the port as written, and no trailing slash, so that
+// https://App.Kosli.com/ and https://app.kosli.com are one login.
+func HostKey(host string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(host), "/")
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Host == "" {
+		return strings.ToLower(trimmed)
+	}
+	parsed.Scheme = strings.ToLower(parsed.Scheme)
+	parsed.Host = strings.ToLower(parsed.Host)
+	return parsed.String()
+}
+
+func entryName(host string) string {
+	return entryPrefix + HostKey(host)
+}
+
+// Save keeps login as the login for host, replacing any earlier one.
+func Save(host string, login *Login) error {
+	entry, err := json.Marshal(login)
+	if err != nil {
+		return err
+	}
+	if err := security.SetSecretInCredentialsStore(entryName(host), string(entry)); err != nil {
+		return &StoreUnavailableError{Err: err}
+	}
+	return nil
+}
+
+// Load returns the login stored for host, or ErrNotLoggedIn when there is none.
+func Load(host string) (*Login, error) {
+	entry, err := security.GetSecretFromCredentialsStore(entryName(host))
+	if errors.Is(err, keyring.ErrNotFound) {
+		return nil, ErrNotLoggedIn
+	}
+	if err != nil {
+		return nil, &StoreUnavailableError{Err: err}
+	}
+	login := new(Login)
+	if err := json.Unmarshal([]byte(entry), login); err != nil {
+		// json's error can quote the text it failed on, and the text is tokens.
+		return nil, fmt.Errorf("the login stored for %s cannot be read; run 'kosli login' again", HostKey(host))
+	}
+	return login, nil
+}
+
+// CheckStore reports whether a login for host could be stored, without
+// storing anything, so that a person is not sent to a browser to confirm a
+// login that would then be lost.
+func CheckStore(host string) error {
+	_, err := security.GetSecretFromCredentialsStore(entryName(host))
+	if err == nil || errors.Is(err, keyring.ErrNotFound) {
+		return nil
+	}
+	return &StoreUnavailableError{Err: err}
+}
