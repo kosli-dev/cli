@@ -43,6 +43,7 @@ kosli attest override \
 	--flow yourFlowName \
 	--trail yourTrailName \
 	--reason "manual review failed" \
+	--original-attestation-type generic \
 	--new-compliance-status=false \
 	--api-token yourAPIToken \
 	--org yourOrgName
@@ -55,6 +56,7 @@ kosli attest override \
 	--trail yourTrailName \
 	--reason "approved out-of-band" \
 	--original-attestation-type generic \
+	--new-compliance-status=true \
 	--api-token yourAPIToken \
 	--org yourOrgName
 
