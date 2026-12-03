@@ -1,4 +1,4 @@
-package version
+package deps
 
 import (
 	"os/exec"
