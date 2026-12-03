@@ -1,0 +1,329 @@
+package digest
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	registryUser     = "robot"
+	registryPassword = "s3cret"
+)
+
+// recordingRegistry is a fake registry that records the Authorization header
+// of every manifest request it is sent.
+type recordingRegistry struct {
+	host string
+
+	mu             sync.Mutex
+	authorizations []string
+}
+
+func (r *recordingRegistry) manifestAuthorizations() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.authorizations...)
+}
+
+// newRecordingRegistry starts a fake registry. With requireBasicAuth it answers
+// only requests carrying registryUser and registryPassword.
+func newRecordingRegistry(t *testing.T, requireBasicAuth bool, manifest http.HandlerFunc) *recordingRegistry {
+	t.Helper()
+	registry := &recordingRegistry{}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requireBasicAuth {
+			user, password, ok := r.BasicAuth()
+			if !ok || user != registryUser || password != registryPassword {
+				w.Header().Set("WWW-Authenticate", `Basic realm="fake"`)
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+		}
+		if r.URL.Path == "/v2/" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		registry.mu.Lock()
+		registry.authorizations = append(registry.authorizations, r.Header.Get("Authorization"))
+		registry.mu.Unlock()
+		manifest(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	parsed, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	registry.host = parsed.Host
+	return registry
+}
+
+func manifestWithDigest(contentDigest string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Docker-Content-Digest", contentDigest)
+		w.Header().Set("Content-Type", "application/vnd.oci.image.manifest.v1+json")
+		w.WriteHeader(http.StatusOK)
+	}
+}
+
+// isolatedHost points every auth file location at an empty temporary home, so
+// a test sees only the auth files it writes and never the developer's own.
+func isolatedHost(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("DOCKER_CONFIG", "")
+	t.Setenv("REGISTRY_AUTH_FILE", "")
+	return home
+}
+
+func writeAuthFile(t *testing.T, path, content string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+}
+
+func authFileFor(host, user, password string) string {
+	auth := base64.StdEncoding.EncodeToString([]byte(user + ":" + password))
+	return fmt.Sprintf(`{"auths": {%q: {"auth": %q}}}`, host, auth)
+}
+
+func TestOciSha256DiscoversHostCredentials(t *testing.T) {
+	want := strings.Repeat("a", 64)
+
+	for _, tc := range []struct {
+		name string
+		// arrange writes the host's auth files for the registry at host.
+		arrange func(t *testing.T, home, host string)
+	}{
+		{
+			name: "from the Docker config file",
+			arrange: func(t *testing.T, home, host string) {
+				writeAuthFile(t, filepath.Join(home, ".docker", "config.json"),
+					authFileFor(host, registryUser, registryPassword))
+			},
+		},
+		{
+			name: "from the Docker config in $DOCKER_CONFIG",
+			arrange: func(t *testing.T, home, host string) {
+				dir := filepath.Join(home, "elsewhere")
+				t.Setenv("DOCKER_CONFIG", dir)
+				writeAuthFile(t, filepath.Join(dir, "config.json"),
+					authFileFor(host, registryUser, registryPassword))
+			},
+		},
+		{
+			name: "from the Podman auth file",
+			arrange: func(t *testing.T, home, host string) {
+				writeAuthFile(t, filepath.Join(home, ".config", "containers", "auth.json"),
+					authFileFor(host, registryUser, registryPassword))
+			},
+		},
+		{
+			name: "from the Podman auth file in $XDG_RUNTIME_DIR",
+			arrange: func(t *testing.T, home, host string) {
+				dir := filepath.Join(home, "run")
+				t.Setenv("XDG_RUNTIME_DIR", dir)
+				writeAuthFile(t, filepath.Join(dir, "containers", "auth.json"),
+					authFileFor(host, registryUser, registryPassword))
+			},
+		},
+		{
+			// A host can hold both files, so finding one must not end the search.
+			name: "from the Podman auth file when the Docker config holds another registry",
+			arrange: func(t *testing.T, home, host string) {
+				writeAuthFile(t, filepath.Join(home, ".docker", "config.json"),
+					authFileFor("other.example.com", "someone", "else"))
+				writeAuthFile(t, filepath.Join(home, ".config", "containers", "auth.json"),
+					authFileFor(host, registryUser, registryPassword))
+			},
+		},
+		{
+			name: "from the Docker config when the Podman auth file holds another registry",
+			arrange: func(t *testing.T, home, host string) {
+				writeAuthFile(t, filepath.Join(home, ".config", "containers", "auth.json"),
+					authFileFor("other.example.com", "someone", "else"))
+				writeAuthFile(t, filepath.Join(home, ".docker", "config.json"),
+					authFileFor(host, registryUser, registryPassword))
+			},
+		},
+		{
+			name: "from $REGISTRY_AUTH_FILE ahead of the Docker config",
+			arrange: func(t *testing.T, home, host string) {
+				writeAuthFile(t, filepath.Join(home, ".docker", "config.json"),
+					authFileFor(host, registryUser, "stale"))
+				authFile := filepath.Join(home, "ci-auth.json")
+				t.Setenv("REGISTRY_AUTH_FILE", authFile)
+				writeAuthFile(t, authFile, authFileFor(host, registryUser, registryPassword))
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := isolatedHost(t)
+			trustFakeRegistry(t)
+			registry := newRecordingRegistry(t, true, manifestWithDigest("sha256:"+want))
+			tc.arrange(t, home, registry.host)
+
+			fingerprint, err := OciSha256(registry.host+"/repo:tag", "", "")
+
+			require.NoError(t, err)
+			require.Equal(t, want, fingerprint)
+		})
+	}
+}
+
+func TestOciSha256DiscoversCredentialsFromACredentialHelper(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake credential helper is a shell script")
+	}
+	home := isolatedHost(t)
+	trustFakeRegistry(t)
+	want := strings.Repeat("a", 64)
+	registry := newRecordingRegistry(t, true, manifestWithDigest("sha256:"+want))
+
+	helperDir := t.TempDir()
+	helper := fmt.Sprintf("#!/bin/sh\necho '{\"ServerURL\":%q,\"Username\":%q,\"Secret\":%q}'\n",
+		registry.host, registryUser, registryPassword)
+	require.NoError(t, os.WriteFile(filepath.Join(helperDir, "docker-credential-fake"), []byte(helper), 0o700))
+	t.Setenv("PATH", helperDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	writeAuthFile(t, filepath.Join(home, ".docker", "config.json"),
+		fmt.Sprintf(`{"credHelpers": {%q: "fake"}}`, registry.host))
+
+	fingerprint, err := OciSha256(registry.host+"/repo:tag", "", "")
+
+	require.NoError(t, err)
+	require.Equal(t, want, fingerprint)
+}
+
+func TestOciSha256PresentsCallerCredentialsAheadOfTheHosts(t *testing.T) {
+	home := isolatedHost(t)
+	trustFakeRegistry(t)
+	want := strings.Repeat("a", 64)
+	registry := newRecordingRegistry(t, true, manifestWithDigest("sha256:"+want))
+	writeAuthFile(t, filepath.Join(home, ".docker", "config.json"),
+		authFileFor(registry.host, registryUser, "stale"))
+
+	fingerprint, err := OciSha256(registry.host+"/repo:tag", registryUser, registryPassword)
+
+	require.NoError(t, err)
+	require.Equal(t, want, fingerprint)
+}
+
+func TestOciSha256IsAnonymousWhenTheHostHoldsNoCredentials(t *testing.T) {
+	isolatedHost(t)
+	trustFakeRegistry(t)
+	want := strings.Repeat("a", 64)
+	registry := newRecordingRegistry(t, false, manifestWithDigest("sha256:"+want))
+
+	fingerprint, err := OciSha256(registry.host+"/repo:tag", "", "")
+
+	require.NoError(t, err)
+	require.Equal(t, want, fingerprint)
+	require.Equal(t, []string{""}, registry.manifestAuthorizations())
+}
+
+// The anonymous lookup resolves registries named by an untrusted source, so it
+// must not offer them a credential the host holds, even one filed under that
+// very registry.
+func TestOciSha256AnonymousPresentsNoHostCredential(t *testing.T) {
+	home := isolatedHost(t)
+	trustFakeRegistry(t)
+	want := strings.Repeat("a", 64)
+	registry := newRecordingRegistry(t, false, manifestWithDigest("sha256:"+want))
+	hostCredentials := authFileFor(registry.host, registryUser, registryPassword)
+	writeAuthFile(t, filepath.Join(home, ".docker", "config.json"), hostCredentials)
+	writeAuthFile(t, filepath.Join(home, ".config", "containers", "auth.json"), hostCredentials)
+
+	fingerprint, err := OciSha256Anonymous(registry.host + "/repo:tag")
+
+	require.NoError(t, err)
+	require.Equal(t, want, fingerprint)
+	require.Equal(t, []string{""}, registry.manifestAuthorizations())
+}
+
+func TestOciSha256NamesAnAuthFileItCannotParse(t *testing.T) {
+	home := isolatedHost(t)
+	trustFakeRegistry(t)
+	registry := newRecordingRegistry(t, false, manifestWithDigest("sha256:"+strings.Repeat("a", 64)))
+	dockerConfig := filepath.Join(home, ".docker", "config.json")
+	writeAuthFile(t, dockerConfig, "{not json")
+
+	fingerprint, err := OciSha256(registry.host+"/repo:tag", "", "")
+
+	require.ErrorContains(t, err, dockerConfig)
+	require.Empty(t, fingerprint)
+	require.Empty(t, registry.manifestAuthorizations(), "no request should follow unreadable credentials")
+}
+
+func TestOciSha256DigestsTheManifestWhenTheRegistryNamesNoDigest(t *testing.T) {
+	isolatedHost(t)
+	trustFakeRegistry(t)
+	manifest := []byte(`{"schemaVersion": 2}`)
+	registry := newRecordingRegistry(t, false, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/vnd.oci.image.manifest.v1+json")
+		w.WriteHeader(http.StatusOK)
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(manifest)
+		}
+	})
+	sum := sha256.Sum256(manifest)
+
+	fingerprint, err := OciSha256Anonymous(registry.host + "/repo:tag")
+
+	require.NoError(t, err)
+	require.Equal(t, hex.EncodeToString(sum[:]), fingerprint)
+}
+
+func TestOciSha256ReportsTheRegistrysOwnError(t *testing.T) {
+	isolatedHost(t)
+	trustFakeRegistry(t)
+	registry := newRecordingRegistry(t, false, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"errors":[{"code":"MANIFEST_UNKNOWN","message":"manifest unknown"}]}`))
+		}
+	})
+
+	fingerprint, err := OciSha256Anonymous(registry.host + "/repo:missing")
+
+	require.ErrorContains(t, err, "MANIFEST_UNKNOWN")
+	require.Empty(t, fingerprint)
+}
+
+// The registry client falls back to plain HTTP for loopback and private-network
+// hosts, which would send credentials in clear.
+func TestOciSha256RefusesAPlainHTTPRegistry(t *testing.T) {
+	isolatedHost(t)
+	var requests int
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		requests++
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	host := strings.TrimPrefix(srv.URL, "http://")
+
+	fingerprint, err := OciSha256(host+"/repo:tag", registryUser, registryPassword)
+
+	require.Error(t, err)
+	require.Empty(t, fingerprint)
+	mu.Lock()
+	defer mu.Unlock()
+	require.Zero(t, requests, "nothing may be sent to a registry over plain HTTP")
+}

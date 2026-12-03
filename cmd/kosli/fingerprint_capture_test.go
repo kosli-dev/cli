@@ -11,7 +11,6 @@ import (
 	"github.com/kosli-dev/cli/internal/version"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
-	"go.podman.io/image/v5/types"
 )
 
 // FingerprintCaptureTestSuite asserts the customer-facing contract that
@@ -197,7 +196,7 @@ func (suite *FingerprintOCICaptureTestSuite) fakeRegistry(contentDigest string) 
 	return strings.TrimPrefix(srv.URL, "https://")
 }
 
-// TestFingerprintOCI_CaptureCleanliness covers the OCI variant: containers/image's
+// TestFingerprintOCI_CaptureCleanliness covers the OCI variant: the registry
 // HTTP client, a stderr surface none of the file/dir/docker tests exercise. The
 // registry is a local fake, so no network, Docker daemon, or Docker Hub rate
 // limit is involved.
@@ -205,11 +204,10 @@ func (suite *FingerprintOCICaptureTestSuite) TestFingerprintOCI_CaptureCleanline
 	defer version.SetCheckForUpdateOverride(func(string) (string, error) {
 		return fakeUpdateNotice, nil
 	})()
-	// The empty auth config stops containers/image discovering host docker
-	// credentials, which can shell out to a credential helper.
-	defer digest.SetOciSystemContextOverride(func(sysCtx *types.SystemContext) {
-		sysCtx.DockerInsecureSkipTLSVerify = types.OptionalBoolTrue
-		sysCtx.DockerAuthConfig = &types.DockerAuthConfig{}
+	// Discovering host credentials can shell out to a credential helper.
+	defer digest.SetOciLookupOverride(func(lookup *digest.OciLookup) {
+		lookup.InsecureSkipTLSVerify = true
+		lookup.DiscoverHostCredentials = false
 	})()
 
 	want := strings.Repeat("a", 64)

@@ -17,14 +17,13 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/kosli-dev/cli/internal/logger"
 	"github.com/kosli-dev/cli/internal/requests"
 	"github.com/kosli-dev/cli/internal/utils"
 	"github.com/moby/moby/client"
 	godigest "github.com/opencontainers/go-digest"
 	"github.com/yargevad/filepathx"
-	"go.podman.io/image/v5/docker"
-	"go.podman.io/image/v5/types"
 )
 
 var (
@@ -121,10 +120,9 @@ func DirSha256(dirPath string, excludePaths []string, logger *logger.Logger) (st
 
 // credentialSource says which credentials a registry lookup may present.
 //
-// It is a typed choice rather than a caller-supplied SystemContext so that a
-// lookup cannot be handed the wrong credential policy by mistake: containers/image
-// falls back to credential discovery whenever DockerAuthConfig is nil, and that
-// fallback must not reach a registry named by an untrusted source.
+// It is a typed choice rather than a caller-supplied OciLookup so that a lookup
+// of a registry named by an untrusted source cannot be handed credential
+// discovery by mistake.
 type credentialSource int
 
 const (
@@ -132,58 +130,49 @@ const (
 	// lookup that forgets to say what it wants does not present host credentials.
 	noCredentials credentialSource = iota
 	// callerOrHostCredentials presents the caller's credentials when it supplied
-	// any, and otherwise lets containers/image discover them from auth files
+	// any, and otherwise discovers them from the host's auth files
 	// (~/.docker/config.json, ~/.config/containers/auth.json) and credential
 	// helpers such as docker-credential-ecr-login, which is needed when Docker is
 	// not installed or when using Podman with a private registry like ECR.
 	callerOrHostCredentials
 )
 
-// credentialContext builds the containers/image context for a credential source.
-func credentialContext(source credentialSource, registryUsername, registryPassword string) *types.SystemContext {
-	sysCtx := &types.SystemContext{}
-	switch source {
-	case noCredentials:
-		// A non-nil but empty config is what stops the discovery fallback. A nil
-		// one silently enables it.
-		sysCtx.DockerAuthConfig = &types.DockerAuthConfig{}
-	case callerOrHostCredentials:
-		if registryUsername != "" || registryPassword != "" {
-			sysCtx.DockerAuthConfig = &types.DockerAuthConfig{
-				Username: registryUsername,
-				Password: registryPassword,
-			}
-		}
+// lookupFor builds the registry lookup for a credential source.
+func lookupFor(source credentialSource, registryUsername, registryPassword string) OciLookup {
+	if source != callerOrHostCredentials {
+		return OciLookup{}
 	}
-	return sysCtx
+	if registryUsername != "" || registryPassword != "" {
+		return OciLookup{Username: registryUsername, Password: registryPassword}
+	}
+	return OciLookup{DiscoverHostCredentials: true}
 }
 
 var (
-	ociSysCtxOverrideMu sync.RWMutex
-	ociSysCtxOverride   func(*types.SystemContext)
+	ociLookupOverrideMu sync.RWMutex
+	ociLookupOverride   func(*OciLookup)
 )
 
-// SetOciSystemContextOverride applies fn to the SystemContext of every
-// subsequent OCI registry lookup and returns a function that restores the
-// previous value. Tests only.
-func SetOciSystemContextOverride(fn func(*types.SystemContext)) func() {
-	ociSysCtxOverrideMu.Lock()
-	old := ociSysCtxOverride
-	ociSysCtxOverride = fn
-	ociSysCtxOverrideMu.Unlock()
+// SetOciLookupOverride applies fn to every subsequent OCI registry lookup and
+// returns a function that restores the previous value. Tests only.
+func SetOciLookupOverride(fn func(*OciLookup)) func() {
+	ociLookupOverrideMu.Lock()
+	old := ociLookupOverride
+	ociLookupOverride = fn
+	ociLookupOverrideMu.Unlock()
 	return func() {
-		ociSysCtxOverrideMu.Lock()
-		ociSysCtxOverride = old
-		ociSysCtxOverrideMu.Unlock()
+		ociLookupOverrideMu.Lock()
+		ociLookupOverride = old
+		ociLookupOverrideMu.Unlock()
 	}
 }
 
-func applyOciSystemContextOverride(sysCtx *types.SystemContext) {
-	ociSysCtxOverrideMu.RLock()
-	fn := ociSysCtxOverride
-	ociSysCtxOverrideMu.RUnlock()
+func applyOciLookupOverride(lookup *OciLookup) {
+	ociLookupOverrideMu.RLock()
+	fn := ociLookupOverride
+	ociLookupOverrideMu.RUnlock()
 	if fn != nil {
-		fn(sysCtx)
+		fn(lookup)
 	}
 }
 
@@ -203,11 +192,10 @@ func OciSha256Anonymous(artifactName string) (string, error) {
 func ociSha256(artifactName string, source credentialSource, registryUsername, registryPassword string) (string, error) {
 	imageName := fmt.Sprintf("//%s", artifactName)
 	ctx := context.Background()
-	sysCtx := credentialContext(source, registryUsername, registryPassword)
-	applyOciSystemContextOverride(sysCtx)
+	lookup := lookupFor(source, registryUsername, registryPassword)
+	applyOciLookupOverride(&lookup)
 
-	// Parse image reference
-	ref, err := docker.ParseReference(imageName)
+	ref, err := name.ParseReference(artifactName)
 	if err != nil {
 		if artifactName == " " {
 			return "", fmt.Errorf("%w. The artifact name is '%s'. https://docs.kosli.com/faq/#pathimage-name-is-a-single-whitespace-character", err, artifactName)
@@ -215,8 +203,7 @@ func ociSha256(artifactName string, source credentialSource, registryUsername, r
 		return "", fmt.Errorf("failed to parse image reference for %s: %w", imageName, err)
 	}
 
-	// Compute digest
-	remoteDigest, err := docker.GetDigest(ctx, sysCtx, ref)
+	remoteDigest, err := registryDigest(ctx, ref, lookup)
 	if err != nil {
 		return "", fmt.Errorf("failed to get digest for %s: %w", imageName, err)
 	}
