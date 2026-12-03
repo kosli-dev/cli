@@ -2,19 +2,32 @@ package main
 
 import (
 	"fmt"
-	"strings"
+	"io"
+	"regexp"
 	"testing"
 
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
 func TestAttestOverrideExamplesSetRequiredFlags(t *testing.T) {
-	examples := strings.Split(strings.TrimSpace(attestOverrideExample), "\n\n")
-	require.Len(t, examples, 3)
+	global = &GlobalOpts{}
+	// enforced in PreRunE, so it carries no cobra required annotation
+	required := []string{"new-compliance-status"}
+	newAttestOverrideCmd(io.Discard).Flags().VisitAll(func(f *pflag.Flag) {
+		if _, ok := f.Annotations[cobra.BashCompOneRequiredFlag]; ok {
+			required = append(required, f.Name)
+		}
+	})
+	require.Contains(t, required, "original-attestation-type")
+
+	examples := regexp.MustCompile(`(?m)^# `).Split(attestOverrideExample, -1)[1:]
+	require.NotEmpty(t, examples)
 	for _, example := range examples {
-		for _, flag := range []string{"--name", "--flow", "--trail", "--reason", "--original-attestation-type", "--new-compliance-status"} {
-			require.Contains(t, example, flag, "example:\n%s", example)
+		for _, flag := range required {
+			require.Regexp(t, "--"+regexp.QuoteMeta(flag)+"[ =]", example)
 		}
 	}
 }
