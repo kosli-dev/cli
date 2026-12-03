@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/containers/image/v5/types"
 	"github.com/kosli-dev/cli/internal/digest"
 	"github.com/kosli-dev/cli/internal/docker"
 	"github.com/kosli-dev/cli/internal/version"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
+	"go.podman.io/image/v5/types"
 )
 
 // FingerprintCaptureTestSuite asserts the customer-facing contract that
