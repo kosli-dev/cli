@@ -14,14 +14,13 @@ import (
 
 func TestAttestOverrideExamplesSetRequiredFlags(t *testing.T) {
 	global = &GlobalOpts{}
-	// enforced in PreRunE, so it carries no cobra required annotation
-	required := []string{"new-compliance-status"}
+	var required []string
 	newAttestOverrideCmd(io.Discard).Flags().VisitAll(func(f *pflag.Flag) {
 		if _, ok := f.Annotations[cobra.BashCompOneRequiredFlag]; ok {
 			required = append(required, f.Name)
 		}
 	})
-	require.Contains(t, required, "original-attestation-type")
+	require.Contains(t, required, "new-compliance-status")
 
 	examples := regexp.MustCompile(`(?m)^# `).Split(attestOverrideExample, -1)[1:]
 	require.NotEmpty(t, examples)

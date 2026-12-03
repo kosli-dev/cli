@@ -98,10 +98,6 @@ func newAttestOverrideCmd(out io.Writer) *cobra.Command {
 				return ErrorBeforePrintingUsage(cmd, err.Error())
 			}
 
-			if !cmd.Flags().Changed("new-compliance-status") {
-				return fmt.Errorf(`required flag(s) "new-compliance-status" not set`)
-			}
-
 			if o.payload.Control != "" && o.payload.OriginalAttestationType != decisionAttestationType {
 				return fmt.Errorf("--control is only allowed when --original-attestation-type is %s", decisionAttestationType)
 			}
@@ -141,6 +137,11 @@ func newAttestOverrideCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringVar(&o.payload.Control, "control", "", attestationOverrideControlFlag)
 
 	err := RequireFlags(cmd, []string{"flow", "trail", "name", "reason", "original-attestation-type"})
+	if err != nil {
+		logger.Error("failed to configure required flags: %v", err)
+	}
+	// RequireFlags skips flags with a non-empty default, which every bool flag has
+	err = cobra.MarkFlagRequired(cmd.Flags(), "new-compliance-status")
 	if err != nil {
 		logger.Error("failed to configure required flags: %v", err)
 	}
