@@ -31,6 +31,11 @@ restart_server()
 {
     echo restarting server ...
 
+    if [[ -z "${OAUTH_SIGNING_KEY:-}" ]]; then
+        echo "❌ OAUTH_SIGNING_KEY is not set. The server needs a test-only RSA JWK set to start."
+        exit 1
+    fi
+
     if [[ "$KOSLI_SERVER_IMAGE" == *"@sha256:"* ]]; then
         ./bin/docker_login_aws.sh staging
         docker pull "${KOSLI_SERVER_IMAGE}" || true
