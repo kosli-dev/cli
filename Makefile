@@ -1,4 +1,4 @@
-.PHONY: help build compile clean clean-cache deps fmt lint vet vet_all docker ldflags ensure_golangci-lint check_dirty add_test_tag build_release ensure_network ensure_gotestsum test_setup test_compile test_integration test_integration_full test_integration_ci test_integration_single licenses upgrade-deps helm-lint helm-test helm-docs docs release suggest-version-ai
+.PHONY: help build compile clean clean-cache deps fmt lint vet vet_all docker ldflags ensure_golangci-lint check_dirty add_test_tag build_release ensure_network test_setup test_compile test_integration test_integration_full test_integration_ci test_integration_single licenses upgrade-deps helm-lint helm-test helm-docs docs release suggest-version-ai
 .DEFAULT: help
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
@@ -16,9 +16,8 @@ GIT_SHA    = $(shell git rev-parse --short HEAD)
 GIT_TAG    = $(shell git describe --tags --abbrev=0 --exact-match 2>/dev/null)
 GIT_DIRTY  = $(shell test -n "`git status --porcelain`" && echo "dirty" || echo "clean")
 
-# Where ensure_gotestsum installs the pinned version; a gotestsum elsewhere on PATH is ignored.
-GOTESTSUM  = $(or $(shell go env GOBIN),$(shell go env GOPATH)/bin)/gotestsum
-GOTESTSUM_VERSION := v1.13.0
+# Pinned in tools/go.mod, outside the CLI's dependency graph.
+GOTESTSUM  = go tool -modfile=tools/go.mod gotestsum
 
 # Fake CI env vars so that tests don't emit "Repo information will not be reported" warnings.
 # These are only used when running tests locally (real CI already sets them).
@@ -128,18 +127,15 @@ clean-cache: ## Clean Golang mod cache
 ensure_network:
 	docker network inspect cli_net > /dev/null || docker network create --driver bridge cli_net
 
-ensure_gotestsum:
-	@go install gotest.tools/gotestsum@$(GOTESTSUM_VERSION)
-
 clear_local_image_ref:
 	rm /tmp/server-image.txt
 
-test_setup: ensure_gotestsum
+test_setup:
 # cat and exit if error
 	@test -f /tmp/server-image.txt || ./hack/get-server-image.sh /tmp/server-image.txt
 	export KOSLI_SERVER_IMAGE=$$(cat /tmp/server-image.txt) && ./bin/reset-or-start-server.sh
 
-test_setup_restart_server: ensure_gotestsum
+test_setup_restart_server:
 # cat and exit if error
 	@test -f /tmp/server-image.txt || ./hack/get-server-image.sh /tmp/server-image.txt
 	export KOSLI_SERVER_IMAGE=$$(cat /tmp/server-image.txt) && ./bin/reset-or-start-server.sh force
@@ -194,12 +190,12 @@ test_integration_restart_server: test_setup_restart_server
 test_integration_single: test_setup
 	@export KOSLI_TESTS=true $(FAKE_CI_ENV) && $(GOTESTSUM) -- -p=1 ./... -run "${TARGET}"
 
-test_contract_aws: ensure_gotestsum ## Run AWS contract tests against real AWS (requires AWS creds)
+test_contract_aws: ## Run AWS contract tests against real AWS (requires AWS creds)
 	@echo "Running AWS contract tests against real AWS..."
 	@echo "Requires AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY to be set"
 	@$(GOTESTSUM) -- -v -p=1 -run "LambdaContract_RealAWS|S3Contract_RealAWS|AWSTestSuite/TestGetLambdaPackageData|AWSTestSuite/TestGetEcsTasksData|AWSTestSuite/TestGetS3Data" ./internal/aws/
 
-test_contract_github: ensure_gotestsum ## Run GitHub contract tests against real GitHub API (requires KOSLI_GITHUB_TOKEN)
+test_contract_github: ## Run GitHub contract tests against real GitHub API (requires KOSLI_GITHUB_TOKEN)
 	@echo "Running GitHub contract tests against real GitHub API..."
 	@echo "Requires KOSLI_GITHUB_TOKEN to be set"
 	@$(GOTESTSUM) -- -v -p=1 -run "GitHubContract_RealGitHub" ./internal/github/

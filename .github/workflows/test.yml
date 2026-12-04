@@ -109,7 +109,9 @@ jobs:
     # The Test job does not run go mod tidy, so drift is caught here.
     - name: Check go.mod and go.sum are tidy
       id: tidy
-      run: go mod tidy -diff
+      run: |
+        go mod tidy -diff
+        cd tools && go mod tidy -diff
 
     # setup-go's cache holds no vet results, so the vet gets its own GOCACHE.
     - name: Restore the vet cache
@@ -185,7 +187,7 @@ jobs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/go/pkg/mod
-        key: go-test-mod-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum') }}
+        key: go-test-mod-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum', 'tools/go.sum') }}
 
     # Go prunes build cache entries unused for five days, so an older go.sum's
     # cache is safe to start from and still holds most dependency builds.
@@ -194,7 +196,7 @@ jobs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/go-build
-        key: go-test-build-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum') }}
+        key: go-test-build-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum', 'tools/go.sum') }}
         restore-keys: go-test-build-${{ runner.os }}-
 
     - name: setup-kosli-cli
@@ -242,14 +244,14 @@ jobs:
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/go/pkg/mod
-        key: go-test-mod-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum') }}
+        key: go-test-mod-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum', 'tools/go.sum') }}
 
     - name: Save the Go build cache
       if: github.ref == 'refs/heads/main' && steps.tests.outcome == 'success' && steps.go-build-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/go-build
-        key: go-test-build-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum') }}
+        key: go-test-build-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum', 'tools/go.sum') }}
 
     - name: Report test to Kosli
       if:  ${{ (success() || failure()) && inputs.report_to_kosli != 'none' }}
