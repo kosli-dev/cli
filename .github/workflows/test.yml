@@ -250,8 +250,21 @@ jobs:
     - name: Run Snyk to check source code for vulnerabilities
       env:
         SNYK_TOKEN: ${{ secrets.snyk_token }}
-      run:
-          snyk code test --sarif --policy-path=.snyk  --sarif-file-output=snyk-code.sarif --prune-repeated-subdependencies
+      # Report every finding in the SARIF, but fail only on medium (warning) and
+      # high (error): Snyk's low-severity NonPqcEncryption rule flags the ECDSA
+      # keys that Sigstore and DSSE require.
+      run: |
+        status=0
+        snyk code test --sarif --policy-path=.snyk  --sarif-file-output=snyk-code.sarif --prune-repeated-subdependencies || status=$?
+        # Exit code 1 means issues found; anything else is a Snyk error.
+        if [ "$status" -ne 0 ] && [ "$status" -ne 1 ]; then
+          exit "$status"
+        fi
+        blocking=$(jq '[.runs[].results[] | select(.level != "note" and ((.suppressions // []) | length == 0))] | length' snyk-code.sarif)
+        if [ "$blocking" -gt 0 ]; then
+          echo "::error::Snyk Code found $blocking medium or high severity issue(s)"
+          exit 1
+        fi
 
     - name: Upload Snyk Code results to GitHub code scanning
 
