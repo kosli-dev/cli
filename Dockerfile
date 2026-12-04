@@ -15,11 +15,18 @@ ENV GOTOOLCHAIN=auto
 
 WORKDIR /go/src/kosli
 
+# Modules get a layer of their own, rebuilt only when go.mod or go.sum change.
+COPY go.mod go.sum ./
+RUN go mod download
+
 COPY . .
 
 # Re-declare inside the stage — a global ARG is not in scope in a build stage.
 ARG VERSION
-RUN make build VERSION="${VERSION}"
+# The cache mount keeps Go's build cache out of the layer, and so out of the
+# exported build cache.
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    make compile VERSION="${VERSION}"
 
 RUN mkdir -p /image-tmp
 

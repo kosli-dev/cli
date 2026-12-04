@@ -1,4 +1,4 @@
-.PHONY: help build clean clean-cache deps fmt lint vet vet_all docker ldflags ensure_golangci-lint check_dirty add_test_tag build_release ensure_network ensure_gotestsum test_setup test_integration test_integration_full test_integration_single licenses upgrade-deps helm-lint helm-test helm-docs docs release suggest-version-ai
+.PHONY: help build compile clean clean-cache deps fmt lint vet vet_all docker ldflags ensure_golangci-lint check_dirty add_test_tag build_release ensure_network ensure_gotestsum test_setup test_integration test_integration_full test_integration_single licenses upgrade-deps helm-lint helm-test helm-docs docs release suggest-version-ai
 .DEFAULT: help
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
@@ -60,7 +60,7 @@ ldflags: ## Print ldflags
 
 fmt: ## Reformat package sources
 # Mirrors the gofmt rewrite rule in .golangci.yml so fmt can fix what lint rejects.
-# gofmt is used directly because golangci-lint is not available where `make build` runs (Dockerfile).
+# gofmt is used directly because golangci-lint is not available everywhere `make build` runs.
 	@gofmt -l -w -r 'interface{} -> any' $$(go list -f '{{.Dir}}' ./...)
 
 ensure_golangci-lint:
@@ -95,7 +95,9 @@ deps: ## Install depdendencies. Runs `go get` internally.
 	@GOFLAGS="" go mod download
 	@GOFLAGS="" go mod tidy
 
-build: deps vet ## Build the binary
+build: deps vet compile ## Tidy modules, format, vet and build the binary
+
+compile: ## Build the binary only (the Docker image build uses this)
 	@go build -o $(BIN) -ldflags '$(LDFLAGS)' ./cmd/kosli/
 
 check_dirty:
