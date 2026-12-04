@@ -260,6 +260,22 @@ jobs:
         if [ "$status" -ne 0 ] && [ "$status" -ne 1 ]; then
           exit "$status"
         fi
+        # Annotate each unsuppressed finding: low as a warning, medium and high
+        # as an error.
+        jq -r '
+          def msg: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+          def prop: msg | gsub(":"; "%3A") | gsub(","; "%2C");
+          .runs[].results[]
+          | select((.suppressions // []) | length == 0)
+          | (.locations[0].physicalLocation // {}) as $loc
+          | [ ($loc.artifactLocation.uri // empty | "file=\(prop)"),
+              ($loc.region.startLine // empty | "line=\(.)"),
+              ($loc.region.endLine // empty | "endLine=\(.)"),
+              ($loc.region.startColumn // empty | "col=\(.)"),
+              ($loc.region.endColumn // empty | "endColumn=\(.)"),
+              ("Snyk Code \(.ruleId)" | "title=\(prop)") ] as $props
+          | "::\(if .level == "note" then "warning" else "error" end) \($props | join(","))::\(.message.text | msg)"
+        ' snyk-code.sarif
         blocking=$(jq '[.runs[].results[] | select(.level != "note" and ((.suppressions // []) | length == 0))] | length' snyk-code.sarif)
         if [ "$blocking" -gt 0 ]; then
           echo "::error::Snyk Code found $blocking medium or high severity issue(s)"
