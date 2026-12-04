@@ -48,6 +48,19 @@ const maxManifestBytes = 8 << 20
 // registryDigest asks ref's registry for the digest of its manifest. The
 // digest is whatever the registry reports, so the caller must validate it.
 func registryDigest(ctx context.Context, ref name.Reference, lookup OciLookup) (godigest.Digest, error) {
+	reported, err := reportedDigest(ctx, ref, lookup)
+	if err != nil {
+		return "", err
+	}
+	// A reference by digest already names the answer, so a registry that
+	// reports another one is broken or lying.
+	if requested, byDigest := ref.(name.Digest); byDigest && reported.String() != requested.DigestStr() {
+		return "", fmt.Errorf("the registry answered with %s for a manifest requested as %s", reported, requested.DigestStr())
+	}
+	return reported, nil
+}
+
+func reportedDigest(ctx context.Context, ref name.Reference, lookup OciLookup) (godigest.Digest, error) {
 	auth, err := lookup.authenticator(ref.Context())
 	if err != nil {
 		return "", err
@@ -199,15 +212,13 @@ func authFromFile(path string, repo name.Repository) (authn.Authenticator, bool,
 		return nil, false, err
 	}
 
-	for _, key := range []string{repo.String(), repo.RegistryStr()} {
-		if key == name.DefaultRegistry {
-			key = authn.DefaultAuthKey
-		}
-		found, err := configFile.GetAuthConfig(key)
+	for _, key := range authFileKeys(repo) {
+		// Not GetAuthConfig, which looks every Docker Hub name up under one key.
+		found, err := configFile.GetCredentialsStore(key).Get(key)
 		if err != nil {
 			return nil, false, err
 		}
-		// GetAuthConfig fills ServerAddress in even when it finds nothing.
+		// A store fills ServerAddress in even when it finds nothing.
 		found.ServerAddress = ""
 		if found != (types.AuthConfig{}) {
 			return authn.FromConfig(authn.AuthConfig{
@@ -220,4 +231,14 @@ func authFromFile(path string, repo name.Repository) (authn.Authenticator, bool,
 		}
 	}
 	return nil, false, nil
+}
+
+// authFileKeys are the names an auth file may hold repo's registry under.
+// Docker Hub has three: docker login, the registry's own host name, and
+// podman login each write a different one.
+func authFileKeys(repo name.Repository) []string {
+	if repo.RegistryStr() == name.DefaultRegistry {
+		return []string{authn.DefaultAuthKey, name.DefaultRegistry, "docker.io"}
+	}
+	return []string{repo.RegistryStr()}
 }

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/stretchr/testify/require"
 )
 
@@ -334,4 +335,72 @@ func TestOciSha256RefusesAPlainHTTPRegistry(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	require.Zero(t, requests, "nothing may be sent to a registry over plain HTTP")
+}
+
+// Docker Hub is filed under a different name by each tool that logs in to it.
+func TestAuthFromFileFindsDockerHubCredentialsUnderEachOfItsNames(t *testing.T) {
+	hub, err := name.NewRepository("library/alpine")
+	require.NoError(t, err)
+
+	for _, key := range []string{"https://index.docker.io/v1/", "index.docker.io", "docker.io"} {
+		t.Run(key, func(t *testing.T) {
+			user, secret := randomSecret(t), randomSecret(t)
+			path := filepath.Join(t.TempDir(), "auth.json")
+			writeAuthFile(t, path, authFileFor(key, user, secret))
+
+			auth, found, err := authFromFile(path, hub)
+
+			require.NoError(t, err)
+			require.True(t, found)
+			presented, err := auth.Authorization()
+			require.NoError(t, err)
+			require.Equal(t, user, presented.Username)
+			require.Equal(t, secret, presented.Password)
+		})
+	}
+}
+
+// A registry asked for one digest must not be able to answer with another.
+func TestOciSha256RefusesADigestOtherThanTheOneRequested(t *testing.T) {
+	requested := "sha256:" + strings.Repeat("a", 64)
+	other := "sha256:" + strings.Repeat("b", 64)
+
+	for _, tc := range []struct {
+		name     string
+		manifest http.HandlerFunc
+	}{
+		{name: "named in the response header", manifest: manifestWithDigest(other)},
+		{
+			name: "of the manifest it sends",
+			manifest: func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/vnd.oci.image.manifest.v1+json")
+				w.WriteHeader(http.StatusOK)
+				if r.Method == http.MethodGet {
+					_, _ = w.Write([]byte(`{"schemaVersion": 2}`))
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolatedHost(t)
+			registry := newRecordingRegistry(t, false, tc.manifest)
+
+			fingerprint, err := OciSha256Anonymous(registry.host + "/repo@" + requested)
+
+			require.ErrorContains(t, err, "the registry answered with")
+			require.ErrorContains(t, err, requested)
+			require.Empty(t, fingerprint)
+		})
+	}
+}
+
+func TestOciSha256AcceptsTheDigestRequested(t *testing.T) {
+	isolatedHost(t)
+	want := strings.Repeat("a", 64)
+	registry := newRecordingRegistry(t, false, manifestWithDigest("sha256:"+want))
+
+	fingerprint, err := OciSha256Anonymous(registry.host + "/repo@sha256:" + want)
+
+	require.NoError(t, err)
+	require.Equal(t, want, fingerprint)
 }
