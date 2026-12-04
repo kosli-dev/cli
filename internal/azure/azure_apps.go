@@ -603,9 +603,8 @@ func planImageFingerprint(imageName string) (fingerprintPlan, error) {
 		if err != nil {
 			return fingerprintPlan{}, fmt.Errorf("image [%s] is pinned to a digest Kosli cannot use: %w", imageName, err)
 		}
-		// A digest is authoritative when a reference carries both, and
-		// containers/image refuses a reference holding a tag and a digest
-		// together, so drop the tag.
+		// A digest is authoritative when a reference carries both, so drop
+		// the tag.
 		named, err = reference.WithDigest(reference.TrimNamed(named), digested.Digest())
 		if err != nil {
 			return fingerprintPlan{}, fmt.Errorf("failed to normalise the image name [%s]: %w", imageName, err)

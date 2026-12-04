@@ -15,9 +15,10 @@ import (
 var frozenModules = []string{
 	"github.com/docker/docker",
 	"github.com/moby/moby",
+	"github.com/docker/distribution",
 }
 
-func TestBinaryLinksNoFrozenDockerModule(t *testing.T) {
+func TestBinaryLinksNoFrozenModule(t *testing.T) {
 	out, err := exec.Command("go", "list", "-deps",
 		"-f", "{{with .Module}}{{.Path}}{{with .Replace}} => {{.Path}}{{end}}{{end}}",
 		"../../cmd/kosli").Output()

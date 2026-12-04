@@ -49,8 +49,7 @@ func TestPlanImageFingerprint(t *testing.T) {
 			},
 		},
 		{
-			// containers/image refuses a reference holding both, so the tag is
-			// dropped and the digest wins.
+			// A digest is authoritative, so the tag is dropped.
 			name:      "tag and digest together drops the tag",
 			imageName: "ghcr.io/owner/app:v1@sha256:" + sha,
 			want: fingerprintPlan{

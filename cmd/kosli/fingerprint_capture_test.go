@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/x509"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,7 +12,6 @@ import (
 	"github.com/kosli-dev/cli/internal/version"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
-	"go.podman.io/image/v5/types"
 )
 
 // FingerprintCaptureTestSuite asserts the customer-facing contract that
@@ -184,7 +184,7 @@ type FingerprintOCICaptureTestSuite struct {
 	suite.Suite
 }
 
-func (suite *FingerprintOCICaptureTestSuite) fakeRegistry(contentDigest string) string {
+func (suite *FingerprintOCICaptureTestSuite) fakeRegistry(contentDigest string) *httptest.Server {
 	suite.T().Helper()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v2/" {
@@ -194,10 +194,10 @@ func (suite *FingerprintOCICaptureTestSuite) fakeRegistry(contentDigest string) 
 		w.WriteHeader(http.StatusOK)
 	}))
 	suite.T().Cleanup(srv.Close)
-	return strings.TrimPrefix(srv.URL, "https://")
+	return srv
 }
 
-// TestFingerprintOCI_CaptureCleanliness covers the OCI variant: containers/image's
+// TestFingerprintOCI_CaptureCleanliness covers the OCI variant: the registry
 // HTTP client, a stderr surface none of the file/dir/docker tests exercise. The
 // registry is a local fake, so no network, Docker daemon, or Docker Hub rate
 // limit is involved.
@@ -205,15 +205,16 @@ func (suite *FingerprintOCICaptureTestSuite) TestFingerprintOCI_CaptureCleanline
 	defer version.SetCheckForUpdateOverride(func(string) (string, error) {
 		return fakeUpdateNotice, nil
 	})()
-	// The empty auth config stops containers/image discovering host docker
-	// credentials, which can shell out to a credential helper.
-	defer digest.SetOciSystemContextOverride(func(sysCtx *types.SystemContext) {
-		sysCtx.DockerInsecureSkipTLSVerify = types.OptionalBoolTrue
-		sysCtx.DockerAuthConfig = &types.DockerAuthConfig{}
-	})()
-
 	want := strings.Repeat("a", 64)
-	host := suite.fakeRegistry("sha256:" + want)
+	srv := suite.fakeRegistry("sha256:" + want)
+	host := strings.TrimPrefix(srv.URL, "https://")
+	roots := x509.NewCertPool()
+	roots.AddCert(srv.Certificate())
+	defer digest.SetOciLookupOverride(func(lookup *digest.OciLookup) {
+		lookup.TrustedRoots = roots
+		// Discovering host credentials can shell out to a credential helper.
+		lookup.DiscoverHostCredentials = false
+	})()
 
 	_, combined, stdout, stderr, err := executeCommandC(
 		"fingerprint --artifact-type oci " + host + "/repo:tag")

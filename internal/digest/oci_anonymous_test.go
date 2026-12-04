@@ -11,11 +11,10 @@ import (
 
 	godigest "github.com/opencontainers/go-digest"
 	"github.com/stretchr/testify/require"
-	"go.podman.io/image/v5/types"
 )
 
 // fakeRegistry answers the manifest HEAD with a chosen Docker-Content-Digest.
-func fakeRegistry(t *testing.T, contentDigest string) string {
+func fakeRegistry(t *testing.T, contentDigest string) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v2/" {
@@ -27,17 +26,23 @@ func fakeRegistry(t *testing.T, contentDigest string) string {
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(srv.Close)
+	return srv
+}
+
+func registryHost(t *testing.T, srv *httptest.Server) string {
+	t.Helper()
 	parsed, err := url.Parse(srv.URL)
 	require.NoError(t, err)
 	return parsed.Host
 }
 
-// trustFakeRegistry accepts the fake's self-signed certificate through the test
-// seam; production never skips TLS verification.
-func trustFakeRegistry(t *testing.T) {
+// trustFakeRegistry makes lookups trust the fake's self-signed certificate.
+func trustFakeRegistry(t *testing.T, srv *httptest.Server) {
 	t.Helper()
-	t.Cleanup(SetOciSystemContextOverride(func(sysCtx *types.SystemContext) {
-		sysCtx.DockerInsecureSkipTLSVerify = types.OptionalBoolTrue
+	roots := x509.NewCertPool()
+	roots.AddCert(srv.Certificate())
+	t.Cleanup(SetOciLookupOverride(func(lookup *OciLookup) {
+		lookup.TrustedRoots = roots
 	}))
 }
 
@@ -53,8 +58,9 @@ func TestOciSha256RejectsNonSha256RegistryDigest(t *testing.T) {
 		{algorithm: "sha512", contentDigest: "sha512:" + strings.Repeat("c", 128)},
 	} {
 		t.Run(tc.algorithm, func(t *testing.T) {
-			trustFakeRegistry(t)
-			host := fakeRegistry(t, tc.contentDigest)
+			srv := fakeRegistry(t, tc.contentDigest)
+			trustFakeRegistry(t, srv)
+			host := registryHost(t, srv)
 
 			fingerprint, err := OciSha256Anonymous(host + "/repo:tag")
 
@@ -67,9 +73,10 @@ func TestOciSha256RejectsNonSha256RegistryDigest(t *testing.T) {
 }
 
 func TestOciSha256ReturnsTheSha256Fingerprint(t *testing.T) {
-	trustFakeRegistry(t)
 	want := strings.Repeat("a", 64)
-	host := fakeRegistry(t, "sha256:"+want)
+	srv := fakeRegistry(t, "sha256:"+want)
+	trustFakeRegistry(t, srv)
+	host := registryHost(t, srv)
 
 	fingerprint, err := OciSha256Anonymous(host + "/repo:tag")
 
@@ -79,7 +86,7 @@ func TestOciSha256ReturnsTheSha256Fingerprint(t *testing.T) {
 
 // Without the override, TLS verification rejects the fake's self-signed certificate.
 func TestOciSha256RefusesAFakeRegistryWithoutTheOverride(t *testing.T) {
-	host := fakeRegistry(t, "sha256:"+strings.Repeat("a", 64))
+	host := registryHost(t, fakeRegistry(t, "sha256:"+strings.Repeat("a", 64)))
 
 	fingerprint, err := OciSha256Anonymous(host + "/repo:tag")
 
@@ -90,86 +97,70 @@ func TestOciSha256RefusesAFakeRegistryWithoutTheOverride(t *testing.T) {
 
 // Concurrent Set/restore pairs would lose updates and leave an override
 // installed, so only readers race the single setter.
-func TestSetOciSystemContextOverride_Race(t *testing.T) {
-	fake := func(sysCtx *types.SystemContext) { sysCtx.DockerInsecureSkipTLSVerify = types.OptionalBoolTrue }
+func TestSetOciLookupOverride_Race(t *testing.T) {
+	fake := func(lookup *OciLookup) { lookup.DiscoverHostCredentials = true }
 	var wg sync.WaitGroup
 	for i := 0; i < 50; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			applyOciSystemContextOverride(&types.SystemContext{})
+			applyOciLookupOverride(&OciLookup{})
 		}()
 	}
 	for i := 0; i < 50; i++ {
-		SetOciSystemContextOverride(fake)()
+		SetOciLookupOverride(fake)()
 	}
 	wg.Wait()
 
-	sysCtx := &types.SystemContext{}
-	applyOciSystemContextOverride(sysCtx)
-	require.Equal(t, types.OptionalBoolUndefined, sysCtx.DockerInsecureSkipTLSVerify, "override leaked")
+	lookup := OciLookup{}
+	applyOciLookupOverride(&lookup)
+	require.False(t, lookup.DiscoverHostCredentials, "override leaked")
 }
 
-// TestCredentialContext pins the credential decision itself, which is the
-// load-bearing property of the anonymous lookup: containers/image falls back to
-// credential discovery from auth files and helpers whenever DockerAuthConfig is
-// nil, so the anonymous source must produce a non-nil empty one.
-func TestCredentialContext(t *testing.T) {
+// TestLookupFor pins the credential decision itself, which is the load-bearing
+// property of the anonymous lookup: only the caller-or-host source with no
+// caller credentials may discover the host's.
+func TestLookupFor(t *testing.T) {
 	for _, tc := range []struct {
-		name           string
-		source         credentialSource
-		username       string
-		password       string
-		wantAuthConfig bool
-		wantUsername   string
-		wantPassword   string
+		name     string
+		source   credentialSource
+		username string
+		password string
+		want     OciLookup
 	}{
 		{
-			name:           "no credentials presents an empty config, not discovery",
-			source:         noCredentials,
-			wantAuthConfig: true,
+			name:   "no credentials presents nothing, not discovery",
+			source: noCredentials,
+			want:   OciLookup{},
 		},
 		{
-			name:           "no credentials ignores any credentials passed alongside it",
-			source:         noCredentials,
-			username:       "user",
-			password:       "pass",
-			wantAuthConfig: true,
+			name:     "no credentials ignores any credentials passed alongside it",
+			source:   noCredentials,
+			username: "user",
+			password: "pass",
+			want:     OciLookup{},
 		},
 		{
-			name:           "caller credentials are presented",
-			source:         callerOrHostCredentials,
-			username:       "user",
-			password:       "pass",
-			wantAuthConfig: true,
-			wantUsername:   "user",
-			wantPassword:   "pass",
+			name:     "caller credentials are presented, without discovery",
+			source:   callerOrHostCredentials,
+			username: "user",
+			password: "pass",
+			want:     OciLookup{Username: "user", Password: "pass"},
 		},
 		{
-			name:           "caller credentials, password only",
-			source:         callerOrHostCredentials,
-			password:       "pass",
-			wantAuthConfig: true,
-			wantPassword:   "pass",
+			name:     "caller credentials, password only",
+			source:   callerOrHostCredentials,
+			password: "pass",
+			want:     OciLookup{Password: "pass"},
 		},
 		{
-			// A nil config is what enables discovery, and this path wants it.
-			name:           "no caller credentials leaves discovery enabled",
-			source:         callerOrHostCredentials,
-			wantAuthConfig: false,
+			name:   "no caller credentials enables discovery",
+			source: callerOrHostCredentials,
+			want:   OciLookup{DiscoverHostCredentials: true},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sysCtx := credentialContext(tc.source, tc.username, tc.password)
-
-			if !tc.wantAuthConfig {
-				require.Nil(t, sysCtx.DockerAuthConfig, "a nil config enables credential discovery")
-				return
-			}
-			require.NotNil(t, sysCtx.DockerAuthConfig, "a nil config would enable credential discovery")
-			require.Equal(t, tc.wantUsername, sysCtx.DockerAuthConfig.Username)
-			require.Equal(t, tc.wantPassword, sysCtx.DockerAuthConfig.Password)
-			require.Empty(t, sysCtx.DockerAuthConfig.IdentityToken)
+			require.Equal(t, tc.want, lookupFor(tc.source, tc.username, tc.password))
 		})
 	}
 }
@@ -179,7 +170,7 @@ func TestCredentialContext(t *testing.T) {
 func TestNoCredentialsIsTheZeroValue(t *testing.T) {
 	var unset credentialSource
 	require.Equal(t, noCredentials, unset)
-	require.NotNil(t, credentialContext(unset, "", "").DockerAuthConfig)
+	require.False(t, lookupFor(unset, "", "").DiscoverHostCredentials)
 }
 
 func TestSha256FingerprintFromDigest(t *testing.T) {
