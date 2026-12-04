@@ -1,0 +1,167 @@
+name: Docker Build
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      platforms:
+        required: true
+        type: string
+      checkout_ref:
+        required: false
+        type: string
+        default: ''
+    outputs:
+      version:
+        description: The version baked into the binary, for the smoke test to assert.
+        value: ${{ jobs.prepare.outputs.version }}
+
+
+env:
+  IMAGE: ghcr.io/kosli-dev/cli
+
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Job 1: Resolve the platforms input into a JSON matrix, and the version the
+  # built binary reports.
+  #
+  # Why a separate job: workflow-level matrix entries must be static or come
+  # from job outputs; they cannot be computed inline from an input string.
+  #
+  # To support a new platform, add one entry to RUNNER_MAP below.
+  # ---------------------------------------------------------------------------
+  prepare:
+    name: Prepare build matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+      version: ${{ steps.set-version.outputs.version }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Build matrix JSON from platforms input
+        id: set-matrix
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+          RUNNER_MAP: |
+            {
+              "linux/amd64": "ubuntu-latest",
+              "linux/arm64": "ubuntu-24.04-arm"
+            }
+        run: |
+          MATRIX=$(echo "$PLATFORMS" \
+            | tr ',' '\n' \
+            | jq -Rsc --argjson map "$RUNNER_MAP" '
+                split("\n") |
+                map(select(length > 0) | ltrimstr(" ") | rtrimstr(" ")) |
+                map(
+                  . as $p |
+                  if ($map | has($p)) then {
+                    platform: $p,
+                    runner:   $map[$p],
+                    slug:     ($p | gsub("/"; "-"))
+                  } else
+                    error("Unsupported platform \($p). Add it to RUNNER_MAP in docker.yml.")
+                  end
+                )
+              ')
+          echo "matrix=$MATRIX" >> $GITHUB_OUTPUT
+
+      # Resolved once and read by both the build arg and the smoke test, so the
+      # baked version and the asserted one cannot drift apart (#1133).
+      - name: Resolve the version to build
+        id: set-version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          # A version tag is reported as-is; any other tag is a dev build.
+          # Loose on purpose: ^v[0-9] also accepts the -rc tags this repo cuts.
+          VERSION="$TAG"
+          [[ "$TAG" =~ ^v[0-9] ]] || VERSION="dev+$TAG"
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+
+  # ---------------------------------------------------------------------------
+  # Job 2: Build each platform on its native runner, push by digest.
+  #
+  # Native runners: building linux/arm64 via QEMU on an amd64 runner is
+  # 5-10x slower than running it natively. Each leg pushes its image by digest
+  # (not by tag) so the two images live in the registry without overwriting
+  # each other. Digests are passed to the merge job in docker.yml via artifacts.
+  # ---------------------------------------------------------------------------
+  build:
+    name: Docker Build (${{ matrix.platform }})
+    needs: [prepare]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      id-token: write
+      contents: read
+      packages: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.prepare.outputs.matrix) }}
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 3
+          # No fetch-tags: the version arrives as a build arg, not from here.
+          # .git/ ships in the build context, which mode=max exports to the
+          # public cache ref.
+          persist-credentials: false
+          ref: ${{ inputs.checkout_ref || github.sha }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        # No QEMU needed — each runner is already native for its platform
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          build-args: |
+            VERSION=${{ needs.prepare.outputs.version }}
+          # Push without a tag — the merge job creates the final manifest.
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          # Per-arch cache keeps amd64 and arm64 independent so a change on
+          # one arch doesn't bust the other's cache.
+          cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache-${{ matrix.slug }}
+          cache-to: type=registry,ref=${{ env.IMAGE }}:buildcache-${{ matrix.slug }},mode=max
+
+      - name: Export digest to file
+        run: |
+          if [ -z "$DIGEST" ]; then echo "::error::Build digest is empty"; exit 1; fi
+          mkdir -p /tmp/digests
+          touch "/tmp/digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+
+      - name: Upload digest artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.slug }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
