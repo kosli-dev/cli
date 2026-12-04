@@ -117,12 +117,21 @@ jobs:
       sonarqube_token: ${{ secrets.KOSLI_SONARQUBE_TOKEN }}
       oauth_signing_key: ${{ secrets.OAUTH_SIGNING_KEY }}
 
-  docker:
-    needs: [pre-build, init-kosli, test]
-    uses: ./.github/workflows/docker.yml
+  # Runs alongside the tests: it pushes untagged digests only, and the docker
+  # job below tags and attests them once the tests have passed.
+  docker-build:
+    needs: [pre-build]
+    uses: ./.github/workflows/docker-build.yml
     with:
       tag: ${{ needs.pre-build.outputs.tag }}
       platforms: linux/amd64,linux/arm64
+
+  docker:
+    needs: [pre-build, init-kosli, test, docker-build]
+    uses: ./.github/workflows/docker.yml
+    with:
+      tag: ${{ needs.pre-build.outputs.tag }}
+      version: ${{ needs.docker-build.outputs.version }}
       flow_name: cli-release
       trail_name: ${{ needs.pre-build.outputs.trail_name }}
       kosli_org: kosli-public
@@ -307,6 +316,7 @@ jobs:
         init-kosli,
         never-alone-trail,
         test,
+        docker-build,
         docker,
         goreleaser,
         binary-provenance,
@@ -335,6 +345,7 @@ jobs:
         init-kosli,
         never-alone-trail,
         test,
+        docker-build,
         docker,
         goreleaser,
         binary-provenance,

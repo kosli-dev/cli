@@ -83,7 +83,7 @@ jobs:
             ^(README\.md|CONTRIBUTING\.md|CODE_OF_CONDUCT\.md|SECURITY\.md|CLAUDE\.md|AUTHORS|LICENSE|TODO\.md|dev-guide\.md|release-guide\.md
             |(docs|design-docs|\.claude|\.github|charts|hack/empty-flag-audit/docs)/.*)$
           # A change to a workflow that runs the tests must run them.
-          ALWAYS_TEST: ^\.github/workflows/(main|test|docker)\.yml$
+          ALWAYS_TEST: ^\.github/workflows/(main|test|docker|docker-build)\.yml$
         run: |
           # main runs everything, so its Kosli trails get every attestation.
           # Diffing from the merge base counts earlier code commits; the API lists at most 300 files.
@@ -145,13 +145,24 @@ jobs:
       sonarqube_token: ${{ secrets.KOSLI_SONARQUBE_TOKEN }}
       oauth_signing_key: ${{ secrets.OAUTH_SIGNING_KEY }}
 
+  # Runs alongside the tests: it pushes untagged digests only, and the docker
+  # job below tags and attests them once the tests have passed.
+  docker-build:
+    needs: [pre-build]
+    if: ${{ needs.pre-build.outputs.run_tests == 'true' }}
+    uses: ./.github/workflows/docker-build.yml
+    with:
+      tag: ${{ needs.pre-build.outputs.tag }}
+      platforms: linux/amd64,linux/arm64
+      checkout_ref: ${{ needs.pre-build.outputs.checkout_ref }}
+
   docker:
-    needs: [pre-build, test, init-kosli]
+    needs: [pre-build, test, init-kosli, docker-build]
     if: ${{ needs.pre-build.outputs.run_tests == 'true' }}
     uses: ./.github/workflows/docker.yml
     with:
       tag: ${{ needs.pre-build.outputs.tag }}
-      platforms: linux/amd64,linux/arm64
+      version: ${{ needs.docker-build.outputs.version }}
       flow_name: cli
       trail_name: ${{ needs.pre-build.outputs.trail_name }}
       kosli_org: kosli-public
@@ -171,6 +182,7 @@ jobs:
         pre-build,
         init-kosli,
         test,
+        docker-build,
         docker
       ]
     if: ${{ always() && contains(join(needs.*.result, ','), 'failure') && github.ref == 'refs/heads/main' }}
