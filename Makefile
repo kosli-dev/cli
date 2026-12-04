@@ -17,6 +17,7 @@ GIT_TAG    = $(shell git describe --tags --abbrev=0 --exact-match 2>/dev/null)
 GIT_DIRTY  = $(shell test -n "`git status --porcelain`" && echo "dirty" || echo "clean")
 
 GOTESTSUM  = $(shell which gotestsum || echo "~/go/bin/gotestsum")
+GOTESTSUM_VERSION := v1.13.0
 
 # Fake CI env vars so that tests don't emit "Repo information will not be reported" warnings.
 # These are only used when running tests locally (real CI already sets them).
@@ -127,7 +128,7 @@ ensure_network:
 	docker network inspect cli_net > /dev/null || docker network create --driver bridge cli_net
 
 ensure_gotestsum:
-	@go install gotest.tools/gotestsum@latest
+	@go install gotest.tools/gotestsum@$(GOTESTSUM_VERSION)
 
 clear_local_image_ref:
 	rm /tmp/server-image.txt
