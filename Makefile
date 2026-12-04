@@ -16,7 +16,8 @@ GIT_SHA    = $(shell git rev-parse --short HEAD)
 GIT_TAG    = $(shell git describe --tags --abbrev=0 --exact-match 2>/dev/null)
 GIT_DIRTY  = $(shell test -n "`git status --porcelain`" && echo "dirty" || echo "clean")
 
-GOTESTSUM  = $(shell which gotestsum || echo "~/go/bin/gotestsum")
+# Where ensure_gotestsum installs the pinned version; a gotestsum elsewhere on PATH is ignored.
+GOTESTSUM  = $(or $(shell go env GOBIN),$(shell go env GOPATH)/bin)/gotestsum
 GOTESTSUM_VERSION := v1.13.0
 
 # Fake CI env vars so that tests don't emit "Repo information will not be reported" warnings.
@@ -175,9 +176,10 @@ test_integration_full: deps vet ensure_network test_setup ## Run all tests
 test_compile: ## Compile every test binary without running a test
 	@go test -cover -run '^$$' ./... > /dev/null
 
-# For CI. The Lint job checks go.mod, formatting and vet, so deps and vet are
-# left out, and the tests compile while the server starts.
-test_integration_ci: ensure_network ## Run all tests, as CI does
+# For CI only: it leaves ~/.kosli.yml in place and needs GNU make 4 for
+# --output-sync. The Lint job checks go.mod, formatting and vet, so deps and
+# vet are left out, and the tests compile while the server starts.
+test_integration_ci: ensure_network
 	@$(MAKE) --no-print-directory -j2 --output-sync=target test_setup test_compile
 	@mkdir -p junit-test-results
 	@export KOSLI_TESTS=true $(FAKE_CI_ENV) && $(GOTESTSUM) --junitfile junit-test-results/junit.xml -- -p=8 -coverprofile=cover.out ./...
