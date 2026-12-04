@@ -67,7 +67,7 @@ jobs:
                     runner:   $map[$p],
                     slug:     ($p | gsub("/"; "-"))
                   } else
-                    error("Unsupported platform \($p). Add it to RUNNER_MAP in docker.yml.")
+                    error("Unsupported platform \($p). Add it to RUNNER_MAP in docker-build.yml.")
                   end
                 )
               ')

@@ -95,7 +95,9 @@ deps: ## Install depdendencies. Runs `go get` internally.
 	@GOFLAGS="" go mod download
 	@GOFLAGS="" go mod tidy
 
-build: deps vet compile ## Tidy modules, format, vet and build the binary
+build: deps vet ## Tidy modules, format, vet and build the binary
+# A sub-make, not a prerequisite, so `make -j` cannot compile while deps and vet rewrite files.
+	@$(MAKE) --no-print-directory compile
 
 compile: ## Build the binary only (the Docker image build uses this)
 	@go build -o $(BIN) -ldflags '$(LDFLAGS)' ./cmd/kosli/
