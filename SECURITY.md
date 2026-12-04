@@ -1,28 +1,38 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+## Supported versions
 
-Only `v2` of the Kosli CLI is currently supported! Please try and use the latest release before reporting an issue.
+Only v2 of the Kosli CLI gets fixes, in the latest release.
 
-## Reporting a Vulnerability
+If you find a problem in an older release, check the latest one first.
 
-Please send all reports to security@kosli.com and include:
-* Clear description of the vulnerability
-* Steps to reproduce
-* Potential impact assessment
-* Any supporting evidence (screenshots, logs, PoC)
+## Reporting a vulnerability
 
-Please report privately by email rather than opening a public issue or pull request, and give us reasonable time to ship a fix before disclosing publicly. This repository is public, so anything raised here is disclosed to everyone at the same moment it reaches us.
+Report it privately, in one of two ways:
 
-## Bug Bounty
+- through GitHub: [open a security advisory](https://github.com/kosli-dev/cli/security/advisories/new)
+- by email to [security@kosli.com](mailto:security@kosli.com), if you don't have a GitHub account. We open the private advisory for you.
 
-**There is no bug bounty for the Kosli CLI, and reports against it do not qualify for a payment.** 
+Please don't use a public issue, pull request or discussion. This repository is public, and anything posted there is seen by everyone at once. A GitHub security advisory is private between you and the maintainers until we publish it.
 
-We do run a paid bug bounty for our production platform, **app.kosli.com** and its supporting APIs, and for **www.kosli.com**. The scope, testing guidelines, eligibility criteria and bounty rates are published here:
+Say what the problem is, how to reproduce it, and what you think it lets someone do. Include the CLI version, the command you ran and its output. Screenshots, logs or a proof of concept help too.
 
-https://www.kosli.com/vulnerability-disclosure
+You are welcome to propose a CVSS v3.1 vector. We set the one we publish, and if ours differs from yours we tell you why.
 
-CLI reports are still genuinely welcome, and we would rather hear about a problem than not. We will acknowledge your report, assess it, tell you our determination and reasoning, fix what needs fixing, and credit you in the release notes if you would like us to.
+## What happens next
 
-## Our Commitment
-Integrity is a core value at Kosli. We have a strong track record of working fairly and openly with security researchers, and we're committed to transparent communication throughout the disclosure process. We will acknowledge receipt, assess the finding, and respond with our determination. If we classify the vulnerability differently than reported, we'll explain our reasoning.
+We reply, tell you what we decided and why, and fix what needs fixing. For a confirmed vulnerability we publish the advisory once a fixed release is available, request a CVE where the issue warrants one, and credit you on the advisory if you want us to.
+
+Please give us reasonable time to ship a fix before you say anything in public.
+
+## Vulnerabilities in the Kosli platform
+
+This repository is a tool you download and run yourself. If you find a vulnerability in the Kosli platform (app.kosli.com, app.us.kosli.com and their APIs), including one you found while using this tool, email [security@kosli.com](mailto:security@kosli.com) rather than opening an issue or advisory in this repository.
+
+## Bug bounty
+
+There is no bug bounty for this repository, and reports about it don't qualify for a payment.
+
+Kosli does run a paid bug bounty for the platform and for www.kosli.com. The scope, rates and conditions are at <https://www.kosli.com/vulnerability-disclosure>. A platform finding posted in public, here or anywhere else, does not qualify.
+
+Reports about this repository are still welcome, and we would rather hear about a problem than not.
