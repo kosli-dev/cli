@@ -65,6 +65,8 @@ on:
         required: true
       sonarqube_token:
         required: true
+      oauth_signing_key:
+        required: true
 
 
 jobs:
@@ -198,6 +200,7 @@ jobs:
         KOSLI_SONAR_API_TOKEN: ${{ secrets.sonarqube_token }}
         KOSLI_API_TOKEN_PROD: ${{ secrets.kosli_querying_api_token }}
         GH_TOKEN: ${{ secrets.github_access_token }}  # sonar tests download artifacts from cyber-dojo/differ
+        OAUTH_SIGNING_KEY: ${{ secrets.oauth_signing_key }}
       run: |
         # some tests use git operations, therefore the git author on the CI VM needs to be set
         git config --global user.name "John Doe"
@@ -250,8 +253,37 @@ jobs:
     - name: Run Snyk to check source code for vulnerabilities
       env:
         SNYK_TOKEN: ${{ secrets.snyk_token }}
-      run:
-          snyk code test --sarif --policy-path=.snyk  --sarif-file-output=snyk-code.sarif --prune-repeated-subdependencies
+      # Report every finding in the SARIF, but fail only on medium (warning) and
+      # high (error): Snyk's low-severity NonPqcEncryption rule flags the ECDSA
+      # keys that Sigstore and DSSE require.
+      run: |
+        status=0
+        snyk code test --sarif --policy-path=.snyk  --sarif-file-output=snyk-code.sarif --prune-repeated-subdependencies || status=$?
+        # Exit code 1 means issues found; anything else is a Snyk error.
+        if [ "$status" -ne 0 ] && [ "$status" -ne 1 ]; then
+          exit "$status"
+        fi
+        # Annotate each unsuppressed finding: low as a warning, medium and high
+        # as an error.
+        jq -r '
+          def msg: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+          def prop: msg | gsub(":"; "%3A") | gsub(","; "%2C");
+          .runs[].results // [] | .[]
+          | select((.suppressions // []) | length == 0)
+          | (.locations[0].physicalLocation // {}) as $loc
+          | [ ($loc.artifactLocation.uri // empty | "file=\(prop)"),
+              ($loc.region.startLine // empty | "line=\(.)"),
+              ($loc.region.endLine // empty | "endLine=\(.)"),
+              ($loc.region.startColumn // empty | "col=\(.)"),
+              ($loc.region.endColumn // empty | "endColumn=\(.)"),
+              ("Snyk Code \(.ruleId)" | "title=\(prop)") ] as $props
+          | "::\(if .level == "note" then "warning" else "error" end) \($props | join(","))::\(.message.text // "" | msg)"
+        ' snyk-code.sarif
+        blocking=$(jq '[.runs[].results // [] | .[] | select(.level != "note" and ((.suppressions // []) | length == 0))] | length' snyk-code.sarif)
+        if [ "$blocking" -gt 0 ]; then
+          echo "::error::Snyk Code found $blocking medium or high severity issue(s)"
+          exit 1
+        fi
 
     - name: Upload Snyk Code results to GitHub code scanning
 
