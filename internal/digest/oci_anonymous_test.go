@@ -9,9 +9,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/containers/image/v5/types"
 	godigest "github.com/opencontainers/go-digest"
 	"github.com/stretchr/testify/require"
+	"go.podman.io/image/v5/types"
 )
 
 // fakeRegistry answers the manifest HEAD with a chosen Docker-Content-Digest.

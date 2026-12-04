@@ -17,14 +17,14 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/containers/image/v5/docker"
-	"github.com/containers/image/v5/types"
 	"github.com/kosli-dev/cli/internal/logger"
 	"github.com/kosli-dev/cli/internal/requests"
 	"github.com/kosli-dev/cli/internal/utils"
 	"github.com/moby/moby/client"
 	godigest "github.com/opencontainers/go-digest"
 	"github.com/yargevad/filepathx"
+	"go.podman.io/image/v5/docker"
+	"go.podman.io/image/v5/types"
 )
 
 var (
