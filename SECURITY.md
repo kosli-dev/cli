@@ -27,7 +27,7 @@ Please give us reasonable time to ship a fix before you say anything in public.
 
 ## Vulnerabilities in the Kosli platform
 
-This repository is a tool you download and run yourself. If you find a vulnerability in the Kosli platform (app.kosli.com, app.us.kosli.com and their APIs), including one you found while using this tool, email [security@kosli.com](mailto:security@kosli.com) and don't report it here.
+This repository is a tool you download and run yourself. If you find a vulnerability in the Kosli platform (app.kosli.com, app.us.kosli.com and their APIs), including one you found while using this tool, email [security@kosli.com](mailto:security@kosli.com) rather than opening an issue or advisory in this repository.
 
 ## Bug bounty
 
