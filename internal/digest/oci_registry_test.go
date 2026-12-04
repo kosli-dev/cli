@@ -3,8 +3,10 @@ package digest
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -403,4 +405,84 @@ func TestOciSha256AcceptsTheDigestRequested(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, want, fingerprint)
+}
+
+// writeRegistryCA saves srv's certificate where a host keeps the CA of one
+// registry: <certsDir>/<registry host>/ca.crt.
+func writeRegistryCA(t *testing.T, certsDir, host string, srv *httptest.Server) {
+	t.Helper()
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	writeAuthFile(t, filepath.Join(certsDir, host, "ca.crt"), string(ca))
+}
+
+// systemCertDirs points the system-wide certificate directories at temporary
+// ones, so a test never reads the developer's /etc.
+func systemCertDirs(t *testing.T) (containers, docker string) {
+	t.Helper()
+	containers, docker = t.TempDir(), t.TempDir()
+	previous := registryCertDirs
+	registryCertDirs = []string{containers, docker}
+	t.Cleanup(func() { registryCertDirs = previous })
+	return containers, docker
+}
+
+func TestOciSha256TrustsARegistryCAFromTheHostsCertificateDirectories(t *testing.T) {
+	want := strings.Repeat("a", 64)
+
+	for _, tc := range []struct {
+		name string
+		// certsDir picks the directory the CA is saved under.
+		certsDir func(home, containers, docker string) string
+	}{
+		{
+			name:     "the user's containers directory",
+			certsDir: func(home, _, _ string) string { return filepath.Join(home, ".config", "containers", "certs.d") },
+		},
+		{
+			name:     "the system's containers directory",
+			certsDir: func(_, containers, _ string) string { return containers },
+		},
+		{
+			name:     "the system's Docker directory",
+			certsDir: func(_, _, docker string) string { return docker },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := isolatedHost(t)
+			containers, docker := systemCertDirs(t)
+			srv := fakeRegistry(t, "sha256:"+want)
+			host := registryHost(t, srv)
+			writeRegistryCA(t, tc.certsDir(home, containers, docker), host, srv)
+
+			fingerprint, err := OciSha256Anonymous(host + "/repo:tag")
+
+			require.NoError(t, err)
+			require.Equal(t, want, fingerprint)
+		})
+	}
+}
+
+func TestOciSha256DoesNotTrustAnotherRegistrysCA(t *testing.T) {
+	isolatedHost(t)
+	containers, _ := systemCertDirs(t)
+	srv := fakeRegistry(t, "sha256:"+strings.Repeat("a", 64))
+	writeRegistryCA(t, containers, "another.example.com", srv)
+
+	_, err := OciSha256Anonymous(registryHost(t, srv) + "/repo:tag")
+
+	var certErr x509.UnknownAuthorityError
+	require.ErrorAs(t, err, &certErr)
+}
+
+func TestOciSha256NamesARegistryCAItCannotRead(t *testing.T) {
+	isolatedHost(t)
+	containers, _ := systemCertDirs(t)
+	srv := fakeRegistry(t, "sha256:"+strings.Repeat("a", 64))
+	host := registryHost(t, srv)
+	broken := filepath.Join(containers, host, "ca.crt")
+	writeAuthFile(t, broken, "not a certificate")
+
+	_, err := OciSha256Anonymous(host + "/repo:tag")
+
+	require.ErrorContains(t, err, broken)
 }

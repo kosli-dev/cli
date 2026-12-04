@@ -22,14 +22,15 @@ import (
 )
 
 // OciLookup is what a registry lookup presents and trusts. Its zero value
-// presents no credential and trusts the system's certificate authorities.
+// presents no credential and trusts the system's certificate authorities and
+// the ones the host keeps for the registry.
 type OciLookup struct {
 	Username string
 	Password string
 	// DiscoverHostCredentials lets a lookup with no Username or Password read
 	// the host's auth files and run the credential helpers they name.
 	DiscoverHostCredentials bool
-	// TrustedRoots replaces the system's certificate authorities when set.
+	// TrustedRoots replaces every other certificate authority when set.
 	TrustedRoots *x509.CertPool
 }
 
@@ -66,11 +67,17 @@ func reportedDigest(ctx context.Context, ref name.Reference, lookup OciLookup) (
 		return "", err
 	}
 
-	base := http.DefaultTransport.(*http.Transport).Clone()
-	if lookup.TrustedRoots != nil {
-		base.TLSClientConfig = &tls.Config{RootCAs: lookup.TrustedRoots, MinVersion: tls.VersionTLS12}
-	}
 	registryHost := ref.Context().RegistryStr()
+	roots := lookup.TrustedRoots
+	if roots == nil {
+		if roots, err = hostTrustedRoots(registryHost); err != nil {
+			return "", err
+		}
+	}
+	base := http.DefaultTransport.(*http.Transport).Clone()
+	if roots != nil {
+		base.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+	}
 	roundTripper, err := transport.NewWithContext(ctx, ref.Context().Registry, auth,
 		httpsOnly{host: registryHost, next: base}, []string{ref.Scope(transport.PullScope)})
 	if err != nil {
@@ -241,4 +248,51 @@ func authFileKeys(repo name.Repository) []string {
 		return []string{authn.DefaultAuthKey, name.DefaultRegistry, "docker.io"}
 	}
 	return []string{repo.RegistryStr()}
+}
+
+// registryCertDirs are the system-wide directories that hold one
+// subdirectory of CA certificates per registry. The second is where Docker
+// itself looks, so a host set up for docker pull is already set up for this.
+var registryCertDirs = []string{"/etc/containers/certs.d", "/etc/docker/certs.d"}
+
+// hostTrustedRoots returns the system's certificate authorities plus the ones
+// the host keeps for registryHost, or nil when it keeps none.
+func hostTrustedRoots(registryHost string) (*x509.CertPool, error) {
+	certDirs := registryCertDirs
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		certDirs = append([]string{filepath.Join(home, ".config", "containers", "certs.d")}, certDirs...)
+	}
+
+	// Only the first directory that exists is read, as Podman does.
+	for _, certDir := range certDirs {
+		entries, err := os.ReadDir(filepath.Join(certDir, registryHost))
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+
+		var roots *x509.CertPool
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".crt") {
+				continue
+			}
+			path := filepath.Join(certDir, registryHost, entry.Name())
+			pem, err := os.ReadFile(path)
+			if err != nil {
+				return nil, fmt.Errorf("failed to read the registry certificate authority %s: %w", path, err)
+			}
+			if roots == nil {
+				if roots, err = x509.SystemCertPool(); err != nil {
+					return nil, err
+				}
+			}
+			if !roots.AppendCertsFromPEM(pem) {
+				return nil, fmt.Errorf("the registry certificate authority %s holds no certificate", path)
+			}
+		}
+		return roots, nil
+	}
+	return nil, nil
 }
