@@ -178,7 +178,9 @@ test_compile: ## Compile every test binary without running a test
 test_integration_ci: ensure_network
 	@$(MAKE) --no-print-directory -j2 --output-sync=target test_setup test_compile
 	@mkdir -p junit-test-results
-	@export KOSLI_TESTS=true $(FAKE_CI_ENV) && $(GOTESTSUM) --junitfile junit-test-results/junit.xml -- -p=8 -coverprofile=cover.out ./...
+# -count=1: the restored build cache also holds test results, and Go cannot see
+# that the server image or an external API changed, so it would replay them.
+	@export KOSLI_TESTS=true $(FAKE_CI_ENV) && $(GOTESTSUM) --junitfile junit-test-results/junit.xml -- -count=1 -p=8 -coverprofile=cover.out ./...
 	@go tool cover -func=cover.out
 
 test_integration_restart_server: test_setup_restart_server
