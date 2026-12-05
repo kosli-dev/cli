@@ -178,7 +178,9 @@ test_compile: ## Compile every test binary without running a test
 test_integration_ci: ensure_network
 	@$(MAKE) --no-print-directory -j2 --output-sync=target test_setup test_compile
 	@mkdir -p junit-test-results
-	@export KOSLI_TESTS=true $(FAKE_CI_ENV) && $(GOTESTSUM) --junitfile junit-test-results/junit.xml -- -p=8 -coverprofile=cover.out ./...
+# -count=1: the restored build cache also holds test results, and Go cannot see
+# that the server image or an external API changed, so it would replay them.
+	@export KOSLI_TESTS=true $(FAKE_CI_ENV) && $(GOTESTSUM) --junitfile junit-test-results/junit.xml -- -count=1 -p=8 -coverprofile=cover.out ./...
 	@go tool cover -func=cover.out
 
 test_integration_restart_server: test_setup_restart_server
@@ -190,15 +192,16 @@ test_integration_restart_server: test_setup_restart_server
 test_integration_single: test_setup
 	@export KOSLI_TESTS=true $(FAKE_CI_ENV) && $(GOTESTSUM) -- -p=1 ./... -run "${TARGET}"
 
+# -count=1 on both: a replayed result would never reach the real service.
 test_contract_aws: ## Run AWS contract tests against real AWS (requires AWS creds)
 	@echo "Running AWS contract tests against real AWS..."
 	@echo "Requires AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY to be set"
-	@$(GOTESTSUM) -- -v -p=1 -run "LambdaContract_RealAWS|S3Contract_RealAWS|AWSTestSuite/TestGetLambdaPackageData|AWSTestSuite/TestGetEcsTasksData|AWSTestSuite/TestGetS3Data" ./internal/aws/
+	@$(GOTESTSUM) -- -v -count=1 -p=1 -run "LambdaContract_RealAWS|S3Contract_RealAWS|AWSTestSuite/TestGetLambdaPackageData|AWSTestSuite/TestGetEcsTasksData|AWSTestSuite/TestGetS3Data" ./internal/aws/
 
 test_contract_github: ## Run GitHub contract tests against real GitHub API (requires KOSLI_GITHUB_TOKEN)
 	@echo "Running GitHub contract tests against real GitHub API..."
 	@echo "Requires KOSLI_GITHUB_TOKEN to be set"
-	@$(GOTESTSUM) -- -v -p=1 -run "GitHubContract_RealGitHub" ./internal/github/
+	@$(GOTESTSUM) -- -v -count=1 -p=1 -run "GitHubContract_RealGitHub" ./internal/github/
 
 test_contract: test_contract_aws test_contract_github ## Run all contract tests against real external services
 
