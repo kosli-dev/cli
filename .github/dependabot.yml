@@ -29,6 +29,31 @@ updates:
     labels:
       - "dependencies"
       - "go"
+  # Dev tool dependencies (tools/go.mod, e.g. gotestsum)
+  - package-ecosystem: "gomod"
+    open-pull-requests-limit: 10
+    directory: "/tools"
+    schedule:
+      interval: "weekly"
+      day: "tuesday"
+      time: "11:00"
+    cooldown:
+      default-days: 3
+      semver-major-days: 3
+      semver-minor-days: 1
+      semver-patch-days: 1
+    commit-message:
+      prefix: 'chore(deps)'
+    groups:
+      go-tool-dependencies:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    labels:
+      - "dependencies"
+      - "go"
   # GitHub Actions
   - package-ecosystem: "github-actions"
     open-pull-requests-limit: 10

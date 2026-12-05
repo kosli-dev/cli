@@ -106,30 +106,37 @@ jobs:
         version: latest
         args: -v
 
-    # setup-go's cache holds only Linux builds, so the macOS and Windows vet gets its own GOCACHE.
-    - name: Restore the macOS and Windows vet cache
+    # The Test job does not run go mod tidy, so drift is caught here.
+    - name: Check go.mod and go.sum are tidy
+      id: tidy
+      run: |
+        go mod tidy -diff
+        cd tools && go mod tidy -diff
+
+    # setup-go's cache holds no vet results, so the vet gets its own GOCACHE.
+    - name: Restore the vet cache
       id: vet-cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/go-vet-cache
-        key: go-vet-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum') }}
-        restore-keys: go-vet-${{ runner.os }}-
+        key: go-vet-all-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum') }}
+        restore-keys: go-vet-all-${{ runner.os }}-
 
-    # Every other job builds tests only for Linux, and release builds skip _test.go files.
-    # Linux is left out because golangci-lint above and make vet in the Test job already vet it.
-    - name: Vet for macOS and Windows
+    # The only go vet in CI. The Test job builds tests only for Linux, and
+    # release builds skip _test.go files.
+    - name: Vet for Linux, macOS and Windows
       id: vet-all
       env:
         GOCACHE: ${{ runner.temp }}/go-vet-cache
-      run: make vet_all VET_PLATFORMS="darwin windows"
+      run: make vet_all
 
     # Every branch can restore a cache saved on main, so only main writes one.
-    - name: Save the macOS and Windows vet cache
+    - name: Save the vet cache
       if: github.ref == 'refs/heads/main' && steps.vet-all.outcome == 'success' && steps.vet-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/go-vet-cache
-        key: go-vet-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum') }}
+        key: go-vet-all-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum') }}
 
     - name: Test the server image lookup
       run: ./hack/test-get-server-image.sh
@@ -143,7 +150,7 @@ jobs:
            --flow ${{ inputs.FLOW_NAME }}
            --trail ${{ inputs.TRAIL_NAME }}
            --org ${{ inputs.KOSLI_ORG }}
-           --compliant=${{ steps.lint.outcome == 'success' && steps.vet-all.outcome == 'success' }}
+           --compliant=${{ steps.lint.outcome == 'success' && steps.tidy.outcome == 'success' && steps.vet-all.outcome == 'success' }}
 
   test:
     if: ${{ inputs.run_test }}
@@ -164,10 +171,33 @@ jobs:
         fetch-depth: 0 # needed for some tests referencing older commits
         ref: ${{ inputs.checkout_ref || github.sha }}
 
+    # setup-go keys one cache for every job on go.sum alone, and the first job
+    # to finish saves it, without the test builds. The two caches below belong
+    # to this job.
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: '.go-version'
         check-latest: true
+        cache: false
+
+    # No restore-keys: Go never prunes the module cache, so one carried over
+    # from an older go.sum would only grow.
+    - name: Restore the Go module cache
+      id: go-mod-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/go/pkg/mod
+        key: go-test-mod-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum', 'tools/go.sum') }}
+
+    # Go prunes build cache entries unused for five days, so an older go.sum's
+    # cache is safe to start from and still holds most dependency builds.
+    - name: Restore the Go build cache
+      id: go-build-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/go-build
+        key: go-test-build-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum', 'tools/go.sum') }}
+        restore-keys: go-test-build-${{ runner.os }}-
 
     - name: setup-kosli-cli
       uses: kosli-dev/setup-cli-action@9295a94031a6fc5eb1783a9027649a3cf7d1b950 # v5.2.4
@@ -188,6 +218,7 @@ jobs:
       uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
 
     - name: Run tests
+      id: tests
       env:
         KOSLI_GITHUB_TOKEN: ${{ secrets.github_access_token }}
         KOSLI_GITLAB_TOKEN: ${{ secrets.gitlab_access_token }}
@@ -205,7 +236,22 @@ jobs:
         # some tests use git operations, therefore the git author on the CI VM needs to be set
         git config --global user.name "John Doe"
         git config --global user.email johndoe@example.com
-        make test_integration_full
+        make test_integration_ci
+
+    # Every branch can restore a cache saved on main, so only main writes one.
+    - name: Save the Go module cache
+      if: github.ref == 'refs/heads/main' && steps.tests.outcome == 'success' && steps.go-mod-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/go/pkg/mod
+        key: go-test-mod-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum', 'tools/go.sum') }}
+
+    - name: Save the Go build cache
+      if: github.ref == 'refs/heads/main' && steps.tests.outcome == 'success' && steps.go-build-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/go-build
+        key: go-test-build-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum', 'tools/go.sum') }}
 
     - name: Report test to Kosli
       if:  ${{ (success() || failure()) && inputs.report_to_kosli != 'none' }}
