@@ -9,7 +9,11 @@ on:
       platform:
         description: Platform of the image to scan
         required: true
+        type: choice
         default: linux/amd64
+        options:
+          - linux/amd64
+          - linux/arm64
 
 env:
   IMAGE: ghcr.io/kosli-dev/cli
