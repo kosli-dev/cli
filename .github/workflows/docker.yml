@@ -62,7 +62,8 @@ jobs:
       attestations: write
       packages: write
       artifact-metadata: write
-      security-events: write
+    outputs:
+      digest: ${{ steps.docker_build.outputs.digest }}
     env:
       RESULTS_FILE: smoke-test-results.json
       # Syft scans one platform. The image is multi-platform, so the SBOM covers
@@ -267,11 +268,54 @@ jobs:
             --attachments "$RESULTS_FILE" \
             --org ${{ inputs.kosli_org }}
 
-      # The Inspector steps run last so the AWS credentials are not in the
-      # environment of any step before them.
-      - name: Configure AWS credentials for the Inspector scan
-        id: inspector_aws
-        if: ${{ (success() || failure()) && steps.docker_build.outputs.digest != '' }}
+  # ---------------------------------------------------------------------------
+  # Scan each platform's image with Amazon Inspector, which reads the Go build
+  # info in the binary and so reports what customers see once they copy the
+  # image into ECR. A Critical or High finding, or a scan that does not finish,
+  # fails the job. An accepted finding goes in .inspector-ignore.
+  # ---------------------------------------------------------------------------
+  inspector-scan:
+    name: Inspector Scan (${{ matrix.platform }})
+    needs: [merge]
+    # The scan still runs when a later step of the merge job failed.
+    if: ${{ !cancelled() && needs.merge.outputs.digest != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            sarif_category: inspector-container-scan
+          - platform: linux/arm64
+            arch: arm64
+            sarif_category: inspector-container-scan-arm64
+    env:
+      DIGEST: ${{ needs.merge.outputs.digest }}
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      # The scan action reads .inspector-ignore from the workspace.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.checkout_ref || github.sha }}
+
+      - name: setup-kosli-cli
+        if: ${{ inputs.report_to_kosli != 'none' }}
+        uses: kosli-dev/setup-cli-action@f91be03634db59cf9d71c9124242e2bf222f0a31 # v5.2.5
+        with:
+          version: ${{ vars.KOSLI_CLI_VERSION }}
+
+      - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: arn:aws:iam::772819027869:role/cli
@@ -280,109 +324,64 @@ jobs:
           role-session-name: ${{ github.event.repository.name }}
 
       # The thresholds only set the vulnerability_threshold_exceeded output; the
-      # last step of the job fails on it. Findings listed in .inspector-ignore
-      # do not count. Each scan names its reports, as the defaults are per run
-      # and the second scan would overwrite the first.
-      - name: Scan the linux/amd64 Docker image with Amazon Inspector
-        id: inspector_amd64
-        if: ${{ (success() || failure()) && steps.inspector_aws.outcome == 'success' }}
+      # last step fails on it. Findings in .inspector-ignore do not count.
+      - name: Scan the image
+        id: inspector
         uses: aws-actions/vulnerability-scan-github-action-for-amazon-inspector@6b57bbc6000f30afb3cfc2d00b9c442ddc4f1fc9 # v1.7.0
         with:
           artifact_type: container
-          artifact_path: ${{ env.IMAGE }}@${{ steps.docker_build.outputs.digest }}
-          platform: linux/amd64
+          artifact_path: ${{ env.IMAGE }}@${{ env.DIGEST }}
+          platform: ${{ matrix.platform }}
           display_vulnerability_findings: enabled
           critical_threshold: 1
           high_threshold: 1
-          output_sbom_path: inspector-sbom-linux-amd64.json
-          output_inspector_scan_path: inspector-scan-linux-amd64.json
-          output_inspector_scan_path_csv: inspector-scan-linux-amd64.csv
-          output_inspector_scan_path_markdown: inspector-scan-linux-amd64.md
-          output_sarif_path: inspector-scan-linux-amd64.sarif
+          output_sarif_path: inspector-scan.sarif
 
-      - name: Scan the linux/arm64 Docker image with Amazon Inspector
-        id: inspector_arm64
-        if: ${{ (success() || failure()) && steps.inspector_aws.outcome == 'success' }}
-        uses: aws-actions/vulnerability-scan-github-action-for-amazon-inspector@6b57bbc6000f30afb3cfc2d00b9c442ddc4f1fc9 # v1.7.0
-        with:
-          artifact_type: container
-          artifact_path: ${{ env.IMAGE }}@${{ steps.docker_build.outputs.digest }}
-          platform: linux/arm64
-          display_vulnerability_findings: enabled
-          critical_threshold: 1
-          high_threshold: 1
-          output_sbom_path: inspector-sbom-linux-arm64.json
-          output_inspector_scan_path: inspector-scan-linux-arm64.json
-          output_inspector_scan_path_csv: inspector-scan-linux-arm64.csv
-          output_inspector_scan_path_markdown: inspector-scan-linux-arm64.md
-          output_sarif_path: inspector-scan-linux-arm64.sarif
-
-      - name: Upload linux/amd64 Inspector scan results to GitHub code scanning
-        if: ${{ (success() || failure()) && inputs.upload_sarif && steps.inspector_amd64.outcome == 'success' }}
+      - name: Upload scan results to GitHub code scanning
+        if: ${{ (success() || failure()) && inputs.upload_sarif && steps.inspector.outcome == 'success' }}
         continue-on-error: true
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
-          sarif_file: inspector-scan-linux-amd64.sarif
-          category: inspector-container-scan
+          sarif_file: inspector-scan.sarif
+          category: ${{ matrix.sarif_category }}
 
-      - name: Upload linux/arm64 Inspector scan results to GitHub code scanning
-        if: ${{ (success() || failure()) && inputs.upload_sarif && steps.inspector_arm64.outcome == 'success' }}
-        continue-on-error: true
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-        with:
-          sarif_file: inspector-scan-linux-arm64.sarif
-          category: inspector-container-scan-arm64
-
-      # Compliant only when both scans ran and neither reported a Critical or
-      # High finding, so a scan that failed is attested as non-compliant.
-      - name: Check the Inspector scan results
-        id: inspector_result
-        if: ${{ (success() || failure()) && steps.docker_build.outputs.digest != '' }}
+      # An empty output means the scan did not finish, which is non-compliant too.
+      - name: Check the scan result
+        id: result
+        if: ${{ success() || failure() }}
         env:
-          EXCEEDED_AMD64: ${{ steps.inspector_amd64.outputs.vulnerability_threshold_exceeded }}
-          EXCEEDED_ARM64: ${{ steps.inspector_arm64.outputs.vulnerability_threshold_exceeded }}
+          THRESHOLD_EXCEEDED: ${{ steps.inspector.outputs.vulnerability_threshold_exceeded }}
         run: |
           COMPLIANT=false
-          if [ "$EXCEEDED_AMD64" = "0" ] && [ "$EXCEEDED_ARM64" = "0" ]; then COMPLIANT=true; fi
+          if [ "$THRESHOLD_EXCEEDED" = "0" ]; then COMPLIANT=true; fi
           echo "compliant=${COMPLIANT}" >> "$GITHUB_OUTPUT"
 
-          status() {
-            case "$1" in
-              0) echo no_critical_or_high ;;
-              1) echo critical_or_high_found ;;
-              *) echo scan_failed ;;
-            esac
-          }
-          echo "amd64=$(status "$EXCEEDED_AMD64")" >> "$GITHUB_OUTPUT"
-          echo "arm64=$(status "$EXCEEDED_ARM64")" >> "$GITHUB_OUTPUT"
-
-          ATTACHMENTS=$(ls inspector-scan-linux-*.json inspector-scan-linux-*.md 2>/dev/null | paste -sd, -)
-          echo "attachments=${ATTACHMENTS}" >> "$GITHUB_OUTPUT"
-
-      - name: Report Inspector scan attestation to Kosli
-        if: ${{ (success() || failure()) && inputs.report_to_kosli != 'none' && steps.inspector_result.outcome == 'success' }}
+      - name: Report scan attestation to Kosli
+        if: ${{ (success() || failure()) && inputs.report_to_kosli != 'none' && steps.result.outcome == 'success' }}
         env:
           KOSLI_API_TOKEN: ${{ secrets.kosli_api_token }}
-          COMPLIANT: ${{ steps.inspector_result.outputs.compliant }}
-          ATTACHMENTS: ${{ steps.inspector_result.outputs.attachments }}
+          COMPLIANT: ${{ steps.result.outputs.compliant }}
+          SCAN_JSON: ${{ steps.inspector.outputs.inspector_scan_results }}
+          SCAN_MARKDOWN: ${{ steps.inspector.outputs.inspector_scan_results_markdown }}
         run: |
+          ATTACHMENTS=""
+          if [ -n "$SCAN_JSON" ] && [ -f "$SCAN_JSON" ]; then ATTACHMENTS="$SCAN_JSON,$SCAN_MARKDOWN"; fi
           kosli attest generic \
             --flow ${{ inputs.flow_name }} \
             --trail ${{ inputs.trail_name }} \
-            --fingerprint ${{ env.FINGERPRINT }} \
-            --name inspector-container-scan \
+            --fingerprint "${DIGEST#sha256:}" \
+            --name inspector-container-scan-${{ matrix.arch }} \
             --compliant="$COMPLIANT" \
             ${ATTACHMENTS:+--attachments "$ATTACHMENTS"} \
-            --annotate linux_amd64=${{ steps.inspector_result.outputs.amd64 }} \
-            --annotate linux_arm64=${{ steps.inspector_result.outputs.arm64 }} \
+            --annotate scan_platform=${{ matrix.platform }} \
             --org ${{ inputs.kosli_org }}
 
-      - name: Fail on Critical or High Inspector findings
-        if: ${{ (success() || failure()) && steps.inspector_result.outcome == 'success' }}
+      - name: Fail on Critical or High findings
+        if: ${{ (success() || failure()) && steps.result.outcome == 'success' }}
         env:
-          COMPLIANT: ${{ steps.inspector_result.outputs.compliant }}
+          COMPLIANT: ${{ steps.result.outputs.compliant }}
         run: |
           if [ "$COMPLIANT" != "true" ]; then
-            echo "::error::Amazon Inspector reported a Critical or High finding, or a scan did not finish. See the scan reports in the job summary; an accepted finding goes in .inspector-ignore."
+            echo "::error::Amazon Inspector reported a Critical or High finding on the ${{ matrix.platform }} image, or the scan did not finish. See the scan report in the job summary; an accepted finding goes in .inspector-ignore."
             exit 1
           fi
