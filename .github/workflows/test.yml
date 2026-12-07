@@ -275,7 +275,7 @@ jobs:
     permissions:
       id-token: write
       contents: write
-      security-events: write 
+      security-events: write
     steps:
 
     - name: Harden Runner
@@ -300,7 +300,7 @@ jobs:
       env:
         SNYK_TOKEN: ${{ secrets.snyk_token }}
       run:
-          snyk code test --sarif --policy-path=.snyk  --sarif-file-output=snyk-code.sarif --prune-repeated-subdependencies
+          snyk code test --sarif --policy-path=.snyk --sarif-file-output=snyk-code.sarif --prune-repeated-subdependencies
 
     - name: Upload Snyk Code results to GitHub code scanning
 
