@@ -37,9 +37,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COUNT: ${{ inputs.count || '1' }}
         run: |
+          if ! [[ "$COUNT" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::count must be a whole number of 1 or more, got '${COUNT}'"
+            exit 1
+          fi
+          # Sorted by version, not by publish date, so a patch release for an
+          # older version does not count as the newest.
           TAGS=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            | jq -c --argjson count "$COUNT" \
-                '[.[] | select((.draft or .prerelease) | not) | .tag_name] | .[:$count]')
+            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name' \
+            | sort -rV | head -n "$COUNT" | jq -Rnc '[inputs]')
           if [ "$(jq 'length' <<< "$TAGS")" -eq 0 ]; then
             echo "::error::Found no published release to rescan"
             exit 1
@@ -47,7 +53,7 @@ jobs:
           echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
 
   scan:
-    name: Inspector Rescan ${{ matrix.tag }} (${{ matrix.platform }})
+    name: Inspector Rescan ${{ matrix.tag }} (linux/${{ matrix.arch }})
     needs: [releases]
     runs-on: ubuntu-latest
     permissions:
@@ -57,7 +63,7 @@ jobs:
       fail-fast: false
       matrix:
         tag: ${{ fromJSON(needs.releases.outputs.tags) }}
-        platform: [linux/amd64, linux/arm64]
+        arch: [amd64, arm64]
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -85,17 +91,29 @@ jobs:
         with:
           artifact_type: container
           artifact_path: ${{ env.IMAGE }}:${{ matrix.tag }}
-          platform: ${{ matrix.platform }}
+          platform: linux/${{ matrix.arch }}
           display_vulnerability_findings: enabled
           critical_threshold: 1
           high_threshold: 1
 
+      - name: Upload scan reports
+        if: ${{ (success() || failure()) && steps.inspector.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: inspector-rescan-${{ matrix.tag }}-linux-${{ matrix.arch }}
+          path: |
+            ${{ steps.inspector.outputs.artifact_sbom }}
+            ${{ steps.inspector.outputs.inspector_scan_results }}
+            ${{ steps.inspector.outputs.inspector_scan_results_markdown }}
+
       - name: Fail on Critical or High findings
         env:
           THRESHOLD_EXCEEDED: ${{ steps.inspector.outputs.vulnerability_threshold_exceeded }}
+          TAG: ${{ matrix.tag }}
+          ARCH: ${{ matrix.arch }}
         run: |
           if [ "$THRESHOLD_EXCEEDED" != "0" ]; then
-            echo "::error::Amazon Inspector reported a Critical or High finding on ${IMAGE}:${{ matrix.tag }} (${{ matrix.platform }}). See the scan report in the job summary; an accepted finding goes in .inspector-ignore."
+            echo "::error::Amazon Inspector reported a Critical or High finding on ${IMAGE}:${TAG} (linux/${ARCH}). See the scan report in the job summary and the uploaded reports; an accepted finding goes in .inspector-ignore."
             exit 1
           fi
 

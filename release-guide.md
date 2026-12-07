@@ -29,7 +29,7 @@ Rescans the newest released image with Amazon Inspector, on `linux/amd64` and `l
 1. Fails when the release has a Critical or High finding that `.inspector-ignore` does not list
 2. **Slack** — notifies `#ci-failures` on failure
 
-A finding on the newest release is fixed by a new release, or accepted in `.inspector-ignore` with a reason and an expiry. A manual run takes a `count` input to rescan more releases.
+A finding on the newest release is fixed by a new release, or accepted in `.inspector-ignore` with a reason and an expiry. A manual run takes a `count` input to rescan more releases. To scan one specific tag and download its reports, run the `Inspector Scan` workflow (`inspector-scan.yml`).
 
 ## Release process
 
