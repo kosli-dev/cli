@@ -1,6 +1,9 @@
 name: Inspector Scan
 
 on:
+  push:
+    branches:
+      - 20261207_inspector-scan
   workflow_dispatch:
     inputs:
       tag:
@@ -42,15 +45,15 @@ jobs:
         uses: aws-actions/vulnerability-scan-github-action-for-amazon-inspector@6b57bbc6000f30afb3cfc2d00b9c442ddc4f1fc9 # v1.7.0
         with:
           artifact_type: container
-          artifact_path: ${{ env.IMAGE }}:${{ inputs.tag }}
-          platform: ${{ inputs.platform }}
+          artifact_path: ${{ env.IMAGE }}:${{ inputs.tag || 'v2.60.0' }}
+          platform: ${{ inputs.platform || 'linux/amd64' }}
           display_vulnerability_findings: enabled
           output_sarif_path: inspector-scan.sarif
 
       - name: Upload scan reports
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: inspector-scan-${{ inputs.tag }}
+          name: inspector-scan-${{ inputs.tag || 'v2.60.0' }}
           path: |
             ${{ steps.inspector.outputs.artifact_sbom }}
             ${{ steps.inspector.outputs.inspector_scan_results }}
