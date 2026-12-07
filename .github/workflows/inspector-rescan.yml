@@ -7,6 +7,9 @@ name: Inspector Rescan
 on:
   schedule:
     - cron: "17 3 * * *"
+  push:
+    branches:
+      - 20261207_inspector-rescan
   workflow_dispatch:
     inputs:
       count:
