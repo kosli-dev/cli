@@ -83,7 +83,7 @@ jobs:
             matrix:
                 os:
                     - ubuntu-latest        # linux/x64
-                    - ubuntu-24.04-arm     # linux/arm64
+                    - ubuntu-26.04-arm     # linux/arm64
                     - macos-latest         # darwin/arm64
                     - windows-latest       # win32/x64
                     - windows-11-arm       # win32/arm64
