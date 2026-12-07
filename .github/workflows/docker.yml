@@ -269,7 +269,7 @@ jobs:
 
       # The Inspector scan is report-only: none of its steps can fail the job.
       # It runs last so the AWS credentials are not in the environment of any
-      # other step.
+      # step before it.
       - name: Configure AWS credentials for the Inspector scan
         id: inspector_aws
         if: ${{ (success() || failure()) && steps.docker_build.outputs.digest != '' }}
