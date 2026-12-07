@@ -20,6 +20,10 @@ trail:
     attestations:
     - name: snyk-container-test
       type: snyk
+    - name: inspector-container-scan-amd64
+      type: generic
+    - name: inspector-container-scan-arm64
+      type: generic
     - name: smoke-test
       type: generic
     - name: container-sbom

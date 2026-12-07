@@ -1,0 +1,5 @@
+# Amazon Inspector findings the image scan in .github/workflows/docker.yml
+# accepts: one finding ID per line. Give each entry a comment with the reason
+# and an expiry, after which the finding counts again:
+#
+#   CVE-2026-12345 # not reachable: the CLI never calls the affected API. SNOOZE:2027-03-01
