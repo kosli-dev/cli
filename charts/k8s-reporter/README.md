@@ -104,7 +104,7 @@ Check your values before upgrading: a misspelled key, or a pod-only field such a
 
 ### Changed in v2.10.0: `KOSLI_HOST` must use `https://`
 
-Version 2.10.0 ships CLI v2.62.2, which refuses to send the API token to a host that is not `https://`. Only loopback addresses, such as `localhost` or `127.0.0.1`, may use `http://`, and a host with no scheme is refused too.
+Version 2.10.0 ships CLI v2.62.2. Since v2.61.0 the CLI refuses to send the API token to a host that is not `https://`. Only loopback addresses, such as `localhost` or `127.0.0.1`, may use `http://`, and a host with no scheme is refused too.
 
 Check your values before upgrading: a `KOSLI_HOST` set through `env` or `extraEnvVars` to an `http://` address, or to a bare hostname, now makes every reporter run fail. Set it to the `https://` address of your Kosli instance. Values that leave `KOSLI_HOST` unset are unaffected.
 
@@ -226,7 +226,7 @@ cronSchedule: "*/15 * * * *"
 | customCA.enabled | bool | `false` | enable mounting a corporate/custom CA bundle into the trust store |
 | customCA.key | string | `"ca.crt"` | key within the Secret that holds the PEM-formatted CA certificate (single cert or multi-cert PEM bundle) |
 | customCA.secretName | string | `""` | name of an existing Secret in the same namespace containing the CA bundle |
-| env | object | `{}` | map of plain environment variables to inject into the reporter container. For a single-tenant Kosli instance, set `KOSLI_HOST` to `https://INSTANCE_NAME.kosli.com`. |
+| env | object | `{}` | map of plain environment variables to inject into the reporter container. For a single-tenant Kosli instance, set `KOSLI_HOST` to `https://INSTANCE_NAME.kosli.com`; the reporter refuses a host that does not start with `https://`. |
 | extraEnvVars | list | `[]` | additional environment variables to inject into the reporter container. List of `{name, value}` or `{name, valueFrom}` entries, rendered verbatim into the container env. Supports plain values and valueFrom (`secretKeyRef` / `configMapKeyRef`). Note: entries here are appended after the chart's own env entries; on duplicate names the later entry wins. |
 | extraVolumeMounts | list | `[]` | additional container-level volumeMounts for the reporter container. Rendered verbatim into the container spec alongside the chart's own mounts. |
 | extraVolumes | list | `[]` | additional Pod-level volumes to attach to the reporter pod. Rendered verbatim into the Pod spec alongside the chart's own volumes. Use together with `extraVolumeMounts` to mount Secrets, ConfigMaps, or other volumes into the container. |

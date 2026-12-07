@@ -34,7 +34,7 @@ Check your values before upgrading: a misspelled key, or a pod-only field such a
 {{- end }}
 
 {{ define "body.httpsHostV210" -}}
-Version 2.10.0 ships CLI v2.62.2, which refuses to send the API token to a host that is not `https://`. Only loopback addresses, such as `localhost` or `127.0.0.1`, may use `http://`, and a host with no scheme is refused too.
+Version 2.10.0 ships CLI v2.62.2. Since v2.61.0 the CLI refuses to send the API token to a host that is not `https://`. Only loopback addresses, such as `localhost` or `127.0.0.1`, may use `http://`, and a host with no scheme is refused too.
 
 Check your values before upgrading: a `KOSLI_HOST` set through `env` or `extraEnvVars` to an `http://` address, or to a bare hostname, now makes every reporter run fail. Set it to the `https://` address of your Kosli instance. Values that leave `KOSLI_HOST` unset are unaffected.
 {{- end }}
