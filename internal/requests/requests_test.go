@@ -2,6 +2,7 @@ package requests
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -827,4 +828,19 @@ func TestCustomLoggerRedactsTheSecurityToken(t *testing.T) {
 	cl.Printf("[DEBUG] %s %s", "PUT", "https://h/uploads/k?X-Amz-Credential=ASIA%2Fs3&X-Amz-Security-Token=IQoJsecret%2F%2F&X-Amz-Signature=abc")
 
 	require.Equal(t, " PUT https://h/uploads/k?X-Amz-Credential=ASIA%2Fs3&X-Amz-Security-Token=<redacted>&X-Amz-Signature=abc\n", out.String())
+}
+
+// A caller can tell a server that kept answering with an error from one that
+// could not be reached, by the status the error keeps.
+func TestGivingUpKeepsTheLastStatusForCallers(t *testing.T) {
+	_, answered := giveUpErrorHandler(&http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody}, nil, 3)
+	_, unanswered := giveUpErrorHandler(nil, errors.New("connection refused"), 3)
+
+	var gaveUp *GaveUpError
+	require.ErrorAs(t, answered, &gaveUp)
+	require.Equal(t, http.StatusServiceUnavailable, gaveUp.Status)
+	require.EqualError(t, answered, "giving up after 3 attempt(s): HTTP 503 Service Unavailable")
+	require.ErrorAs(t, unanswered, &gaveUp)
+	require.Zero(t, gaveUp.Status)
+	require.EqualError(t, unanswered, "giving up after 3 attempt(s): connection refused")
 }
