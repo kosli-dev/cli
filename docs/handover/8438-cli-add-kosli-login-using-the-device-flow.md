@@ -83,8 +83,9 @@ yet; #8440 needs one, and `internal/security` has no function for it.
 - [x] The device flow, over `golang.org/x/oauth2` (`internal/login/device.go`)
 - [x] The per-host store (`internal/login/store.go`)
 - [x] The hidden `kosli login` command (`cmd/kosli/login.go`)
-- [ ] Try it against a server that has the real endpoints (kosli-dev/server#8437), with
-      `make demo` and a `go build` CLI
+- [x] Try it against a server that has the real endpoints: on 2026-12-07, against `make demo`
+      built from kosli-dev/server#8642, a login completed and both tokens were stored, and a
+      cancelled login stored nothing
 - [ ] Decide when the command stops being hidden, and write its docs page then
 - [ ] Use the stored login, and refresh it (kosli-dev/server#8439) (out of scope)
 - [ ] `kosli logout` and a login status (kosli-dev/server#8440) (out of scope)
@@ -96,7 +97,7 @@ yet; #8440 needs one, and `internal/security` has no function for it.
 
 | Branch | PR | Status |
 |--------|----|--------|
-| `8438-kosli-login` | — | pushed 2026-12-07, rebased on `main` the same day; no PR yet |
+| `8438-kosli-login` | see the pull request for this branch | rebased on `main` 2026-12-07 |
 
 ---
 
@@ -109,11 +110,11 @@ The CLI cannot complete a login against any Kosli server yet. On kosli-dev/serve
 | Signing access tokens, and the API accepting them beside API keys | Done: #8535, #8556, #8571 merged. `src/auth/access_token.py` signs a token with `client_id` `kosli-cli` and source `cli_login`. |
 | `/oauth/jwks` and `/.well-known/oauth-authorization-server` | Done, in `src/auth/oauth_server.py`. The metadata lists no grant types yet. |
 | `/oauth` reserved as an org name | Done: #8500. |
-| Tables for logins, refresh tokens and device codes | Open: #8534 (branch `8501-refresh-token-and-device-code-store`). Its base, #8520, merged 2026-12-07. |
-| `POST /oauth/device_authorization` and `POST /oauth/token` with the device grant | Not started: #8437. `AUTHORIZATION_SERVER` is built but not attached to the Flask app, and no grant is registered. |
-| The refresh grant on `/oauth/token` | Not started: part of #8437 (and the 30-second reuse rule in its comments). |
+| Tables for logins, refresh tokens and device codes | Done: #8534, merged 2026-12-07. |
+| `POST /oauth/device_authorization` and `POST /oauth/token` with the device grant | Built in kosli-dev/server#8642, open. |
+| The refresh grant on `/oauth/token` | Not started: the next slice of #8437. The reuse rule is in the store already. |
 | `POST /oauth/revoke` | Not started (#8437, used by #8440). |
-| The page `/settings/device` where a person confirms the code | Not started (#8437). |
+| The page `/settings/device` where a person confirms the code | Built in kosli-dev/server#8642. |
 | Removing expired logins and device codes | Not started: #8480. Not needed for a login to work. |
 | A page to see and revoke CLI logins | Not started: #8435. Not needed for a login to work. |
 
