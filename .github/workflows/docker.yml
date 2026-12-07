@@ -346,6 +346,16 @@ jobs:
           if [ "$EXCEEDED_AMD64" = "0" ] && [ "$EXCEEDED_ARM64" = "0" ]; then COMPLIANT=true; fi
           echo "compliant=${COMPLIANT}" >> "$GITHUB_OUTPUT"
 
+          status() {
+            case "$1" in
+              0) echo no_critical_or_high ;;
+              1) echo critical_or_high_found ;;
+              *) echo scan_failed ;;
+            esac
+          }
+          echo "amd64=$(status "$EXCEEDED_AMD64")" >> "$GITHUB_OUTPUT"
+          echo "arm64=$(status "$EXCEEDED_ARM64")" >> "$GITHUB_OUTPUT"
+
           ATTACHMENTS=$(ls inspector-scan-linux-*.json inspector-scan-linux-*.md 2>/dev/null | paste -sd, -)
           echo "attachments=${ATTACHMENTS}" >> "$GITHUB_OUTPUT"
 
@@ -363,6 +373,8 @@ jobs:
             --name inspector-container-scan \
             --compliant="$COMPLIANT" \
             ${ATTACHMENTS:+--attachments "$ATTACHMENTS"} \
+            --annotate linux_amd64=${{ steps.inspector_result.outputs.amd64 }} \
+            --annotate linux_arm64=${{ steps.inspector_result.outputs.arm64 }} \
             --org ${{ inputs.kosli_org }}
 
       - name: Fail on Critical or High Inspector findings
