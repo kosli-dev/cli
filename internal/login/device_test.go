@@ -259,3 +259,25 @@ func TestAServerThatKeptAnsweringWithAnErrorWasReached(t *testing.T) {
 		})
 	})
 }
+
+// The user code is printed to the terminal, and what answered may not be a
+// Kosli server, so a code that could carry terminal control sequences is not
+// one to print.
+func TestStartRefusesAUserCodeThatIsNotLettersDigitsAndHyphens(t *testing.T) {
+	for name, userCode := range map[string]string{
+		"an escape sequence": `\u001b[2JWDJB-MJHT`,
+		"a carriage return":  `WDJB\rMJHT`,
+		"a space":            `WDJB MJHT`,
+		"lower case":         `wdjb-mjht`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := &logintest.Server{Device: logintest.JSON(http.StatusOK,
+				`{"device_code": "`+logintest.DeviceCode+`", "user_code": "`+userCode+`", "verification_uri": "`+logintest.Page+`"}`)}
+
+			_, err := NewFlow(logintest.Host, server.Client()).Start(context.Background())
+
+			var notOffered *NotOfferedError
+			require.ErrorAs(t, err, &notOffered)
+		})
+	}
+}

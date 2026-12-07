@@ -141,7 +141,7 @@ func (f *Flow) Start(ctx context.Context) (*Code, error) {
 	if err != nil {
 		return nil, f.startError(ctx, err)
 	}
-	if device.DeviceCode == "" || device.UserCode == "" || !isWebAddress(device.VerificationURI) {
+	if device.DeviceCode == "" || !isUserCode(device.UserCode) || !isWebAddress(device.VerificationURI) {
 		return nil, &NotOfferedError{Host: f.host}
 	}
 	if device.VerificationURIComplete != "" && !isWebAddress(device.VerificationURIComplete) {
@@ -254,6 +254,21 @@ func isWebAddress(address string) bool {
 		return false
 	}
 	return parsed.Scheme == "http" || parsed.Scheme == "https"
+}
+
+// isUserCode reports whether code is one to print: Kosli's codes are upper
+// case letters and digits in hyphenated groups, and anything else, a control
+// sequence above all, did not come from Kosli.
+func isUserCode(code string) bool {
+	if code == "" {
+		return false
+	}
+	for _, char := range code {
+		if (char < 'A' || char > 'Z') && (char < '0' || char > '9') && char != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 func statusOf(retrieve *oauth2.RetrieveError) int {
