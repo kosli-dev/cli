@@ -29,7 +29,7 @@ jobs:
       actions: read
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
@@ -37,7 +37,7 @@ jobs:
         with:
           fetch-depth: 0   # full history so re-reviews can diff since the last comment
 
-      - uses: anthropics/claude-code-action@9f8ede8e419ef9c96137a6e6da7e943d25a08412 # v1.0.292
+      - uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         env:
           GH_TOKEN: ${{ github.token }}
         with:
