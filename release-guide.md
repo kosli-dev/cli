@@ -22,6 +22,15 @@ Triggers when files under `charts/` change on `main`:
 3. Packages and uploads the chart to the S3-hosted Helm repo (`charts.kosli.com`)
 4. Opens a PR to merge the generated Helm docs back into `main`
 
+### Every night (`inspector-rescan.yml`)
+
+Rescans the newest released image with Amazon Inspector, on `linux/amd64` and `linux/arm64`:
+
+1. Fails when the release has a Critical or High finding that `.inspector-ignore` does not list
+2. **Slack** — notifies `#ci-failures` on failure
+
+A finding on the newest release is fixed by a new release, or accepted in `.inspector-ignore` with a reason and an expiry. A manual run takes a `count` input to rescan more releases. To scan one specific tag and download its reports, run the `Inspector Scan` workflow (`inspector-scan.yml`).
+
 ## Release process
 
 ### Default: interactive release (AI version and changelog)

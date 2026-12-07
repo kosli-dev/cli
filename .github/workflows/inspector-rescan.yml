@@ -1,0 +1,137 @@
+name: Inspector Rescan
+
+# The build pipeline scans an image once. New CVEs keep being published against
+# images already released, so this rescans the newest release every night.
+# Only that release is covered by default: a finding on it is fixed by a new
+# release, while an older release can only be upgraded.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      count:
+        description: Number of newest releases to rescan
+        required: true
+        default: "1"
+
+env:
+  IMAGE: ghcr.io/kosli-dev/cli
+
+jobs:
+  releases:
+    name: Find the newest releases
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tags: ${{ steps.tags.outputs.tags }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: List the newest release tags
+        id: tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COUNT: ${{ inputs.count || '1' }}
+        run: |
+          if ! [[ "$COUNT" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::count must be a whole number of 1 or more, got '${COUNT}'"
+            exit 1
+          fi
+          # Sorted by version, not by publish date, so a patch release for an
+          # older version does not count as the newest.
+          TAGS=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name' \
+            | sort -rV | head -n "$COUNT" | jq -Rnc '[inputs]')
+          if [ "$(jq 'length' <<< "$TAGS")" -eq 0 ]; then
+            echo "::error::Found no published release to rescan"
+            exit 1
+          fi
+          echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
+
+  scan:
+    name: Inspector Rescan ${{ matrix.tag }} (linux/${{ matrix.arch }})
+    needs: [releases]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: ${{ fromJSON(needs.releases.outputs.tags) }}
+        arch: [amd64, arm64]
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      # The scan action reads .inspector-ignore from the workspace.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::772819027869:role/cli
+          aws-region: eu-central-1
+          role-duration-seconds: 900
+          role-session-name: ${{ github.event.repository.name }}
+
+      # The thresholds only set the vulnerability_threshold_exceeded output; the
+      # last step fails on it. Findings in .inspector-ignore do not count.
+      - name: Scan the image
+        id: inspector
+        uses: aws-actions/vulnerability-scan-github-action-for-amazon-inspector@6b57bbc6000f30afb3cfc2d00b9c442ddc4f1fc9 # v1.7.0
+        with:
+          artifact_type: container
+          artifact_path: ${{ env.IMAGE }}:${{ matrix.tag }}
+          platform: linux/${{ matrix.arch }}
+          display_vulnerability_findings: enabled
+          critical_threshold: 1
+          high_threshold: 1
+
+      - name: Upload scan reports
+        if: ${{ (success() || failure()) && steps.inspector.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: inspector-rescan-${{ matrix.tag }}-linux-${{ matrix.arch }}
+          path: |
+            ${{ steps.inspector.outputs.artifact_sbom }}
+            ${{ steps.inspector.outputs.inspector_scan_results }}
+            ${{ steps.inspector.outputs.inspector_scan_results_markdown }}
+
+      - name: Fail on Critical or High findings
+        env:
+          THRESHOLD_EXCEEDED: ${{ steps.inspector.outputs.vulnerability_threshold_exceeded }}
+          TAG: ${{ matrix.tag }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          if [ "$THRESHOLD_EXCEEDED" != "0" ]; then
+            echo "::error::Amazon Inspector reported a Critical or High finding on ${IMAGE}:${TAG} (linux/${ARCH}). See the scan report in the job summary and the uploaded reports; an accepted finding goes in .inspector-ignore."
+            exit 1
+          fi
+
+  slack-notification-on-failure:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    needs: [releases, scan]
+    if: ${{ always() && contains(join(needs.*.result, ','), 'failure') && github.ref == 'refs/heads/main' }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Slack Notification on Failure
+        uses: kosli-dev/reusable-actions/.github/actions/send-ci-failure-slack-message@main
+        with:
+          slack_url: ${{ secrets.SLACK_CI_FAILURES_WEBHOOK }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
