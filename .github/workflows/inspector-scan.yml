@@ -4,9 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag of ghcr.io/kosli-dev/cli to scan
+        description: Tag of ghcr.io/kosli-dev/cli to scan, e.g. v2.62.2
         required: true
-        default: v2.60.0
       platform:
         description: Platform of the image to scan
         required: true
