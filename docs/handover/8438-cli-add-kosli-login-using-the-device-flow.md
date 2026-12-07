@@ -1,8 +1,8 @@
 # Issue #8438: CLI: add `kosli login`, using the device flow
 
-> **Last updated:** 2026-12-03
+> **Last updated:** 2026-12-07
 > **Issue:** https://github.com/kosli-dev/server/issues/8438
-> **Collaborators:** Graham Savage (engineer), Claude (claude-fable-5-2)
+> **Collaborators:** Graham Savage (engineer), Sami Alajrami (engineer), Claude (claude-fable-5-2, claude-opus-5-5)
 
 ---
 
@@ -96,7 +96,30 @@ yet; #8440 needs one, and `internal/security` has no function for it.
 
 | Branch | PR | Status |
 |--------|----|--------|
-| `8438-kosli-login` | — | local commits only, not pushed |
+| `8438-kosli-login` | — | pushed 2026-12-07, rebased on `main` the same day; no PR yet |
+
+---
+
+## What the server has (checked 2026-12-07)
+
+The CLI cannot complete a login against any Kosli server yet. On kosli-dev/server `master`:
+
+| Piece the login needs | State |
+|---|---|
+| Signing access tokens, and the API accepting them beside API keys | Done: #8535, #8556, #8571 merged. `src/auth/access_token.py` signs a token with `client_id` `kosli-cli` and source `cli_login`. |
+| `/oauth/jwks` and `/.well-known/oauth-authorization-server` | Done, in `src/auth/oauth_server.py`. The metadata lists no grant types yet. |
+| `/oauth` reserved as an org name | Done: #8500. |
+| Tables for logins, refresh tokens and device codes | Open: #8534 (branch `8501-refresh-token-and-device-code-store`). Its base, #8520, merged 2026-12-07. |
+| `POST /oauth/device_authorization` and `POST /oauth/token` with the device grant | Not started: #8437. `AUTHORIZATION_SERVER` is built but not attached to the Flask app, and no grant is registered. |
+| The refresh grant on `/oauth/token` | Not started: part of #8437 (and the 30-second reuse rule in its comments). |
+| `POST /oauth/revoke` | Not started (#8437, used by #8440). |
+| The page `/settings/device` where a person confirms the code | Not started (#8437). |
+| Removing expired logins and device codes | Not started: #8480. Not needed for a login to work. |
+| A page to see and revoke CLI logins | Not started: #8435. Not needed for a login to work. |
+
+Until #8437 lands, `kosli login` against a real server ends with "does not offer 'kosli login'"
+(the server redirects the POST to its sign-in page). The prototype in #8492 is the only server it
+completes against.
 
 ---
 
@@ -168,7 +191,9 @@ yet; #8440 needs one, and `internal/security` has no function for it.
 
 - [ ] Review the commits on `8438-kosli-login`
 - [ ] Answer the open questions above
-- [ ] Try `kosli login` against a server with kosli-dev/server#8437 merged
+- [ ] Try `kosli login` against a server with kosli-dev/server#8534 and #8437 merged
+- [ ] When #8437 lands, check the server's answers against the contract: `login_name` in the
+      token answer, `verification_uri_complete`, and the paths and `client_id` above
 
 ### Trying it by hand
 
