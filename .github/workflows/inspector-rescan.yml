@@ -1,7 +1,9 @@
 name: Inspector Rescan
 
 # The build pipeline scans an image once. New CVEs keep being published against
-# images already released, so this rescans the newest releases every night.
+# images already released, so this rescans the newest release every night.
+# Only that release is covered by default: a finding on it is fixed by a new
+# release, while an older release can only be upgraded.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -10,7 +12,7 @@ on:
       count:
         description: Number of newest releases to rescan
         required: true
-        default: "3"
+        default: "1"
 
 env:
   IMAGE: ghcr.io/kosli-dev/cli
@@ -33,7 +35,7 @@ jobs:
         id: tags
         env:
           GH_TOKEN: ${{ github.token }}
-          COUNT: ${{ inputs.count || '3' }}
+          COUNT: ${{ inputs.count || '1' }}
         run: |
           TAGS=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
             | jq -c --argjson count "$COUNT" \
