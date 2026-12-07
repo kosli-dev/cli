@@ -29,6 +29,10 @@ on:
         required: false
         type: string
         default: 'none'
+      upload_sarif:
+        required: false
+        type: boolean
+        default: false
     secrets:
       kosli_api_token:
         required: true
@@ -58,6 +62,7 @@ jobs:
       attestations: write
       packages: write
       artifact-metadata: write
+      security-events: write
     env:
       RESULTS_FILE: smoke-test-results.json
       # Syft scans one platform. The image is multi-platform, so the SBOM covers
@@ -260,4 +265,63 @@ jobs:
             --name smoke-test \
             --compliant="$COMPLIANT" \
             --attachments "$RESULTS_FILE" \
+            --org ${{ inputs.kosli_org }}
+
+      # The Inspector scan is report-only: none of its steps can fail the job.
+      # It runs last so the AWS credentials are not in the environment of any
+      # other step.
+      - name: Configure AWS credentials for the Inspector scan
+        id: inspector_aws
+        if: ${{ (success() || failure()) && steps.docker_build.outputs.digest != '' }}
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::772819027869:role/cli
+          aws-region: eu-central-1
+          role-duration-seconds: 900
+          role-session-name: ${{ github.event.repository.name }}
+
+      # The thresholds only set the vulnerability_threshold_exceeded output.
+      - name: Scan the Docker image with Amazon Inspector
+        id: inspector
+        if: ${{ (success() || failure()) && steps.inspector_aws.outcome == 'success' }}
+        continue-on-error: true
+        uses: aws-actions/vulnerability-scan-github-action-for-amazon-inspector@6b57bbc6000f30afb3cfc2d00b9c442ddc4f1fc9 # v1.7.0
+        with:
+          artifact_type: container
+          artifact_path: ${{ env.IMAGE }}@${{ steps.docker_build.outputs.digest }}
+          platform: ${{ env.SBOM_PLATFORM }}
+          display_vulnerability_findings: enabled
+          critical_threshold: 1
+          high_threshold: 1
+          output_sarif_path: inspector-scan.sarif
+
+      - name: Upload Inspector scan results to GitHub code scanning
+        if: ${{ (success() || failure()) && inputs.upload_sarif && steps.inspector.outcome == 'success' }}
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: inspector-scan.sarif
+          category: inspector-container-scan
+
+      - name: Report Inspector scan attestation to Kosli
+        if: ${{ (success() || failure()) && inputs.report_to_kosli != 'none' && steps.inspector.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          KOSLI_API_TOKEN: ${{ secrets.kosli_api_token }}
+          THRESHOLD_EXCEEDED: ${{ steps.inspector.outputs.vulnerability_threshold_exceeded }}
+          SCAN_JSON: ${{ steps.inspector.outputs.inspector_scan_results }}
+          SCAN_MARKDOWN: ${{ steps.inspector.outputs.inspector_scan_results_markdown }}
+        run: |
+          # Compliant only when the scan says no Critical or High finding.
+          COMPLIANT=false
+          if [ "$THRESHOLD_EXCEEDED" = "0" ]; then COMPLIANT=true; fi
+          kosli attest generic \
+            --flow ${{ inputs.flow_name }} \
+            --trail ${{ inputs.trail_name }} \
+            --fingerprint ${{ env.FINGERPRINT }} \
+            --name inspector-container-scan \
+            --compliant="$COMPLIANT" \
+            --attachments "$SCAN_JSON,$SCAN_MARKDOWN" \
+            --annotate scan_platform=${{ env.SBOM_PLATFORM }} \
             --org ${{ inputs.kosli_org }}
