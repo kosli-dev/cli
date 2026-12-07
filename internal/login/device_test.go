@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kosli-dev/cli/internal/login/logintest"
+	"github.com/kosli-dev/cli/internal/requests"
 	"github.com/stretchr/testify/require"
 )
 
@@ -230,4 +231,31 @@ func TestStartRefusesAPageThatIsNotAWebAddress(t *testing.T) {
 			require.ErrorAs(t, err, &notOffered)
 		})
 	}
+}
+
+// The retrying client gives up on a server that keeps answering with an error,
+// and the server did answer: it was reached.
+func TestAServerThatKeptAnsweringWithAnErrorWasReached(t *testing.T) {
+	gaveUp := logintest.Unreachable("")
+	gaveUp.Err = &requests.GaveUpError{Attempts: 4, Status: http.StatusServiceUnavailable}
+
+	t.Run("starting", func(t *testing.T) {
+		server := &logintest.Server{Device: gaveUp}
+
+		_, err := NewFlow(logintest.Host, server.Client()).Start(context.Background())
+
+		var refused *RefusedError
+		require.ErrorAs(t, err, &refused)
+		require.Equal(t, http.StatusServiceUnavailable, refused.Status)
+		require.NotContains(t, err.Error(), "could not reach")
+	})
+	t.Run("waiting", func(t *testing.T) {
+		server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{gaveUp}}
+
+		waitFor(t, server, func(login *Login, err error, start time.Time) {
+			var refused *RefusedError
+			require.ErrorAs(t, err, &refused)
+			require.Equal(t, http.StatusServiceUnavailable, refused.Status)
+		})
+	})
 }

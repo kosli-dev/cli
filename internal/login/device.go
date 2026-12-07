@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kosli-dev/cli/internal/requests"
 	"golang.org/x/oauth2"
 )
 
@@ -187,9 +188,8 @@ func (f *Flow) startError(ctx context.Context, err error) error {
 		}
 		return f.refused(retrieve)
 	}
-	var transport *url.Error
-	if errors.As(err, &transport) {
-		return &UnreachableError{Host: f.host, Err: err}
+	if transport := f.transportError(err); transport != nil {
+		return transport
 	}
 	// What is left is a success whose body is not JSON: a web page, as a
 	// server without the endpoint gives after redirecting to its sign-in page.
@@ -215,11 +215,25 @@ func (f *Flow) waitError(ctx context.Context, err error) error {
 		}
 		return f.refused(retrieve)
 	}
+	if transport := f.transportError(err); transport != nil {
+		return transport
+	}
+	return &RefusedError{Host: f.host}
+}
+
+// transportError is the error for a request that got no answer to read, or
+// nil when err is not one. A server that kept answering with an error until
+// the client gave up was reached, so it is reported as refusing.
+func (f *Flow) transportError(err error) error {
+	var gaveUp *requests.GaveUpError
+	if errors.As(err, &gaveUp) && gaveUp.Status != 0 {
+		return &RefusedError{Host: f.host, Status: gaveUp.Status}
+	}
 	var transport *url.Error
 	if errors.As(err, &transport) {
 		return &UnreachableError{Host: f.host, Err: err}
 	}
-	return &RefusedError{Host: f.host}
+	return nil
 }
 
 func (f *Flow) refused(retrieve *oauth2.RetrieveError) *RefusedError {
