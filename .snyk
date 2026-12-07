@@ -21,3 +21,8 @@ exclude:
     # in this test-user fixture as a secret. It is fake test data, not a real
     # credential, and is used only to seed the local integration-test server.
     - server-scripts/create_standalone_test_users.py
+    # Accepted risk: Snyk Code's low-severity NonPqcEncryption rule flags the
+    # ECDSA P-256 keys these tests generate. They stand in for Sigstore/Fulcio
+    # certificates and DSSE signatures, which sign with ECDSA.
+    - internal/intoto/fixtures_test.go
+    - internal/intoto/verify_test.go
