@@ -102,6 +102,12 @@ Version 2.9.0 renders every key under `reporterConfig.securityContext` onto the 
 
 Check your values before upgrading: a misspelled key, or a pod-only field such as `supplementalGroups`, `fsGroupChangePolicy` or `sysctls` under `reporterConfig.securityContext`, now makes `helm upgrade` fail Kubernetes validation with an `unknown field` error. Move pod-only fields to the new `podSecurityContext` value. `fsGroup` is the exception: the chart still accepts it under `reporterConfig.securityContext` and renders it on the pod.
 
+### Changed in v2.10.0: `KOSLI_HOST` must use `https://`
+
+Version 2.10.0 ships CLI v2.62.2, which refuses to send the API token to a host that is not `https://`. Only loopback addresses, such as `localhost` or `127.0.0.1`, may use `http://`, and a host with no scheme is refused too.
+
+Check your values before upgrading: a `KOSLI_HOST` set through `env` or `extraEnvVars` to an `http://` address, or to a bare hostname, now makes every reporter run fail. Set it to the `https://` address of your Kosli instance. Values that leave `KOSLI_HOST` unset are unaffected.
+
 ## Uninstalling chart
 
 ```shell

@@ -115,6 +115,10 @@ If upgrading from v1.x to v2.0.0, migrate your values to the **environments** li
 
 {{ template "body.securityContextV29" . }}
 
+## Changed in v2.10.0: `KOSLI_HOST` must use `https://`
+
+{{ template "body.httpsHostV210" . }}
+
 ## Upgrade command
 
 {{ template "body.upgradeCmd" . }}
