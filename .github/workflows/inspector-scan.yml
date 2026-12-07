@@ -1,4 +1,5 @@
 name: Inspector Scan
+run-name: Inspector Scan ${{ inputs.tag }} (${{ inputs.platform }})
 
 on:
   workflow_dispatch:
