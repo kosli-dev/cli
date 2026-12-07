@@ -168,6 +168,8 @@ jobs:
       kosli_org: kosli-public
       checkout_ref: ${{ needs.pre-build.outputs.checkout_ref }}
       report_to_kosli: ${{ needs.pre-build.outputs.report_to_kosli }}
+      # Push events only, for the reason given on the test job's upload_sarif.
+      upload_sarif: ${{ github.event_name == 'push' }}
     secrets:
       kosli_api_token: ${{ secrets.KOSLI_PUBLIC_API_TOKEN }}
       snyk_token: ${{ secrets.SNYK_TOKEN }}

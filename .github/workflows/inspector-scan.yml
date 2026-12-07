@@ -40,7 +40,7 @@ jobs:
           role-duration-seconds: 900
           role-session-name: ${{ github.event.repository.name }}
 
-      # Report-only: every threshold is left at 0, so findings never fail the job.
+      # Report-only: the action never fails the job on findings.
       - name: Scan image
         id: inspector
         uses: aws-actions/vulnerability-scan-github-action-for-amazon-inspector@6b57bbc6000f30afb3cfc2d00b9c442ddc4f1fc9 # v1.7.0
