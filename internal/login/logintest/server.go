@@ -149,6 +149,10 @@ func (s *Server) RoundTrip(req *http.Request) (*http.Response, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// As a real transport does, a request whose context is done is not sent.
+	if err := req.Context().Err(); err != nil {
+		return nil, err
+	}
 	if err := req.ParseForm(); err != nil {
 		return nil, err
 	}

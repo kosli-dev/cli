@@ -2,7 +2,7 @@ package login
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -26,12 +26,33 @@ func (f *Flow) Revoke(ctx context.Context, stored *Login) error {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := f.client.Do(req)
 	if err != nil {
-		return err
+		if ctx.Err() != nil {
+			return ErrCancelled
+		}
+		if transport := f.transportError(err); transport != nil {
+			return transport
+		}
+		return &UnreachableError{Host: f.host, Err: err}
 	}
 	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s did not revoke the login: HTTP %d", f.host, resp.StatusCode)
+	if resp.StatusCode == http.StatusOK {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return nil
 	}
-	return nil
+	return f.revocationRefused(resp)
+}
+
+// revocationRefused reads the error RFC 6749 section 5.2 has a refusal carry,
+// when the body is one.
+func (f *Flow) revocationRefused(resp *http.Response) *RefusedError {
+	refused := &RefusedError{Host: f.host, Status: resp.StatusCode}
+	var body struct {
+		Error            string `json:"error"`
+		ErrorDescription string `json:"error_description"`
+	}
+	// Read no further than an OAuth error could need: the body may be a page.
+	if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body) == nil {
+		refused.Code, refused.Description = body.Error, body.ErrorDescription
+	}
+	return refused
 }
