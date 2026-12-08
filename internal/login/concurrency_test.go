@@ -1,0 +1,114 @@
+package login
+
+import (
+	"context"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/kosli-dev/cli/internal/login/logintest"
+	"github.com/stretchr/testify/require"
+	keyring "github.com/zalando/go-keyring"
+)
+
+// lockedStore is the credentials store behind a mutex, because go-keyring's
+// mock is not safe for concurrent use and the system stores are.
+type lockedStore struct {
+	mu sync.Mutex
+}
+
+func (s *lockedStore) get(name string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return systemStore{}.get(name)
+}
+
+func (s *lockedStore) set(name, value string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return systemStore{}.set(name, value)
+}
+
+// concurrently has the store and the host locks safe to use from goroutines
+// for the rest of the test.
+func concurrently(t *testing.T) {
+	t.Helper()
+	keyring.MockInit()
+	originalStore, originalLockDir := credentials, lockDir
+	credentials = &lockedStore{}
+	dir := t.TempDir()
+	lockDir = func() (string, error) { return dir, nil }
+	t.Cleanup(func() { credentials, lockDir = originalStore, originalLockDir })
+}
+
+func expire(t *testing.T) {
+	t.Helper()
+	stored, err := Load(logintest.Host)
+	require.NoError(t, err)
+	stored.ExpiresAt = time.Now().Add(-time.Minute).UTC()
+	require.NoError(t, Save(logintest.Host, stored))
+}
+
+func TestTenRefreshesAtOnceAllSucceedAndLeaveTheLoginWorking(t *testing.T) {
+	concurrently(t)
+	storedLogin(t, -time.Minute)
+	server := logintest.NewRotating(logintest.RefreshToken)
+	server.Delay = 20 * time.Millisecond
+
+	var wg sync.WaitGroup
+	tokens := make([]string, 10)
+	errs := make([]error, 10)
+	for i := range 10 {
+		wg.Go(func() {
+			tokens[i], errs[i] = Token(context.Background(), logintest.Host, server.Client())
+		})
+	}
+	wg.Wait()
+
+	for i := range 10 {
+		require.NoError(t, errs[i], "command %d", i)
+		require.Equal(t, "access-token-1", tokens[i], "command %d", i)
+	}
+	require.Equal(t, 1, server.Accepted(), "the server is asked once")
+	require.Zero(t, server.Refused())
+
+	expire(t)
+	token, err := Token(context.Background(), logintest.Host, server.Client())
+	require.NoError(t, err)
+	require.Equal(t, "access-token-2", token)
+}
+
+func TestWithNoLockARefreshThatLostTheRaceUsesTheNewerLogin(t *testing.T) {
+	concurrently(t)
+	lockDir = func() (string, error) { return filepath.Join(t.TempDir(), "missing", "\x00"), nil }
+	before := storedLogin(t, -time.Minute)
+	server := logintest.NewRotating(logintest.RefreshToken)
+	var once sync.Once
+	newer := &Login{}
+	server.BeforeRefresh = func() {
+		once.Do(func() {
+			access, refresh, ok := server.Refresh(before.RefreshToken)
+			require.True(t, ok)
+			*newer = Login{AccessToken: access, RefreshToken: refresh, ExpiresAt: time.Now().Add(15 * time.Minute).UTC(), LoginName: before.LoginName}
+			require.NoError(t, Save(logintest.Host, newer))
+		})
+	}
+
+	token, err := Token(context.Background(), logintest.Host, server.Client())
+	require.NoError(t, err)
+	require.Equal(t, newer.AccessToken, token)
+
+	stored, err := Load(logintest.Host)
+	require.NoError(t, err)
+	require.Equal(t, newer, stored, "the newer login is not written over")
+}
+
+func TestARefusedRefreshWithTheStoreUnchangedHasEnded(t *testing.T) {
+	concurrently(t)
+	storedLogin(t, -time.Minute)
+	server := logintest.NewRotating("a-refresh-token-this-login-never-had")
+
+	_, err := Token(context.Background(), logintest.Host, server.Client())
+	require.ErrorIs(t, err, ErrLoginEnded)
+}

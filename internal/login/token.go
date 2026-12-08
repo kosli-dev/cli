@@ -30,7 +30,28 @@ func Token(ctx context.Context, host string, client *http.Client) (string, error
 	if !stored.needsRefresh(time.Now()) {
 		return stored.AccessToken, nil
 	}
+
+	// A refresh token works once, so two commands that refresh at the same
+	// moment would leave one of them logged out. The second waits here, and
+	// then finds what the first stored.
+	unlock, lockErr := lockHost(host)
+	if lockErr == nil {
+		defer unlock()
+		if stored, err = Load(host); err != nil {
+			return "", err
+		}
+		if !stored.needsRefresh(time.Now()) {
+			return stored.AccessToken, nil
+		}
+	}
+
 	refreshed, err := NewFlow(host, client).Refresh(ctx, stored)
+	if errors.Is(err, ErrLoginEnded) {
+		// Where no lock could be taken, or the store is shared by machines
+		// that cannot share one, another process may have refreshed first.
+		// What it stored is used, and is not written over.
+		return newerToken(host, stored)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -40,6 +61,16 @@ func Token(ctx context.Context, host string, client *http.Client) (string, error
 		return "", fmt.Errorf("the login was refreshed, but it could not be kept: %w", err)
 	}
 	return refreshed.AccessToken, nil
+}
+
+// newerToken returns the access token of a login stored for host since stale
+// was read, or ErrLoginEnded when there is none.
+func newerToken(host string, stale *Login) (string, error) {
+	latest, err := Load(host)
+	if err != nil || latest.RefreshToken == stale.RefreshToken || latest.needsRefresh(time.Now()) {
+		return "", ErrLoginEnded
+	}
+	return latest.AccessToken, nil
 }
 
 // needsRefresh reports whether the access token has expired, or will have
