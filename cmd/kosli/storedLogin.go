@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/kosli-dev/cli/internal/login"
 )
@@ -20,10 +21,22 @@ func useStoredLogin(global *GlobalOpts) error {
 	case errors.As(err, &unavailable):
 		logger.Debug("the stored login could not be read: %v", err)
 		return nil
+	case errors.Is(err, login.ErrLoginEnded):
+		return loginExpiredError(global.Host)
 	case err != nil:
 		return err
 	}
 	logger.Debug("using the login stored for %s", login.HostKey(global.Host))
 	global.ApiToken = token
 	return nil
+}
+
+// loginExpiredError is worded as kosli-dev/server#8441 asks. Any other host is
+// named, because a bare 'kosli login' logs in to the default one.
+func loginExpiredError(host string) error {
+	command := "kosli login"
+	if login.HostKey(host) != login.HostKey(defaultHost) {
+		command += " --host " + login.HostKey(host)
+	}
+	return fmt.Errorf("your Kosli login has expired. Run `%s`", command)
 }

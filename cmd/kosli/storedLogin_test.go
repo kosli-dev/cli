@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kosli-dev/cli/internal/login"
+	"github.com/kosli-dev/cli/internal/login/logintest"
 	"github.com/stretchr/testify/require"
 	keyring "github.com/zalando/go-keyring"
 )
@@ -112,4 +113,44 @@ func TestWithNoCredentialsStoreATokenIsStillRequired(t *testing.T) {
 	_, err := listEnvironments(t, server.URL, "")
 	require.ErrorContains(t, err, "--api-token is not set")
 	require.NotContains(t, err.Error(), "Secret Service")
+}
+
+// withTokenEndpoint has the stored login refreshed by server for the rest of
+// the test, wherever the command's host is.
+func withTokenEndpoint(t *testing.T, server *logintest.Server) {
+	t.Helper()
+	original := loginHTTPClient
+	loginHTTPClient = server.Client
+	t.Cleanup(func() { loginHTTPClient = original })
+}
+
+func TestACommandWithAnExpiredStoredLoginSendsTheRefreshedToken(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliStandIn(t)
+	expired := storedLoginFor(server.URL, "expired-access-token")
+	expired.ExpiresAt = time.Now().Add(-time.Minute).UTC()
+	require.NoError(t, login.Save(server.URL, expired))
+	withTokenEndpoint(t, logintest.Refreshing(logintest.Refreshed))
+
+	_, err := listEnvironments(t, server.URL, "")
+	require.NoError(t, err)
+	require.Equal(t, []string{"Bearer " + logintest.NewAccessToken}, server.Authorizations())
+}
+
+func TestACommandWhoseRefreshIsRefusedSaysTheLoginHasExpired(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliStandIn(t)
+	expired := storedLoginFor(server.URL, "expired-access-token")
+	expired.ExpiresAt = time.Now().Add(-time.Minute).UTC()
+	require.NoError(t, login.Save(server.URL, expired))
+	withTokenEndpoint(t, logintest.Refreshing(logintest.OAuthError("invalid_grant")))
+
+	_, err := listEnvironments(t, server.URL, "")
+	require.ErrorContains(t, err, "your Kosli login has expired. Run `kosli login --host "+server.URL+"`")
+	require.Empty(t, server.Authorizations())
+}
+
+func TestTheExpiredLoginMessageNamesOnlyAHostThatIsNotTheDefault(t *testing.T) {
+	require.EqualError(t, loginExpiredError(defaultHost), "your Kosli login has expired. Run `kosli login`")
+	require.EqualError(t, loginExpiredError("https://app.us.kosli.com/"), "your Kosli login has expired. Run `kosli login --host https://app.us.kosli.com`")
 }
