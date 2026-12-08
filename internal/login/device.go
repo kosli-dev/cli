@@ -1,0 +1,279 @@
+// Package login signs a person in to a Kosli server with the OAuth 2.0 device
+// authorization grant (RFC 8628), and keeps the result in the system
+// credentials store.
+package login
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/kosli-dev/cli/internal/requests"
+	"golang.org/x/oauth2"
+)
+
+// ClientID is the public OAuth client the Kosli server knows the CLI by. It
+// has no secret.
+const ClientID = "kosli-cli"
+
+var (
+	// ErrDenied reports that the person refused the login in the browser.
+	ErrDenied = errors.New("the login was denied in the browser")
+	// ErrExpired reports that the one-time code ran out before it was confirmed.
+	ErrExpired = errors.New("the one-time code expired before the login was confirmed")
+	// ErrCancelled reports that the wait was interrupted on this side.
+	ErrCancelled = errors.New("the login was cancelled")
+)
+
+// NotOfferedError reports a server that has no device login: its answer was
+// not a device authorization. Status is the HTTP status of that answer, or
+// zero when the status was a success with a body that is not one.
+type NotOfferedError struct {
+	Host   string
+	Status int
+}
+
+func (e *NotOfferedError) Error() string {
+	return fmt.Sprintf("%s does not offer 'kosli login'", e.Host)
+}
+
+// UnreachableError reports that no answer came back from the server.
+type UnreachableError struct {
+	Host string
+	Err  error
+}
+
+func (e *UnreachableError) Error() string {
+	return fmt.Sprintf("could not reach %s: %v", e.Host, e.Err)
+}
+
+func (e *UnreachableError) Unwrap() error { return e.Err }
+
+// RefusedError reports an answer that ended the login for a reason other than
+// the person denying it or the code expiring. It carries the OAuth error code
+// and description when the server gave them, and never the answer's body,
+// which may repeat what the CLI sent.
+type RefusedError struct {
+	Host        string
+	Status      int
+	Code        string
+	Description string
+}
+
+func (e *RefusedError) Error() string {
+	reason := "it gave an answer that is not a login"
+	switch {
+	case e.Code != "" && e.Description != "":
+		reason = fmt.Sprintf("%s (%s)", e.Code, e.Description)
+	case e.Code != "":
+		reason = e.Code
+	case e.Status != 0:
+		reason = strings.TrimSpace(fmt.Sprintf("HTTP %d %s", e.Status, http.StatusText(e.Status)))
+	}
+	return fmt.Sprintf("%s refused the login: %s", e.Host, reason)
+}
+
+// Code is what a person needs to confirm a login in a browser.
+type Code struct {
+	// UserCode is the short code to check, or type, on the page.
+	UserCode string
+	// VerificationURI is the page to open.
+	VerificationURI string
+	// VerificationURIComplete is the same page with the code filled in. It is
+	// empty when the server did not give one.
+	VerificationURIComplete string
+
+	// device holds the device code, which is as good as the login until it is
+	// confirmed. It is unexported so that nothing outside the flow can print it.
+	device *oauth2.DeviceAuthResponse
+}
+
+// String leaves the device code out, so a Code is safe to log.
+func (c *Code) String() string {
+	return fmt.Sprintf("code %s at %s", c.UserCode, c.VerificationURI)
+}
+
+// Login is a confirmed login, and the JSON shape it is stored in.
+type Login struct {
+	// AccessToken is the bearer token for API requests. It is opaque to the CLI.
+	AccessToken string `json:"access_token"`
+	// ExpiresAt is when the access token stops working, in UTC. It is the zero
+	// time when the server gave no lifetime.
+	ExpiresAt time.Time `json:"expires_at"`
+	// RefreshToken buys a new access token until the login itself ends.
+	RefreshToken string `json:"refresh_token"`
+	// LoginName is who logged in, as the server names them. It is for display.
+	LoginName string `json:"login_name"`
+}
+
+// Flow is one host's device authorization grant.
+type Flow struct {
+	host   string
+	client *http.Client
+	config oauth2.Config
+}
+
+// NewFlow returns the device flow for the Kosli server at host, a URL such as
+// https://app.kosli.com. Every request is made with client.
+func NewFlow(host string, client *http.Client) *Flow {
+	base := strings.TrimRight(host, "/")
+	return &Flow{
+		host:   base,
+		client: client,
+		config: oauth2.Config{
+			ClientID: ClientID,
+			Endpoint: oauth2.Endpoint{
+				DeviceAuthURL: base + "/oauth/device_authorization",
+				TokenURL:      base + "/oauth/token",
+				AuthStyle:     oauth2.AuthStyleInParams,
+			},
+		},
+	}
+}
+
+// Start asks the server for a one-time code.
+func (f *Flow) Start(ctx context.Context) (*Code, error) {
+	device, err := f.config.DeviceAuth(f.withClient(ctx))
+	if err != nil {
+		return nil, f.startError(ctx, err)
+	}
+	if device.DeviceCode == "" || !isUserCode(device.UserCode) || !isWebAddress(device.VerificationURI) {
+		return nil, &NotOfferedError{Host: f.host}
+	}
+	if device.VerificationURIComplete != "" && !isWebAddress(device.VerificationURIComplete) {
+		return nil, &NotOfferedError{Host: f.host}
+	}
+	return &Code{
+		UserCode:                device.UserCode,
+		VerificationURI:         device.VerificationURI,
+		VerificationURIComplete: device.VerificationURIComplete,
+		device:                  device,
+	}, nil
+}
+
+// Wait polls the server until the person confirms or denies code in a browser,
+// the code expires, or ctx is cancelled. It polls no more often than the
+// server asked, and five seconds less often each time the server says to slow
+// down.
+func (f *Flow) Wait(ctx context.Context, code *Code) (*Login, error) {
+	token, err := f.config.DeviceAccessToken(f.withClient(ctx), code.device)
+	if err != nil {
+		return nil, f.waitError(ctx, err)
+	}
+	loginName, _ := token.Extra("login_name").(string)
+	return &Login{
+		AccessToken:  token.AccessToken,
+		ExpiresAt:    token.Expiry.UTC(),
+		RefreshToken: token.RefreshToken,
+		LoginName:    loginName,
+	}, nil
+}
+
+func (f *Flow) withClient(ctx context.Context) context.Context {
+	return context.WithValue(ctx, oauth2.HTTPClient, f.client)
+}
+
+func (f *Flow) startError(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ErrCancelled
+	}
+	var retrieve *oauth2.RetrieveError
+	if errors.As(err, &retrieve) {
+		if retrieve.ErrorCode == "" {
+			return &NotOfferedError{Host: f.host, Status: statusOf(retrieve)}
+		}
+		return f.refused(retrieve)
+	}
+	if transport := f.transportError(err); transport != nil {
+		return transport
+	}
+	// What is left is a success whose body is not JSON: a web page, as a
+	// server without the endpoint gives after redirecting to its sign-in page.
+	return &NotOfferedError{Host: f.host}
+}
+
+func (f *Flow) waitError(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ErrCancelled
+	}
+	// The library gives up when the code's lifetime has passed, by a deadline
+	// of its own on the context it polls with.
+	if errors.Is(err, context.DeadlineExceeded) {
+		return ErrExpired
+	}
+	var retrieve *oauth2.RetrieveError
+	if errors.As(err, &retrieve) {
+		switch retrieve.ErrorCode {
+		case "access_denied":
+			return ErrDenied
+		case "expired_token":
+			return ErrExpired
+		}
+		return f.refused(retrieve)
+	}
+	if transport := f.transportError(err); transport != nil {
+		return transport
+	}
+	return &RefusedError{Host: f.host}
+}
+
+// transportError is the error for a request that got no answer to read, or
+// nil when err is not one. A server that kept answering with an error until
+// the client gave up was reached, so it is reported as refusing.
+func (f *Flow) transportError(err error) error {
+	var gaveUp *requests.GaveUpError
+	if errors.As(err, &gaveUp) && gaveUp.Status != 0 {
+		return &RefusedError{Host: f.host, Status: gaveUp.Status}
+	}
+	var transport *url.Error
+	if errors.As(err, &transport) {
+		return &UnreachableError{Host: f.host, Err: err}
+	}
+	return nil
+}
+
+func (f *Flow) refused(retrieve *oauth2.RetrieveError) *RefusedError {
+	return &RefusedError{
+		Host:        f.host,
+		Status:      statusOf(retrieve),
+		Code:        retrieve.ErrorCode,
+		Description: retrieve.ErrorDescription,
+	}
+}
+
+// isWebAddress reports whether address is one a browser can be sent to. The
+// page's address is handed to the operating system to open, and what answered
+// may not be a Kosli server, so nothing but http and https is accepted.
+func isWebAddress(address string) bool {
+	parsed, err := url.Parse(address)
+	if err != nil || parsed.Host == "" {
+		return false
+	}
+	return parsed.Scheme == "http" || parsed.Scheme == "https"
+}
+
+// isUserCode reports whether code is one to print: Kosli's codes are upper
+// case letters and digits in hyphenated groups, and anything else, a control
+// sequence above all, did not come from Kosli.
+func isUserCode(code string) bool {
+	if code == "" {
+		return false
+	}
+	for _, char := range code {
+		if (char < 'A' || char > 'Z') && (char < '0' || char > '9') && char != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func statusOf(retrieve *oauth2.RetrieveError) int {
+	if retrieve.Response == nil {
+		return 0
+	}
+	return retrieve.Response.StatusCode
+}

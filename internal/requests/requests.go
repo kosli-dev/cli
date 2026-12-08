@@ -566,20 +566,39 @@ func nonJSONErrorMessage(status int, body []byte, debug bool) string {
 	}
 }
 
+// GaveUpError reports that retries ran out. Status is the last answer's HTTP
+// status, or zero when no answer came back, so a caller can tell a server that
+// kept refusing from one it could not reach.
+type GaveUpError struct {
+	Attempts int
+	Status   int
+	Err      error
+}
+
+func (e *GaveUpError) Error() string {
+	msg := fmt.Sprintf("giving up after %d attempt(s)", e.Attempts)
+	if e.Status != 0 {
+		msg += ": " + HTTPStatus(e.Status)
+	}
+	if e.Err != nil {
+		msg += ": " + e.Err.Error()
+	}
+	return msg
+}
+
+func (e *GaveUpError) Unwrap() error { return e.Err }
+
 // giveUpErrorHandler keeps the last response's status, which retryablehttp's
 // default handler drops. The *url.Error that http.Client wraps it in names the
 // method and URL.
 func giveUpErrorHandler(resp *http.Response, err error, numTries int) (*http.Response, error) {
-	msg := fmt.Sprintf("giving up after %d attempt(s)", numTries)
+	gaveUp := &GaveUpError{Attempts: numTries, Err: err}
 	if resp != nil {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		_ = resp.Body.Close()
-		msg += ": " + HTTPStatus(resp.StatusCode)
+		gaveUp.Status = resp.StatusCode
 	}
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", msg, err)
-	}
-	return nil, errors.New(msg)
+	return nil, gaveUp
 }
 
 // HTTPStatus renders a code as "HTTP 409 Conflict", or "HTTP 599" for a code

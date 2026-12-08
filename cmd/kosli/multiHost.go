@@ -34,10 +34,13 @@ func (o MultiOpts) multiHost() bool {
 }
 
 // runsPerHost reports whether main should run the command once per host with
-// runMultiHost. attest artifact with a build command is the exception: it
-// attests to every host itself, so its build runs once.
+// runMultiHost. attest artifact with a build command is one exception: it
+// attests to every host itself, so its build runs once. login is the other:
+// runMultiHost holds back a command's output until it has finished, and login
+// has to show a code before it can finish, so it runs once and refuses the
+// list of hosts itself.
 func (o MultiOpts) runsPerHost() bool {
-	return o.multiHost() && !o.buildCommand
+	return o.multiHost() && !o.buildCommand && !o.login
 }
 
 func hasMultipleHosts(hosts, apiTokens []string) bool {
@@ -186,6 +189,8 @@ type MultiOpts struct {
 	debug     bool
 	// buildCommand is set for attest artifact with a build command; see runsPerHost.
 	buildCommand bool
+	// login is set for kosli login; see runsPerHost.
+	login bool
 }
 
 func getMultiOpts() MultiOpts {
@@ -226,7 +231,7 @@ func getMultiOpts() MultiOpts {
 	}
 
 	fakeError := errors.New("")
-	var buildCommand bool
+	var buildCommand, loginCommand bool
 
 	cmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		// Call initialize() to bind cobra and viper
@@ -238,6 +243,7 @@ func getMultiOpts() MultiOpts {
 			_, buildCmd, _ := splitArtifactAndBuildArgs(cmd.ArgsLenAtDash(), args)
 			buildCommand = len(buildCmd) > 0
 		}
+		loginCommand = cmd.CommandPath() == "kosli login"
 		return fakeError
 	}
 
@@ -260,5 +266,6 @@ func getMultiOpts() MultiOpts {
 		httpProxy:    global.HttpProxy,
 		debug:        global.Debug,
 		buildCommand: buildCommand,
+		login:        loginCommand,
 	}
 }
