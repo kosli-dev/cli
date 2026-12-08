@@ -10,6 +10,10 @@ import (
 	"golang.org/x/oauth2"
 )
 
+// ErrLoginEnded reports that the stored login can no longer be refreshed: it
+// reached its end, was revoked, or was stored with no refresh token.
+var ErrLoginEnded = errors.New("the login has ended")
+
 // refreshMargin is how long before its expiry an access token is refreshed, so
 // that it does not run out while a command is still using it.
 const refreshMargin = time.Minute
@@ -47,6 +51,9 @@ func (l *Login) needsRefresh(now time.Time) bool {
 // Refresh exchanges the refresh token of stored for a new access token and a
 // new refresh token. stored's refresh token does not work again afterwards.
 func (f *Flow) Refresh(ctx context.Context, stored *Login) (*Login, error) {
+	if stored.RefreshToken == "" {
+		return nil, ErrLoginEnded
+	}
 	// Passed with no access token, so the library refreshes whatever the
 	// expiry, and the decision of when to stays with needsRefresh.
 	token, err := f.config.TokenSource(f.withClient(ctx), &oauth2.Token{RefreshToken: stored.RefreshToken}).Token()
@@ -71,6 +78,9 @@ func (f *Flow) refreshError(ctx context.Context, err error) error {
 	}
 	var retrieve *oauth2.RetrieveError
 	if errors.As(err, &retrieve) {
+		if retrieve.ErrorCode == "invalid_grant" {
+			return ErrLoginEnded
+		}
 		return f.refused(retrieve)
 	}
 	if transport := f.transportError(err); transport != nil {

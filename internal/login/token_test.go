@@ -2,6 +2,7 @@ package login
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
@@ -54,4 +55,94 @@ func TestAnExpiredAccessTokenIsRefreshedAndTheNewPairStored(t *testing.T) {
 	require.Equal(t, logintest.NewAccessToken, stored.AccessToken)
 	require.Equal(t, logintest.NewRefreshToken, stored.RefreshToken)
 	require.WithinDuration(t, time.Now().Add(logintest.TokenLifetime), stored.ExpiresAt, 5*time.Second)
+}
+
+func TestAnAccessTokenAboutToExpireIsRefreshed(t *testing.T) {
+	storedLogin(t, 30*time.Second)
+	server := logintest.Refreshing(logintest.Refreshed)
+
+	token, err := Token(context.Background(), logintest.Host, server.Client())
+	require.NoError(t, err)
+	require.Equal(t, logintest.NewAccessToken, token)
+}
+
+func TestAnAccessTokenWithTimeLeftIsUsedWithoutAskingTheServer(t *testing.T) {
+	storedLogin(t, 5*time.Minute)
+	server := logintest.Refreshing(logintest.Refreshed)
+
+	token, err := Token(context.Background(), logintest.Host, server.Client())
+	require.NoError(t, err)
+	require.Equal(t, logintest.AccessToken, token)
+	require.Zero(t, server.Requests())
+}
+
+func TestALoginStoredWithNoLifetimeIsNeverRefreshed(t *testing.T) {
+	keyring.MockInit()
+	stored := aLogin()
+	stored.ExpiresAt = time.Time{}
+	require.NoError(t, Save(logintest.Host, stored))
+	server := logintest.Refreshing(logintest.Refreshed)
+
+	token, err := Token(context.Background(), logintest.Host, server.Client())
+	require.NoError(t, err)
+	require.Equal(t, logintest.AccessToken, token)
+	require.Zero(t, server.Requests())
+}
+
+func TestARefreshKeepsWhoLoggedIn(t *testing.T) {
+	storedLogin(t, -time.Minute)
+
+	_, err := Token(context.Background(), logintest.Host, logintest.Refreshing(logintest.Refreshed).Client())
+	require.NoError(t, err)
+
+	stored, err := Load(logintest.Host)
+	require.NoError(t, err)
+	require.Equal(t, aLogin().LoginName, stored.LoginName)
+}
+
+func TestARefusedRefreshHasEndedTheLoginAndLeavesTheStoreAsItWas(t *testing.T) {
+	before := storedLogin(t, -time.Minute)
+
+	_, err := Token(context.Background(), logintest.Host, logintest.Refreshing(logintest.OAuthError("invalid_grant")).Client())
+	require.ErrorIs(t, err, ErrLoginEnded)
+
+	stored, err := Load(logintest.Host)
+	require.NoError(t, err)
+	require.Equal(t, before, stored)
+}
+
+func TestAnExpiredLoginWithNoRefreshTokenHasEndedWithoutAskingTheServer(t *testing.T) {
+	keyring.MockInit()
+	stored := aLogin()
+	stored.ExpiresAt = time.Now().Add(-time.Minute).UTC()
+	stored.RefreshToken = ""
+	require.NoError(t, Save(logintest.Host, stored))
+	server := logintest.Refreshing(logintest.Refreshed)
+
+	_, err := Token(context.Background(), logintest.Host, server.Client())
+	require.ErrorIs(t, err, ErrLoginEnded)
+	require.Zero(t, server.Requests())
+}
+
+func TestARefreshThatReachesNoServerKeepsTheLogin(t *testing.T) {
+	before := storedLogin(t, -time.Minute)
+
+	_, err := Token(context.Background(), logintest.Host, logintest.Refreshing(logintest.Unreachable("connection refused")).Client())
+	var unreachable *UnreachableError
+	require.ErrorAs(t, err, &unreachable)
+
+	stored, err := Load(logintest.Host)
+	require.NoError(t, err)
+	require.Equal(t, before, stored)
+}
+
+func TestARefreshRefusedForAnotherReasonSaysWhyAndQuotesNoBody(t *testing.T) {
+	storedLogin(t, -time.Minute)
+	answer := logintest.JSON(http.StatusBadRequest, `{"error":"invalid_client","error_description":"unknown client","echo":"`+logintest.RefreshToken+`"}`)
+
+	_, err := Token(context.Background(), logintest.Host, logintest.Refreshing(answer).Client())
+	var refused *RefusedError
+	require.ErrorAs(t, err, &refused)
+	require.Equal(t, "invalid_client", refused.Code)
+	require.NotContains(t, err.Error(), logintest.RefreshToken)
 }
