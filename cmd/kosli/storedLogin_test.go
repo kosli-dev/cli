@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -69,4 +70,46 @@ func TestACommandWithNoTokenSendsTheStoredLogin(t *testing.T) {
 	_, err := listEnvironments(t, server.URL, "")
 	require.NoError(t, err)
 	require.Equal(t, []string{"Bearer stored-access-token"}, server.Authorizations())
+}
+
+func TestAnAPITokenWinsOverTheStoredLogin(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliStandIn(t)
+	require.NoError(t, login.Save(server.URL, storedLoginFor(server.URL, "stored-access-token")))
+
+	_, err := listEnvironments(t, server.URL, "--api-token given-token")
+	require.NoError(t, err)
+	t.Setenv("KOSLI_API_TOKEN", "env-token")
+	_, err = listEnvironments(t, server.URL, "")
+	require.NoError(t, err)
+
+	require.Equal(t, []string{"Bearer given-token", "Bearer env-token"}, server.Authorizations())
+}
+
+func TestALoginStoredForAnotherHostIsNotSent(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliStandIn(t)
+	require.NoError(t, login.Save("https://app.kosli.com", storedLoginFor("https://app.kosli.com", "stored-access-token")))
+
+	_, err := listEnvironments(t, server.URL, "")
+	require.ErrorContains(t, err, "--api-token is not set")
+	require.Empty(t, server.Authorizations())
+}
+
+func TestWithNoStoredLoginATokenIsStillRequired(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliStandIn(t)
+
+	_, err := listEnvironments(t, server.URL, "")
+	require.ErrorContains(t, err, "--api-token is not set")
+	require.Empty(t, server.Authorizations())
+}
+
+func TestWithNoCredentialsStoreATokenIsStillRequired(t *testing.T) {
+	keyring.MockInitWithError(errors.New("no Secret Service here"))
+	server := newKosliStandIn(t)
+
+	_, err := listEnvironments(t, server.URL, "")
+	require.ErrorContains(t, err, "--api-token is not set")
+	require.NotContains(t, err.Error(), "Secret Service")
 }
