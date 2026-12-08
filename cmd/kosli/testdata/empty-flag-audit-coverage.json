@@ -891,6 +891,7 @@
   "start": "string",
   "start-ts": "float64"
  },
+ "logout": {},
  "publish rego-policy": {
   "comment": "string",
   "description": "string",
