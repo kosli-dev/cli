@@ -2,12 +2,14 @@ package login
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"testing"
 
 	"github.com/kosli-dev/cli/internal/login/logintest"
 	"github.com/stretchr/testify/require"
+	keyring "github.com/zalando/go-keyring"
 )
 
 func TestRevokeHandsBackTheRefreshTokenAsRFC7009Says(t *testing.T) {
@@ -66,4 +68,39 @@ func TestRevokeThatIsInterruptedSaysSo(t *testing.T) {
 	err := NewFlow(logintest.Host, logintest.Revoking(logintest.Revoked).Client()).Revoke(ctx, aLogin())
 
 	require.ErrorIs(t, err, ErrCancelled)
+}
+
+// undeletable is a credentials store that holds logins but cannot remove them.
+type undeletable struct{ systemStore }
+
+func (undeletable) delete(string) error { return errors.New("the keychain is locked") }
+
+func TestLogoutThatCannotRemoveTheLoginSaysWhetherItWasRevoked(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer logintest.Answer
+		want   string
+	}{
+		"revoked": {
+			answer: logintest.Revoked,
+			want: "the login was revoked, but it could not be removed from this machine: " +
+				"the system credentials store cannot be used: the keychain is locked",
+		},
+		"not revoked": {
+			answer: logintest.HTML(http.StatusBadGateway),
+			want: "the login was neither revoked (https://kosli.example refused the login: HTTP 502 Bad Gateway) " +
+				"nor removed from this machine: the system credentials store cannot be used: the keychain is locked",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			keyring.MockInit()
+			original := credentials
+			credentials = undeletable{}
+			t.Cleanup(func() { credentials = original })
+			require.NoError(t, Save(logintest.Host, aLogin()))
+
+			err := Logout(context.Background(), logintest.Host, logintest.Revoking(tc.answer).Client())
+
+			require.EqualError(t, err, tc.want)
+		})
+	}
 }

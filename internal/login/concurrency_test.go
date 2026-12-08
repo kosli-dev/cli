@@ -141,3 +141,32 @@ func TestALoginThatFinishesDuringARefreshIsNotWrittenOver(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, newLogin, stored)
 }
+
+func TestALogoutDuringARefreshWaitsForItAndLeavesNothingStored(t *testing.T) {
+	concurrently(t)
+	storedLogin(t, -time.Minute)
+	server := logintest.NewRotating(logintest.RefreshToken)
+	loggedOut := make(chan error, 1)
+	var once sync.Once
+	server.AfterRefresh = func() {
+		once.Do(func() {
+			go func() { loggedOut <- Logout(context.Background(), logintest.Host, server.Client()) }()
+			// A logout that does not wait for the refresh finishes here,
+			// before the refreshed login is stored, and the refresh then
+			// stores a login the host has ended.
+			select {
+			case err := <-loggedOut:
+				loggedOut <- err
+			case <-time.After(200 * time.Millisecond):
+			}
+		})
+	}
+
+	_, err := Token(context.Background(), logintest.Host, server.Client())
+	require.NoError(t, err)
+	require.NoError(t, <-loggedOut)
+
+	_, err = Load(logintest.Host)
+	require.ErrorIs(t, err, ErrNotLoggedIn)
+	require.Equal(t, []string{"refresh-token-1"}, server.Revoked(), "the refreshed login is the one revoked")
+}
