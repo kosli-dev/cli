@@ -69,3 +69,7 @@ func GetSecretFromCredentialsStore(secretName string) (string, error) {
 func SetSecretInCredentialsStore(secretName, secretValue string) error {
 	return keyring.Set(CredentialsStoreService, secretName, secretValue)
 }
+
+func DeleteSecretFromCredentialsStore(secretName string) error {
+	return keyring.Delete(CredentialsStoreService, secretName)
+}

@@ -30,6 +30,12 @@ func (s *lockedStore) set(name, value string) error {
 	return systemStore{}.set(name, value)
 }
 
+func (s *lockedStore) delete(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return systemStore{}.delete(name)
+}
+
 // concurrently has the store and the host locks safe to use from goroutines
 // for the rest of the test.
 func concurrently(t *testing.T) {

@@ -49,6 +49,7 @@ func HostKey(host string) string {
 type secretStore interface {
 	get(name string) (string, error)
 	set(name, value string) error
+	delete(name string) error
 }
 
 // systemStore is the system credentials store.
@@ -60,6 +61,10 @@ func (systemStore) get(name string) (string, error) {
 
 func (systemStore) set(name, value string) error {
 	return security.SetSecretInCredentialsStore(name, value)
+}
+
+func (systemStore) delete(name string) error {
+	return security.DeleteSecretFromCredentialsStore(name)
 }
 
 // credentials is a variable so that tests can make it safe for concurrent
@@ -77,6 +82,15 @@ func Save(host string, login *Login) error {
 		return err
 	}
 	if err := credentials.set(entryName(host), string(entry)); err != nil {
+		return &StoreUnavailableError{Err: err}
+	}
+	return nil
+}
+
+// Delete removes the login stored for host. Having none stored is not an error.
+func Delete(host string) error {
+	err := credentials.delete(entryName(host))
+	if err != nil && !errors.Is(err, keyring.ErrNotFound) {
 		return &StoreUnavailableError{Err: err}
 	}
 	return nil

@@ -119,3 +119,30 @@ func TestAnUnusableStoreIsReported(t *testing.T) {
 		require.NotContains(t, err.Error(), logintest.AccessToken, name)
 	}
 }
+
+func TestDeleteRemovesOnlyTheLoginForTheHost(t *testing.T) {
+	keyring.MockInit()
+	require.NoError(t, Save("https://app.kosli.com", aLogin()))
+	require.NoError(t, Save("https://app.us.kosli.com", aLogin()))
+
+	require.NoError(t, Delete("https://App.Kosli.com/"))
+
+	_, err := Load("https://app.kosli.com")
+	require.ErrorIs(t, err, ErrNotLoggedIn)
+	_, err = Load("https://app.us.kosli.com")
+	require.NoError(t, err)
+}
+
+func TestDeleteWithNothingStoredIsNotAnError(t *testing.T) {
+	keyring.MockInit()
+
+	require.NoError(t, Delete("https://app.kosli.com"))
+}
+
+func TestDeleteReportsAStoreThatCannotBeUsed(t *testing.T) {
+	keyring.MockInitWithError(errors.New("no Secret Service"))
+	t.Cleanup(keyring.MockInit)
+
+	var unavailable *StoreUnavailableError
+	require.ErrorAs(t, Delete("https://app.kosli.com"), &unavailable)
+}
