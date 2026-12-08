@@ -38,8 +38,8 @@ and stand-in server it uses.
       the command says the login was not revoked
 - [x] Slice 3: the host's lock is held while logging out, so a refresh running at the same time
       cannot store the login again
-- [ ] Slice 4: show who is logged in (user, host, when the login ends). Blocked: see Open
-      Questions
+- [ ] Slice 4: show who is logged in (user, host, when the login ends). Later, in its own pull
+      request; blocked until the server says when a login ends (see Open Questions)
 - [ ] Try it against `make demo` once kosli-dev/server#8666 and #8667 are merged
 
 ---
@@ -48,7 +48,7 @@ and stand-in server it uses.
 
 | Branch | PR | Status |
 |--------|----|--------|
-| `8440-kosli-logout`, on `8439-use-stored-login` | — | slices 1–3 built; not pushed |
+| `8440-kosli-logout`, on `8439-use-stored-login` | kosli-dev/cli#1468 | draft; slices 1–3 |
 
 ---
 
