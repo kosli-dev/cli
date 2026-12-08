@@ -392,6 +392,16 @@ func (suite *RootCommandTestSuite) TestQuietAndDebugFromAnySourceGovernStartupWa
 	}
 }
 
+func (suite *RootCommandTestSuite) TestInvalidQuietFromEnvIsReported() {
+	suite.T().Setenv("KOSLI_API_TOKEN", "")
+	suite.T().Setenv("KOSLI_QUIET", "notabool")
+
+	_, _, _, _, err := executeCommandC("version --config-file testdata/config/plain-text-token.yaml")
+
+	suite.Require().Error(err)
+	suite.ErrorContains(err, "failed to set flag '--quiet' from environment variable KOSLI_QUIET")
+}
+
 // In order for 'go test' to run this suite, we need to create
 // a normal test function and pass our suite to suite.Run
 func TestRootCommandTestSuite(t *testing.T) {

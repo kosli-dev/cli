@@ -859,6 +859,7 @@ func initialize(cmd *cobra.Command, out, errOut io.Writer) error {
 }
 
 // boolFlagAfterBinding reports the value bindFlags will leave in a bool flag.
+// Dashed flag names are unsupported: bindFlags binds their environment variables.
 func boolFlagAfterBinding(cmd *cobra.Command, v *viper.Viper, name string) bool {
 	f := cmd.Flags().Lookup(name)
 	if f == nil {
