@@ -2,15 +2,79 @@ package login
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
+	"time"
+
+	"golang.org/x/oauth2"
 )
 
-// Token returns the access token of the login stored for host, or
-// ErrNotLoggedIn when there is none. Any request it makes is made with client.
+// refreshMargin is how long before its expiry an access token is refreshed, so
+// that it does not run out while a command is still using it.
+const refreshMargin = time.Minute
+
+// Token returns an access token for host from the login stored for it,
+// refreshing the login first when its access token has expired or is about
+// to. It returns ErrNotLoggedIn when no login is stored. Any request it makes
+// is made with client.
 func Token(ctx context.Context, host string, client *http.Client) (string, error) {
 	stored, err := Load(host)
 	if err != nil {
 		return "", err
 	}
-	return stored.AccessToken, nil
+	if !stored.needsRefresh(time.Now()) {
+		return stored.AccessToken, nil
+	}
+	refreshed, err := NewFlow(host, client).Refresh(ctx, stored)
+	if err != nil {
+		return "", err
+	}
+	// The refresh token just used no longer works, so the new one is kept
+	// before anything else happens.
+	if err := Save(host, refreshed); err != nil {
+		return "", fmt.Errorf("the login was refreshed, but it could not be kept: %w", err)
+	}
+	return refreshed.AccessToken, nil
+}
+
+// needsRefresh reports whether the access token has expired, or will have
+// within refreshMargin of now. One stored with no lifetime never does.
+func (l *Login) needsRefresh(now time.Time) bool {
+	return !l.ExpiresAt.IsZero() && now.Add(refreshMargin).After(l.ExpiresAt)
+}
+
+// Refresh exchanges the refresh token of stored for a new access token and a
+// new refresh token. stored's refresh token does not work again afterwards.
+func (f *Flow) Refresh(ctx context.Context, stored *Login) (*Login, error) {
+	// Passed with no access token, so the library refreshes whatever the
+	// expiry, and the decision of when to stays with needsRefresh.
+	token, err := f.config.TokenSource(f.withClient(ctx), &oauth2.Token{RefreshToken: stored.RefreshToken}).Token()
+	if err != nil {
+		return nil, f.refreshError(ctx, err)
+	}
+	loginName, _ := token.Extra("login_name").(string)
+	if loginName == "" {
+		loginName = stored.LoginName
+	}
+	return &Login{
+		AccessToken:  token.AccessToken,
+		ExpiresAt:    token.Expiry.UTC(),
+		RefreshToken: token.RefreshToken,
+		LoginName:    loginName,
+	}, nil
+}
+
+func (f *Flow) refreshError(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ErrCancelled
+	}
+	var retrieve *oauth2.RetrieveError
+	if errors.As(err, &retrieve) {
+		return f.refused(retrieve)
+	}
+	if transport := f.transportError(err); transport != nil {
+		return transport
+	}
+	return &RefusedError{Host: f.host}
 }
