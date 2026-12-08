@@ -66,22 +66,37 @@ func (o *logoutOptions) run(ctx context.Context) error {
 	}
 
 	stored, err := login.Load(host)
-	if errors.Is(err, login.ErrNotLoggedIn) {
+	var unreadable *login.UnreadableError
+	switch {
+	case errors.Is(err, login.ErrNotLoggedIn):
 		logger.Info("Not logged in to %s.", host)
 		return nil
-	}
-	if err != nil {
+	case errors.As(err, &unreadable):
+		// There is no refresh token in it to revoke, and it is no use kept.
+		if err := login.Delete(host); err != nil {
+			return err
+		}
+		logger.Info("The login stored for %s could not be read, so it was removed without being revoked.", host)
+		return nil
+	case err != nil:
 		return err
 	}
 
 	logger.Debug("asking %s to revoke the login", host)
-	if err := login.NewFlow(host, loginHTTPClient()).Revoke(ctx, stored); err != nil {
-		return err
+	revokeErr := login.NewFlow(host, loginHTTPClient()).Revoke(ctx, stored)
+	if errors.Is(revokeErr, login.ErrCancelled) {
+		return errors.New("the logout was interrupted. Nothing was removed")
 	}
+	// Removed even when the host could not revoke it, as the person asked to
+	// log out and this machine's copy is the one they can be sure of.
 	if err := login.Delete(host); err != nil {
-		return fmt.Errorf("the login was revoked, but it could not be removed from the store: %w", err)
+		return fmt.Errorf("the login could not be removed from this machine: %w", err)
 	}
 	logger.Debug("the login for %s is no longer in the system credentials store", host)
+	if revokeErr != nil {
+		return fmt.Errorf("the login was removed from this machine, but it was not revoked (%w). "+
+			"Until it ends, a copy of it made elsewhere can still be used", revokeErr)
+	}
 	logger.Info("Logged out of %s.", host)
 	return nil
 }

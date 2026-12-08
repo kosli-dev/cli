@@ -10,6 +10,7 @@ import (
 	log "github.com/kosli-dev/cli/internal/logger"
 	"github.com/kosli-dev/cli/internal/login"
 	"github.com/kosli-dev/cli/internal/login/logintest"
+	"github.com/kosli-dev/cli/internal/security"
 	"github.com/stretchr/testify/require"
 	keyring "github.com/zalando/go-keyring"
 )
@@ -21,6 +22,8 @@ type logoutRun struct {
 	host   string
 	dryRun bool
 	debug  bool
+	// ctx defaults to one that is never done.
+	ctx context.Context
 }
 
 func (r logoutRun) do(t *testing.T) (string, error) {
@@ -37,7 +40,11 @@ func (r logoutRun) do(t *testing.T) (string, error) {
 	global = &GlobalOpts{Host: host, DryRun: r.dryRun, Debug: r.debug}
 	loginHTTPClient = func() *http.Client { return r.server.Client() }
 
-	err := new(logoutOptions).run(context.Background())
+	ctx := r.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	err := new(logoutOptions).run(ctx)
 	return output.String(), err
 }
 
@@ -62,6 +69,60 @@ func TestLogoutRevokesTheLoginAndForgetsIt(t *testing.T) {
 	require.Equal(t, "Logged out of https://kosli.example.\n", output)
 	require.Len(t, server.RevokeForms(), 1)
 	require.Equal(t, logintest.RefreshToken, server.RevokeForms()[0].Get("token"))
+	requireNothingStored(t, logintest.Host)
+}
+
+func TestLogoutThatCannotRevokeStillForgetsTheLoginAndSaysSo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer logintest.Answer
+		why    string
+	}{
+		"unreachable": {
+			answer: logintest.Unreachable("connection refused"),
+			why:    "could not reach https://kosli.example: Post \"https://kosli.example/oauth/revoke\": connection refused",
+		},
+		"refused": {
+			answer: logintest.JSON(http.StatusBadRequest, `{"error":"invalid_client"}`),
+			why:    "https://kosli.example refused the login: invalid_client",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			keyring.MockInit()
+			storeALogin(t)
+
+			output, err := logoutRun{server: logintest.Revoking(tc.answer)}.do(t)
+
+			require.Empty(t, output)
+			require.EqualError(t, err, "the login was removed from this machine, but it was not revoked ("+
+				tc.why+"). Until it ends, a copy of it made elsewhere can still be used")
+			requireNothingStored(t, logintest.Host)
+		})
+	}
+}
+
+func TestLogoutThatIsInterruptedKeepsTheLogin(t *testing.T) {
+	keyring.MockInit()
+	storeALogin(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := logoutRun{server: logintest.Revoking(logintest.Revoked), ctx: ctx}.do(t)
+
+	require.EqualError(t, err, "the logout was interrupted. Nothing was removed")
+	_, err = login.Load(logintest.Host)
+	require.NoError(t, err)
+}
+
+func TestLogoutRemovesAStoredLoginThatCannotBeRead(t *testing.T) {
+	keyring.MockInit()
+	require.NoError(t, security.SetSecretInCredentialsStore("kosli-login "+logintest.Host, "not a login"))
+	server := logintest.Revoking(logintest.Revoked)
+
+	output, err := logoutRun{server: server}.do(t)
+
+	require.NoError(t, err)
+	require.Equal(t, "The login stored for https://kosli.example could not be read, so it was removed without being revoked.\n", output)
+	require.Zero(t, server.Requests())
 	requireNothingStored(t, logintest.Host)
 }
 

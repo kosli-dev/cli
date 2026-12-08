@@ -31,6 +31,15 @@ func (e *StoreUnavailableError) Error() string {
 
 func (e *StoreUnavailableError) Unwrap() error { return e.Err }
 
+// UnreadableError reports that the entry stored for a host is not a login.
+type UnreadableError struct {
+	Host string
+}
+
+func (e *UnreadableError) Error() string {
+	return fmt.Sprintf("the login stored for %s cannot be read; run 'kosli login' again", e.Host)
+}
+
 // HostKey is the form of host that logins are stored under: the scheme and
 // host in lower case, the port as written, and no trailing slash, so that
 // https://App.Kosli.com/ and https://app.kosli.com are one login.
@@ -108,7 +117,7 @@ func Load(host string) (*Login, error) {
 	login := new(Login)
 	if err := json.Unmarshal([]byte(entry), login); err != nil {
 		// json's error can quote the text it failed on, and the text is tokens.
-		return nil, fmt.Errorf("the login stored for %s cannot be read; run 'kosli login' again", HostKey(host))
+		return nil, &UnreadableError{Host: HostKey(host)}
 	}
 	return login, nil
 }
