@@ -46,12 +46,13 @@ the race uses the newer stored login and never writes its own stale copy over it
 
 ## Plan
 
-- [ ] Slice 1: a command that needs a token and has none uses the stored login's access token for
+- [x] Slice 1: a command that needs a token and has none uses the stored login's access token for
       `--host`
-- [ ] Slice 2: refresh an expired or nearly expired access token, store the new pair; a refused
+- [x] Slice 2: refresh an expired or nearly expired access token, store the new pair; a refused
       refresh gives the #8441 message
-- [ ] Slice 3: a per-host lock around read-refresh-store, and a second read of the store on
+- [x] Slice 3: a per-host lock around read-refresh-store, and a second read of the store on
       `invalid_grant`
+- [ ] Try it against a server with the refresh grant (the next slice of #8437; not built yet)
 - [ ] Removing the stored login when the refresh is refused (kosli-dev/server#8441) (out of scope)
 
 ---
@@ -66,10 +67,51 @@ the race uses the newer stored login and never writes its own stale copy over it
 
 ## Decisions Made
 
-_No decisions recorded yet._
+- **The stored login is looked up only where a command already requires a token**, the one check
+  every authenticated command makes before running. Commands that do not authenticate (`status`,
+  `fingerprint`, `version`) never touch the credentials store, and a command never refreshes a
+  login it will not use.
+- **No credentials store is the same as no login.** Most CI runners have none, and there the
+  command fails with "--api-token is not set", exactly as before.
+- **A dry run never reads the store.** Dry run is switched on by `KOSLI_API_TOKEN=DRY_RUN`, which
+  is a token, so the stored login is never consulted and nothing is refreshed.
+- **Refresh with a minute to spare**, so that a token does not run out while a command is using
+  it. A login stored with no lifetime is never refreshed.
+- **When to refresh is decided by the CLI, not `golang.org/x/oauth2`.** The library is handed only
+  the refresh token, so it always refreshes when asked; its own 10-second margin plays no part.
+- **The lock is a file per host in the user's cache directory, held with the operating system's
+  lock** (`rogpeppe/go-internal/lockedfile`, the Go toolchain's own, already in the module graph).
+  A process that dies lets go of it, and nobody else can take it first, as they could in a shared
+  temp directory. If it cannot be taken, the command goes on without it and relies on the second
+  read and the server's grace period.
+- **A command that lost the race never writes to the store.** On `invalid_grant` it reads the store
+  again and uses a newer login if one is there and still good; otherwise the login has ended.
+- **The ended-login message is #8441's, in lower case and with no full stop**, to satisfy the
+  linter's rules for error strings: "your Kosli login has expired. Run `kosli login`". A host other
+  than the default is named with `--host`, because a bare `kosli login` would log in to the
+  default one.
+- **Removing the stored login when the refresh is refused is left to #8441**, which asks for it;
+  `internal/security` still has no delete.
+
+---
+
+## Open Questions
+
+- **A retried refresh can end a login.** `--max-api-retries` retries a refresh whose answer was
+  lost; if the server had already used the token, the retry is refused. The server's 30-second
+  grace period covers this. Should a refresh be sent once only?
+- **The expired-login error is followed by the command's usage line**, because the 116 call sites
+  of the token check turn the error into a string and append usage. Worth changing in #8441,
+  which owns the message.
+- **`--api-token`'s help says nothing about `kosli login`.** Left alone while `kosli login` is
+  hidden.
 
 ---
 
 ## Next Steps
 
-- [ ] Slice 1
+- [ ] Review the commits on `8439-use-stored-login`
+- [ ] Run `make test_integration` where `KOSLI_API_TOKEN_PROD` and `OAUTH_SIGNING_KEY` are set
+      (not run in the session that wrote this; the login and stored-login tests, `-race` on
+      `internal/login`, `make lint` and cross-compiling for linux, windows and darwin all pass)
+- [ ] When #8437's refresh grant lands, try the "Done when" list by hand against `make demo`
