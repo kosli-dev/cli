@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/kosli-dev/cli/internal/docgen"
@@ -825,13 +826,17 @@ func initialize(cmd *cobra.Command, out, errOut io.Writer) error {
 	// because nothing fails if the two drift apart.
 	v.AutomaticEnv()
 
+	// bindFlags logs warnings, so the logger needs quiet and debug before it runs.
+	debug := boolFlagAfterBinding(cmd, v, "debug")
+	quiet := boolFlagAfterBinding(cmd, v, "quiet")
+	logger.DebugEnabled = debug
+	logger.QuietEnabled = quiet && !debug
+
 	// Bind the current command's flags to viper
 	if err := bindFlags(cmd, v); err != nil {
 		return err
 	}
 
-	// re-assign debug after binding flags to config or env vars as it may have
-	// a different value now
 	logger.DebugEnabled = global.Debug
 	logger.QuietEnabled = global.Quiet && !global.Debug
 	if global.Quiet && global.Debug {
@@ -851,6 +856,20 @@ func initialize(cmd *cobra.Command, out, errOut io.Writer) error {
 	}
 
 	return nil
+}
+
+// boolFlagAfterBinding reports the value bindFlags will leave in a bool flag.
+func boolFlagAfterBinding(cmd *cobra.Command, v *viper.Viper, name string) bool {
+	f := cmd.Flags().Lookup(name)
+	if f == nil {
+		return false
+	}
+	value := f.Value.String()
+	if !f.Changed && v.IsSet(name) {
+		value = fmt.Sprintf("%v", v.Get(name))
+	}
+	enabled, err := strconv.ParseBool(value)
+	return err == nil && enabled
 }
 
 // configValueSource names where a flag's value came from, so that a failure to
