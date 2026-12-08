@@ -61,7 +61,7 @@ the race uses the newer stored login and never writes its own stale copy over it
 
 | Branch | PR | Status |
 |--------|----|--------|
-| `8439-use-stored-login` | — | in progress |
+| `8439-use-stored-login` | kosli-dev/cli#1467 | open |
 
 ---
 
