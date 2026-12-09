@@ -218,6 +218,7 @@ func TestACommandWhoseRefreshIsRefusedForAnotherReasonSaysTheLoginIsKept(t *test
 	require.ErrorContains(t, err, "your Kosli login could not be refreshed, and is kept: ")
 	require.ErrorContains(t, err, "invalid_client")
 	require.NotContains(t, err.Error(), "expired")
+	require.NotContains(t, err.Error(), "Usage:")
 
 	stored, err := login.Load(server.URL)
 	require.NoError(t, err)
