@@ -201,3 +201,21 @@ func TestACommandWhoseRefreshReachesNoServerSaysSoAndKeepsTheLogin(t *testing.T)
 	require.NoError(t, err)
 	require.Equal(t, expired, stored, "the login is kept")
 }
+
+func TestACommandWhoseRefreshIsRefusedForAnotherReasonSaysTheLoginIsKept(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliStandIn(t)
+	expired := storedLoginFor(server.URL, "expired-access-token")
+	expired.ExpiresAt = time.Now().Add(-time.Minute).UTC()
+	require.NoError(t, login.Save(server.URL, expired))
+	withTokenEndpoint(t, logintest.Refreshing(logintest.OAuthError("invalid_client")))
+
+	_, err := listEnvironments(t, server.URL, "")
+	require.ErrorContains(t, err, "your Kosli login could not be refreshed, and is kept: ")
+	require.ErrorContains(t, err, "invalid_client")
+	require.NotContains(t, err.Error(), "expired")
+
+	stored, err := login.Load(server.URL)
+	require.NoError(t, err)
+	require.Equal(t, expired, stored, "the login is kept")
+}
