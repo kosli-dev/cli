@@ -129,15 +129,14 @@ func TestARefreshKeepsWhoLoggedIn(t *testing.T) {
 	require.Equal(t, aLogin().LoginName, stored.LoginName)
 }
 
-func TestARefusedRefreshHasEndedTheLoginAndLeavesTheStoreAsItWas(t *testing.T) {
-	before := storedLogin(t, -time.Minute)
+func TestARefusedRefreshHasEndedTheLoginAndRemovesIt(t *testing.T) {
+	storedLogin(t, -time.Minute)
 
 	_, err := Token(context.Background(), logintest.Host, logintest.Refreshing(logintest.OAuthError("invalid_grant")).Client())
 	require.ErrorIs(t, err, ErrLoginEnded)
 
-	stored, err := Load(logintest.Host)
-	require.NoError(t, err)
-	require.Equal(t, before, stored)
+	_, err = Load(logintest.Host)
+	require.ErrorIs(t, err, ErrNotLoggedIn)
 }
 
 func TestAnExpiredLoginWithNoRefreshTokenHasEndedWithoutAskingTheServer(t *testing.T) {

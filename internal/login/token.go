@@ -66,10 +66,20 @@ func Token(ctx context.Context, host string, client *http.Client) (string, error
 }
 
 // newerToken returns the access token of a login stored for host since stale
-// was read, or ErrLoginEnded when there is none.
+// was read, or ErrLoginEnded when there is none. When stale is still the one
+// stored, it is removed: it can never be refreshed again.
 func newerToken(host string, stale *Login) (string, error) {
 	latest, err := Load(host)
-	if err != nil || latest.RefreshToken == stale.RefreshToken || latest.needsRefresh(time.Now()) {
+	if err != nil {
+		return "", ErrLoginEnded
+	}
+	if latest.RefreshToken == stale.RefreshToken {
+		// Failing to remove it changes nothing for this command, and the next
+		// one finds the login ended in the same way.
+		_ = Delete(host)
+		return "", ErrLoginEnded
+	}
+	if latest.needsRefresh(time.Now()) {
 		return "", ErrLoginEnded
 	}
 	return latest.AccessToken, nil
