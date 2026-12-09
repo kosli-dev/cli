@@ -129,15 +129,14 @@ func TestARefreshKeepsWhoLoggedIn(t *testing.T) {
 	require.Equal(t, aLogin().LoginName, stored.LoginName)
 }
 
-func TestARefusedRefreshHasEndedTheLoginAndLeavesTheStoreAsItWas(t *testing.T) {
-	before := storedLogin(t, -time.Minute)
+func TestARefusedRefreshHasEndedTheLoginAndRemovesIt(t *testing.T) {
+	storedLogin(t, -time.Minute)
 
 	_, err := Token(context.Background(), logintest.Host, logintest.Refreshing(logintest.OAuthError("invalid_grant")).Client())
 	require.ErrorIs(t, err, ErrLoginEnded)
 
-	stored, err := Load(logintest.Host)
-	require.NoError(t, err)
-	require.Equal(t, before, stored)
+	_, err = Load(logintest.Host)
+	require.ErrorIs(t, err, ErrNotLoggedIn)
 }
 
 func TestAnExpiredLoginWithNoRefreshTokenHasEndedWithoutAskingTheServer(t *testing.T) {
@@ -151,6 +150,27 @@ func TestAnExpiredLoginWithNoRefreshTokenHasEndedWithoutAskingTheServer(t *testi
 	_, err := Token(context.Background(), logintest.Host, server.Client())
 	require.ErrorIs(t, err, ErrLoginEnded)
 	require.Zero(t, server.Requests())
+
+	_, err = Load(logintest.Host)
+	require.ErrorIs(t, err, ErrNotLoggedIn)
+}
+
+// undeletableStore is a credentials store that reads and writes, and refuses
+// to delete.
+type undeletableStore struct{ systemStore }
+
+func (undeletableStore) delete(string) error {
+	return errors.New("the keychain is locked")
+}
+
+func TestARefusedRefreshOfALoginThatCannotBeRemovedHasStillEnded(t *testing.T) {
+	storedLogin(t, -time.Minute)
+	original := credentials
+	credentials = undeletableStore{}
+	t.Cleanup(func() { credentials = original })
+
+	_, err := Token(context.Background(), logintest.Host, logintest.Refreshing(logintest.OAuthError("invalid_grant")).Client())
+	require.ErrorIs(t, err, ErrLoginEnded)
 }
 
 func TestARefreshThatReachesNoServerKeepsTheLogin(t *testing.T) {

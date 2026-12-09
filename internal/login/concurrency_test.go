@@ -119,6 +119,35 @@ func TestARefusedRefreshWithTheStoreUnchangedHasEnded(t *testing.T) {
 	require.ErrorIs(t, err, ErrLoginEnded)
 }
 
+func TestWithNoLockARefusedRefreshLeavesTheLoginForALockedRefreshToRemove(t *testing.T) {
+	concurrently(t)
+	lockDir = func() (string, error) { return filepath.Join(t.TempDir(), "missing", "\x00"), nil }
+	before := storedLogin(t, -time.Minute)
+
+	_, err := Token(context.Background(), logintest.Host, logintest.NewRotating("a-refresh-token-this-login-never-had").Client())
+	require.ErrorIs(t, err, ErrLoginEnded)
+
+	stored, err := Load(logintest.Host)
+	require.NoError(t, err)
+	require.Equal(t, before, stored, "with no lock, a login stored after the second read could be the one removed")
+}
+
+func TestWithNoLockARefusedRefreshLeavesANewerLoginStored(t *testing.T) {
+	concurrently(t)
+	lockDir = func() (string, error) { return filepath.Join(t.TempDir(), "missing", "\x00"), nil }
+	storedLogin(t, -time.Minute)
+	newer := &Login{AccessToken: "newer-access-token", RefreshToken: "newer-refresh-token", ExpiresAt: time.Now().Add(-time.Minute).UTC()}
+	server := logintest.NewRotating("a-refresh-token-this-login-never-had")
+	server.BeforeRefresh = func() { require.NoError(t, Save(logintest.Host, newer)) }
+
+	_, err := Token(context.Background(), logintest.Host, server.Client())
+	require.ErrorIs(t, err, ErrLoginEnded)
+
+	stored, err := Load(logintest.Host)
+	require.NoError(t, err)
+	require.Equal(t, newer, stored, "only the login that was refused is removed")
+}
+
 func TestALoginThatFinishesDuringARefreshIsNotWrittenOver(t *testing.T) {
 	concurrently(t)
 	storedLogin(t, -time.Minute)
