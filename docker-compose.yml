@@ -17,7 +17,7 @@ services:
       s3-init:
         condition: service_completed_successfully
     image: ${KOSLI_SERVER_IMAGE}
-    platform: linux/amd64
+    platform: ${KOSLI_SERVER_PLATFORM:-linux/amd64}
     command: /app/src/documentdb/wait_till_ready_or_raise.py
     container_name: cli_kosli_server-index
     read_only: true
@@ -40,7 +40,7 @@ services:
       server-index:
         condition: service_completed_successfully
     image: ${KOSLI_SERVER_IMAGE}
-    platform: linux/amd64
+    platform: ${KOSLI_SERVER_PLATFORM:-linux/amd64}
     env_file: [ "./mongo/mongo.env" ]
     environment:
       KOSLI_HOSTNAME: localhost
