@@ -50,7 +50,7 @@ func Token(ctx context.Context, host string, client *http.Client) (string, error
 		// Where no lock could be taken, or the store is shared by machines
 		// that cannot share one, another process may have refreshed first.
 		// What it stored is used, and is not written over.
-		return newerToken(host, stored)
+		return newerToken(host, stored, lockErr == nil)
 	}
 	if err != nil {
 		return "", err
@@ -67,16 +67,21 @@ func Token(ctx context.Context, host string, client *http.Client) (string, error
 
 // newerToken returns the access token of a login stored for host since stale
 // was read, or ErrLoginEnded when there is none. When stale is still the one
-// stored, it is removed: it can never be refreshed again.
-func newerToken(host string, stale *Login) (string, error) {
+// stored and the host's lock is held, it is removed: it can never be
+// refreshed again.
+func newerToken(host string, stale *Login, locked bool) (string, error) {
 	latest, err := Load(host)
 	if err != nil {
 		return "", ErrLoginEnded
 	}
 	if latest.RefreshToken == stale.RefreshToken {
-		// Failing to remove it changes nothing for this command, and the next
-		// one finds the login ended in the same way.
-		_ = Delete(host)
+		// Without the lock, a login stored after the read above would be the
+		// one removed. The ended one is left for a command that holds it.
+		// Failing to remove it changes nothing for this command either, and
+		// the next one finds the login ended in the same way.
+		if locked {
+			_ = Delete(host)
+		}
 		return "", ErrLoginEnded
 	}
 	if latest.needsRefresh(time.Now()) {

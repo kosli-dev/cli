@@ -119,6 +119,19 @@ func TestARefusedRefreshWithTheStoreUnchangedHasEnded(t *testing.T) {
 	require.ErrorIs(t, err, ErrLoginEnded)
 }
 
+func TestWithNoLockARefusedRefreshLeavesTheLoginForALockedRefreshToRemove(t *testing.T) {
+	concurrently(t)
+	lockDir = func() (string, error) { return filepath.Join(t.TempDir(), "missing", "\x00"), nil }
+	before := storedLogin(t, -time.Minute)
+
+	_, err := Token(context.Background(), logintest.Host, logintest.NewRotating("a-refresh-token-this-login-never-had").Client())
+	require.ErrorIs(t, err, ErrLoginEnded)
+
+	stored, err := Load(logintest.Host)
+	require.NoError(t, err)
+	require.Equal(t, before, stored, "with no lock, a login stored after the second read could be the one removed")
+}
+
 func TestWithNoLockARefusedRefreshLeavesANewerLoginStored(t *testing.T) {
 	concurrently(t)
 	lockDir = func() (string, error) { return filepath.Join(t.TempDir(), "missing", "\x00"), nil }
