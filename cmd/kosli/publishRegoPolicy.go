@@ -24,8 +24,9 @@ Only an org admin can publish.
 ^--path^ takes a Rego file or a directory on this machine, and can be given
 more than once, so a policy and a shared library are published together from
 wherever each is kept. Every ^--path^ joins one bundle, by the same rules as
-^kosli evaluate policy --path^: files in dot-directories are left out, and the
-bundle can hold at most 100 files and 1 MiB.
+^kosli evaluate policy --path^: files in dot-directories are left out, a link
+that leads outside a directory is refused, and the bundle can hold at most 100
+files and 1 MiB.
 
 Each publish stores the next version, with ^--comment^ kept on it. A change to
 the files or to ^--input-schema^ makes a new version. When the files and the

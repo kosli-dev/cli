@@ -35,7 +35,8 @@ so a policy and a shared library are sent together from wherever each is kept.
 Every ` + "`--path`" + ` joins one bundle. A file is keyed by its own name, and a file
 in a directory by its path relative to that directory. Files in dot-directories,
 such as ` + "`.git`" + `, are left out; every other file travels, so notes such as
-` + "`README.md`" + ` stay with the policy.
+` + "`README.md`" + ` stay with the policy. Only the directory's own files travel: a
+link that leads outside it is refused, as is anything that is not a regular file.
 
 Of what travels, the evaluator loads only:
   - Rego modules: ` + "`*.rego`" + `, other than tests (` + "`*_test.rego`" + `). Modules import

@@ -607,32 +607,37 @@ func policyBundleFiles(ref string) (map[string]string, error) {
 
 // policyDirectory collects every file below root outside a dot-directory,
 // keyed by its path relative to it. Files the evaluator does not load still
-// travel, so a policy's notes stay with it.
+// travel, so a policy's notes stay with it. Reads go through an os.Root, so a
+// link is followed only to a file inside root: the directory may come from a
+// checkout its sender did not write, and what leaves this machine must be what
+// they pointed at.
 func policyDirectory(root string) (map[string]string, error) {
+	confined, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read policy directory: %w", err)
+	}
+	defer func() { _ = confined.Close() }()
+
 	files := map[string]string{}
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+	err = fs.WalkDir(confined.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if entry.IsDir() {
 			// .git and .github belong to the repository a policy is kept in,
 			// not to the policy.
-			if path != root && strings.HasPrefix(entry.Name(), ".") {
-				return filepath.SkipDir
+			if name != "." && strings.HasPrefix(entry.Name(), ".") {
+				return fs.SkipDir
 			}
 			return nil
 		}
-		source, err := os.ReadFile(path)
-		if err != nil {
-			return fmt.Errorf("failed to read policy file: %w", err)
-		}
-		name, err := filepath.Rel(root, path)
+		source, err := policyDirectoryFile(confined, root, name, entry)
 		if err != nil {
 			return err
 		}
-		// Relative paths reach the API spelled one way, whatever this machine
-		// spells them with.
-		files[filepath.ToSlash(name)] = string(source)
+		// fs.WalkDir names are slash-separated on every platform, which is how
+		// relative paths reach the API.
+		files[name] = source
 		return nil
 	})
 	if err != nil {
@@ -644,6 +649,50 @@ func policyDirectory(root string) (map[string]string, error) {
 		return nil, fmt.Errorf("no file found under %s", root)
 	}
 	return files, nil
+}
+
+func policyDirectoryFile(confined *os.Root, root, name string, entry fs.DirEntry) (string, error) {
+	file, err := confined.OpenFile(name, policyFileOpenFlags, 0)
+	if err != nil {
+		switch {
+		case entry.Type().IsRegular():
+			return "", fmt.Errorf("failed to read policy file: %w", err)
+		case errors.Is(err, fs.ErrNotExist):
+			return "", fmt.Errorf("policy file %s is a link to a file that does not exist", name)
+		default:
+			return "", fmt.Errorf("policy file %s cannot be followed to a file inside --path %s: %w", name, root, err)
+		}
+	}
+	defer func() { _ = file.Close() }()
+
+	// Asked of the open file, not of its name, so it describes what is read
+	// even if the name is pointed elsewhere in the meantime.
+	info, err := file.Stat()
+	if err != nil {
+		return "", fmt.Errorf("failed to read policy file: %w", err)
+	}
+	if info.IsDir() {
+		return "", fmt.Errorf("policy file %s is a link to a directory, which is not followed: "+
+			"the directory's files are sent under their own paths", name)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("policy file %s is not a regular file, so it cannot be sent", name)
+	}
+	if info.Size() > serverPolicyMaxBytes {
+		return "", fmt.Errorf("policy file %s is %d bytes, over the %d byte limit of a policy bundle",
+			name, info.Size(), serverPolicyMaxBytes)
+	}
+
+	// A file can grow after its size is read.
+	source, err := io.ReadAll(io.LimitReader(file, serverPolicyMaxBytes+1))
+	if err != nil {
+		return "", fmt.Errorf("failed to read policy file: %w", err)
+	}
+	if len(source) > serverPolicyMaxBytes {
+		return "", fmt.Errorf("policy file %s is over the %d byte limit of a policy bundle",
+			name, serverPolicyMaxBytes)
+	}
+	return string(source), nil
 }
 
 // policyBundleKey names the policy inside the uploaded bundle. Only the base
