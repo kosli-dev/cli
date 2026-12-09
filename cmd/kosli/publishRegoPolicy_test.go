@@ -118,6 +118,13 @@ func (suite *PublishRegoPolicyCommandTestSuite) TestItIsListedInHelp() {
 	require.Contains(suite.T(), combined, publishDesc)
 }
 
+func (suite *PublishRegoPolicyCommandTestSuite) TestTheHelpSaysALinkLeavingADirectoryIsRefused() {
+	_, help, _, _, err := executeCommandC("publish rego-policy --help")
+
+	require.NoError(suite.T(), err)
+	require.Contains(suite.T(), help, "link\nthat leads outside a directory is refused")
+}
+
 func (suite *PublishRegoPolicyCommandTestSuite) TestItIsNoLongerACreateCommand() {
 	root, err := newRootCmd(io.Discard, io.Discard, nil)
 	require.NoError(suite.T(), err)
@@ -193,6 +200,25 @@ func (suite *PublishRegoPolicyCommandTestSuite) TestADirectoryTravelsKeyedByRela
 		"lib/helpers.rego": "package lib\n",
 	}, fake.published[0]["files"])
 	require.Equal(suite.T(), "trails", fake.published[0]["input_schema"])
+}
+
+// A published version is kept and can be read back by the whole org, so what a
+// link points at outside the directory must not become part of one.
+func (suite *PublishRegoPolicyCommandTestSuite) TestALinkLeavingTheDirectoryIsRefused() {
+	outside := suite.T().TempDir()
+	require.NoError(suite.T(), os.WriteFile(filepath.Join(outside, "secret.env"), []byte("TOKEN=x\n"), 0o644))
+	dir := suite.T().TempDir()
+	require.NoError(suite.T(), os.WriteFile(filepath.Join(dir, "policy.rego"), []byte("package policy\n"), 0o644))
+	symlink(suite.T(), filepath.Join(outside, "secret.env"), filepath.Join(dir, "notes.txt"))
+	server, fake := newFakeRegoPolicies(suite.T(), regoPolicyValid)
+
+	_, _, _, _, err := executeCommandC(suite.publishCmd(server.URL,
+		"pr-approved --path "+dir+" --input-schema trails"))
+
+	require.Error(suite.T(), err)
+	require.Contains(suite.T(), err.Error(), "notes.txt")
+	require.Contains(suite.T(), err.Error(), "inside --path "+dir)
+	require.Empty(suite.T(), fake.published)
 }
 
 // A policy and a library kept elsewhere are published as one version.
