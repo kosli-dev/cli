@@ -46,11 +46,6 @@ To generate docs for a specific command:
 To run the tests you need to set the env-var `KOSLI_API_TOKEN_PROD`
 to an api-token (with reader rights), for the `kosli` Org on https://app.kosli.com
 
-You also need `OAUTH_SIGNING_KEY` set to a test-only RSA private key in JWK set
-format (`{"keys":[{"kty":"RSA","alg":"RS256","use":"sig",...}]}`). The local
-Kosli server refuses to start without it. CI reads it from the
-`OAUTH_SIGNING_KEY` secret.
-
 To run all tests except the too slow ones:
 `make test_integration`
 

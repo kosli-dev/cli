@@ -35,7 +35,7 @@ make test_integration_full                         # Run ALL tests including slo
 make test_integration_single TARGET=TestSuiteName  # Run a single test suite
 ```
 
-Some tests are skipped without these env vars: `KOSLI_GITHUB_TOKEN`, `KOSLI_GITLAB_TOKEN`, `KOSLI_BITBUCKET_ACCESS_TOKEN`, `KOSLI_AZURE_TOKEN`, `KOSLI_SONAR_API_TOKEN`. Running any tests requires `KOSLI_API_TOKEN_PROD` (reader rights for the `kosli` org on app.kosli.com) and `OAUTH_SIGNING_KEY` (a test-only RSA JWK set the local server signs tokens with; CI reads it from the `OAUTH_SIGNING_KEY` secret).
+Some tests are skipped without these env vars: `KOSLI_GITHUB_TOKEN`, `KOSLI_GITLAB_TOKEN`, `KOSLI_BITBUCKET_ACCESS_TOKEN`, `KOSLI_AZURE_TOKEN`, `KOSLI_SONAR_API_TOKEN`. Running any tests requires `KOSLI_API_TOKEN_PROD` (reader rights for the `kosli` org on app.kosli.com).
 
 ## Architecture
 

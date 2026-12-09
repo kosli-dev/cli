@@ -26,3 +26,7 @@ exclude:
     # certificates and DSSE signatures, which sign with ECDSA.
     - internal/intoto/fixtures_test.go
     - internal/intoto/verify_test.go
+    # Accepted risk: the same rule flags the RSA key this script generates for
+    # the local test server. The server signs with joserfc, which has no ML-DSA
+    # yet (https://github.com/authlib/joserfc/issues/131).
+    - server-scripts/generate_oauth_signing_key.py

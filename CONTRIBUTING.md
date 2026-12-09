@@ -28,8 +28,6 @@ KOSLI_SONAR_API_TOKEN
 
 Additionally authentication is necessary to run some tests. See https://github.com/kosli-dev/knowledge-base.
 
-The local Kosli server needs `OAUTH_SIGNING_KEY` set to a test-only RSA private key in JWK set format to start. See the [dev guide](dev-guide.md#running-the-tests).
-
 ## Releases
 
 The version number is not generated automatically and must be decided manually.

@@ -65,8 +65,6 @@ on:
         required: true
       sonarqube_token:
         required: true
-      oauth_signing_key:
-        required: true
 
 
 jobs:
@@ -231,7 +229,6 @@ jobs:
         KOSLI_SONAR_API_TOKEN: ${{ secrets.sonarqube_token }}
         KOSLI_API_TOKEN_PROD: ${{ secrets.kosli_querying_api_token }}
         GH_TOKEN: ${{ secrets.github_access_token }}  # sonar tests download artifacts from cyber-dojo/differ
-        OAUTH_SIGNING_KEY: ${{ secrets.oauth_signing_key }}
       run: |
         # some tests use git operations, therefore the git author on the CI VM needs to be set
         git config --global user.name "John Doe"
