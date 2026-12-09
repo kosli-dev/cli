@@ -34,9 +34,9 @@ for the linter), naming `--host` for a host other than the default. See
 
 ## Plan
 
-- [x] Slice 1: a refused refresh removes the stored login
-- [x] Slice 2: a server that cannot be reached during a refresh is reported as that, and the login kept
-- [ ] Slice 3: the expired-login message is not followed by the command's usage line
+- [x] Slice 1: a refused refresh removes the stored login (PR #1480)
+- [x] Slice 2: a server that cannot be reached during a refresh is reported as that, and the login kept (PR #1480)
+- [ ] Slice 3: the expired-login message is not followed by the command's usage line (PR #1481)
 - [ ] Slice 4: a 403 from the org and a rejected `--api-token` keep the server's message
 
 ---
@@ -45,7 +45,8 @@ for the linter), naming `--host` for a host other than the default. See
 
 | Branch | PR | Status |
 |--------|----|--------|
-| `8441-login-expired` | — | in progress |
+| `8441-login-expired` | kosli-dev/cli#1480 | open |
+| `8441-login-error-without-usage` | kosli-dev/cli#1481 | open (stacked on #1480) |
 
 ---
 
@@ -65,13 +66,14 @@ for the linter), naming `--host` for a host other than the default. See
 - **Any failure to read the store after a refused refresh is still reported as an expired login.**
   The refused login has ended either way; only a newer login that cannot be read could be lost,
   and saying "your keychain is locked" would not tell the person to log in again.
+- **Any error from using the stored login is shown without the command's usage line**, since no flag
+  of the command would fix it; the token check's other errors, such as "--api-token is not set",
+  keep it.
 
 ---
 
 ## Next Steps
 
-- [ ] Slice 3: drop the usage line after the expired-login message (91 callers of the token check
-      all wrap its error with the usage line)
 - [ ] Slice 4: check what a 403 from #8483 and a 401 for a rejected `--api-token` print today
 
 ---
