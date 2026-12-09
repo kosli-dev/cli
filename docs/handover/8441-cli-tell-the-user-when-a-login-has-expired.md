@@ -34,8 +34,8 @@ for the linter), naming `--host` for a host other than the default. See
 
 ## Plan
 
-- [ ] Slice 1: a refused refresh removes the stored login
-- [ ] Slice 2: a server that cannot be reached during a refresh is reported as that, and the login kept
+- [x] Slice 1: a refused refresh removes the stored login
+- [x] Slice 2: a server that cannot be reached during a refresh is reported as that, and the login kept
 - [ ] Slice 3: the expired-login message is not followed by the command's usage line
 - [ ] Slice 4: a 403 from the org and a rejected `--api-token` keep the server's message
 
@@ -51,10 +51,26 @@ for the linter), naming `--host` for a host other than the default. See
 
 ## Decisions Made
 
-_No decisions recorded yet._
+- **Only the login that was refused is removed.** If another process stored a newer login while
+  the refresh was under way, it is left alone, even when it too needs refreshing: it is not known
+  to have ended.
+- **A login that cannot be removed has still ended.** The command reports the expired login
+  either way; the next command finds the login ended in the same way and tries again.
+- **A refresh that reached no server says the login was kept**, so the person knows to retry rather
+  than log in again.
 
 ---
 
 ## Next Steps
 
-- [ ] Slice 1: remove the stored login when the refresh is refused
+- [ ] Slice 3: drop the usage line after the expired-login message (91 callers of the token check
+      all wrap its error with the usage line)
+- [ ] Slice 4: check what a 403 from #8483 and a 401 for a rejected `--api-token` print today
+
+---
+
+## Open Questions
+
+- **A 401 on an API call made with the stored login's access token** is not covered by the issue's
+  "Done when": access tokens are not stored or revocable, so it should be rare. Should it give the
+  expired-login message?
