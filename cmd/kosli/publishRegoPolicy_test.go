@@ -217,7 +217,7 @@ func (suite *PublishRegoPolicyCommandTestSuite) TestALinkLeavingTheDirectoryIsRe
 
 	require.Error(suite.T(), err)
 	require.Contains(suite.T(), err.Error(), "notes.txt")
-	require.Contains(suite.T(), err.Error(), "inside --path "+dir)
+	require.Contains(suite.T(), err.Error(), "cannot be followed to a file inside --path "+dir)
 	require.Empty(suite.T(), fake.published)
 }
 

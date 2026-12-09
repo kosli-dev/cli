@@ -828,32 +828,52 @@ func symlink(t *testing.T, target, link string) {
 // A directory is sent as its own files: a link out of it would send whatever
 // it points at, which whoever chose the directory never chose.
 func (suite *EvaluatePolicyCommandTestSuite) TestALinkLeavingTheDirectoryIsRefused() {
-	outside := suite.T().TempDir()
-	writeFile(suite.T(), filepath.Join(outside, "secret.env"), "TOKEN=not-for-kosli\n")
-	writeFile(suite.T(), filepath.Join(outside, "lib", "helpers.rego"), "package lib\n")
-
-	for _, test := range []struct{ name, target, link string }{
-		{"a relative link to a file", filepath.Join("..", filepath.Base(outside), "secret.env"), "notes.txt"},
-		{"an absolute link to a file", filepath.Join(outside, "secret.env"), "notes.rego"},
-		{"a link to a directory", filepath.Join(outside, "lib"), "lib"},
-		{"a link in a subdirectory", filepath.Join(outside, "secret.env"), filepath.Join("docs", "notes.txt")},
+	for _, test := range []struct {
+		name   string
+		target func(outside string) string
+		link   string
+	}{
+		{"a relative link to a file",
+			func(string) string { return filepath.Join("..", "outside", "secret.env") }, "notes.txt"},
+		{"an absolute link to a file",
+			func(outside string) string { return filepath.Join(outside, "secret.env") }, "notes.rego"},
+		{"a link to a directory",
+			func(outside string) string { return filepath.Join(outside, "lib") }, "lib"},
+		{"a link in a subdirectory",
+			func(outside string) string { return filepath.Join(outside, "secret.env") }, filepath.Join("docs", "notes.txt")},
 	} {
 		suite.Run(test.name, func() {
-			directory := filepath.Join(filepath.Dir(outside), "policy-"+filepath.Base(suite.T().TempDir()))
-			suite.T().Cleanup(func() { _ = os.RemoveAll(directory) })
+			parent := suite.T().TempDir()
+			outside, directory := filepath.Join(parent, "outside"), filepath.Join(parent, "policy")
+			writeFile(suite.T(), filepath.Join(outside, "secret.env"), "TOKEN=not-for-kosli\n")
+			writeFile(suite.T(), filepath.Join(outside, "lib", "helpers.rego"), "package lib\n")
 			writeFile(suite.T(), filepath.Join(directory, "policy.rego"), "package policy\n")
 			require.NoError(suite.T(), os.MkdirAll(filepath.Dir(filepath.Join(directory, test.link)), 0755))
-			symlink(suite.T(), test.target, filepath.Join(directory, test.link))
+			symlink(suite.T(), test.target(outside), filepath.Join(directory, test.link))
 			server, fake := newFakeEvaluations(suite.T(), verdictAllowed)
 
 			_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, directory))
 
 			require.Error(suite.T(), err)
 			require.Contains(suite.T(), err.Error(), filepath.ToSlash(test.link))
-			require.Contains(suite.T(), err.Error(), "inside --path "+directory)
+			require.Contains(suite.T(), err.Error(), "cannot be followed to a file inside --path "+directory)
 			require.Empty(suite.T(), fake.created, "refused here, so nothing is sent")
 		})
 	}
+}
+
+// A link to nothing leaves nowhere, so it is not reported as one that does.
+func (suite *EvaluatePolicyCommandTestSuite) TestADanglingLinkIsNamedAsOne() {
+	directory := suite.T().TempDir()
+	writeFile(suite.T(), filepath.Join(directory, "policy.rego"), "package policy\n")
+	symlink(suite.T(), filepath.Join("docs", "missing.md"), filepath.Join(directory, "README.md"))
+	server, fake := newFakeEvaluations(suite.T(), verdictAllowed)
+
+	_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, directory))
+
+	require.Error(suite.T(), err)
+	require.Equal(suite.T(), "policy file README.md is a link to a file that does not exist", err.Error())
+	require.Empty(suite.T(), fake.created)
 }
 
 func (suite *EvaluatePolicyCommandTestSuite) TestALinkStayingInsideTheDirectoryTravels() {

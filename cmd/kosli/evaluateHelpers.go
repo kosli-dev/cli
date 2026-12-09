@@ -652,13 +652,23 @@ func policyDirectory(root string) (map[string]string, error) {
 }
 
 func policyDirectoryFile(confined *os.Root, root, name string, entry fs.DirEntry) (string, error) {
-	// Stat follows a link, and is asked before the file is opened because
-	// opening a named pipe blocks until something writes to it.
-	info, err := confined.Stat(name)
+	file, err := confined.OpenFile(name, policyFileOpenFlags, 0)
 	if err != nil {
-		if !entry.Type().IsRegular() {
-			return "", fmt.Errorf("policy file %s does not lead to a file inside --path %s: %w", name, root, err)
+		switch {
+		case entry.Type().IsRegular():
+			return "", fmt.Errorf("failed to read policy file: %w", err)
+		case errors.Is(err, fs.ErrNotExist):
+			return "", fmt.Errorf("policy file %s is a link to a file that does not exist", name)
+		default:
+			return "", fmt.Errorf("policy file %s cannot be followed to a file inside --path %s: %w", name, root, err)
 		}
+	}
+	defer func() { _ = file.Close() }()
+
+	// Asked of the open file, not of its name, so it describes what is read
+	// even if the name is pointed elsewhere in the meantime.
+	info, err := file.Stat()
+	if err != nil {
 		return "", fmt.Errorf("failed to read policy file: %w", err)
 	}
 	if !info.Mode().IsRegular() {
@@ -669,12 +679,7 @@ func policyDirectoryFile(confined *os.Root, root, name string, entry fs.DirEntry
 			name, info.Size(), serverPolicyMaxBytes)
 	}
 
-	file, err := confined.Open(name)
-	if err != nil {
-		return "", fmt.Errorf("failed to read policy file: %w", err)
-	}
-	defer func() { _ = file.Close() }()
-	// The size above is what the file was, not what it is by the time it is read.
+	// A file can grow after its size is read.
 	source, err := io.ReadAll(io.LimitReader(file, serverPolicyMaxBytes+1))
 	if err != nil {
 		return "", fmt.Errorf("failed to read policy file: %w", err)
