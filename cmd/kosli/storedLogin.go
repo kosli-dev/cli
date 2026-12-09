@@ -15,6 +15,7 @@ import (
 func useStoredLogin(global *GlobalOpts) error {
 	token, err := login.Token(context.Background(), global.Host, loginHTTPClient())
 	var unavailable *login.StoreUnavailableError
+	var unreachable *login.UnreachableError
 	switch {
 	case errors.Is(err, login.ErrNotLoggedIn):
 		return nil
@@ -23,6 +24,8 @@ func useStoredLogin(global *GlobalOpts) error {
 		return nil
 	case errors.Is(err, login.ErrLoginEnded):
 		return loginExpiredError(global.Host)
+	case errors.As(err, &unreachable):
+		return fmt.Errorf("your Kosli login could not be refreshed, and is kept: %w", err)
 	case err != nil:
 		return err
 	}

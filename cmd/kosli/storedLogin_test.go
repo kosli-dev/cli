@@ -182,3 +182,22 @@ func TestADryRunNeitherReadsNorRefreshesTheStoredLogin(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, expired, stored)
 }
+
+func TestACommandWhoseRefreshReachesNoServerSaysSoAndKeepsTheLogin(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliStandIn(t)
+	expired := storedLoginFor(server.URL, "expired-access-token")
+	expired.ExpiresAt = time.Now().Add(-time.Minute).UTC()
+	require.NoError(t, login.Save(server.URL, expired))
+	withTokenEndpoint(t, logintest.Refreshing(logintest.Unreachable("connection refused")))
+
+	_, err := listEnvironments(t, server.URL, "")
+	require.ErrorContains(t, err, "your Kosli login could not be refreshed, and is kept: could not reach "+server.URL)
+	require.NotContains(t, err.Error(), "expired")
+	require.NotContains(t, err.Error(), "--api-token")
+	require.Empty(t, server.Authorizations())
+
+	stored, err := login.Load(server.URL)
+	require.NoError(t, err)
+	require.Equal(t, expired, stored, "the login is kept")
+}
