@@ -148,6 +148,9 @@ func TestACommandWhoseRefreshIsRefusedSaysTheLoginHasExpired(t *testing.T) {
 	_, err := listEnvironments(t, server.URL, "")
 	require.ErrorContains(t, err, "your Kosli login has expired. Run `kosli login --host "+server.URL+"`")
 	require.Empty(t, server.Authorizations())
+
+	_, err = login.Load(server.URL)
+	require.ErrorIs(t, err, login.ErrNotLoggedIn, "the ended login is removed")
 }
 
 func TestTheExpiredLoginMessageNamesOnlyAHostThatIsNotTheDefault(t *testing.T) {
