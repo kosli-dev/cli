@@ -2,6 +2,13 @@
 // command sends with --generic: workloads, their components and instances.
 package envreport
 
+import "time"
+
+// UTCTime is t as the schema's utc_time: UTC, whole seconds, ending Z.
+func UTCTime(t time.Time) string {
+	return t.UTC().Format("2006-01-02T15:04:05Z")
+}
+
 // Report is one version 1 report: claims about workloads, complete for its scope.
 type Report struct {
 	SchemaVersion string  `json:"schema_version"`

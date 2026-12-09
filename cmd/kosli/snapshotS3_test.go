@@ -207,10 +207,7 @@ func (suite *SnapshotS3TestSuite) TestSnapshotS3Cmd() {
 // Also confirms the server accepts the empty-directory fingerprint and the
 // zero timestamp an empty bucket is reported with.
 func (suite *SnapshotS3TestSuite) TestSnapshotS3CmdOnAnEmptyBucket() {
-	bucketName := suite.bucketName
-	aws.NewS3ClientFunc = func(_ *aws.AWSStaticCreds) (aws.S3API, error) {
-		return &aws.FakeS3Client{Bucket: bucketName, Objects: map[string][]byte{"dummy/": nil}}, nil
-	}
+	suite.useEmptyBucket()
 
 	tests := []cmdTestCase{
 		{
@@ -231,6 +228,137 @@ func (suite *SnapshotS3TestSuite) TestSnapshotS3CmdOnAnEmptyBucket() {
 		runTestCmd(suite.T(), []cmdTestCase{t})
 	}
 }
+
+// The server stores the bucket a generic report sends as one artifact named by the bucket.
+func (suite *SnapshotS3TestSuite) TestSnapshotS3GenericCmd() {
+	envName := "snapshot-s3-generic-only-env"
+	CreateEnv(global.Org, envName, "S3", suite.T())
+
+	tests := []cmdTestCase{
+		{
+			name:   "snapshot s3 --generic reports the bucket as one workload",
+			cmd:    fmt.Sprintf(`snapshot s3 %s %s --bucket %s --generic`, envName, suite.defaultKosliArguments, suite.bucketName),
+			golden: "[1] workloads were reported to environment " + envName + "\n",
+		},
+		{
+			name: "the snapshot holds one artifact, named by the bucket",
+			cmd:  fmt.Sprintf(`get snapshot %s --output json %s`, envName, suite.defaultKosliArguments),
+			goldenJson: []jsonCheck{
+				{"artifacts", "length:1"},
+				{"artifacts.[0].name", suite.bucketName},
+			},
+		},
+	}
+
+	for _, t := range tests {
+		runTestCmd(suite.T(), []cmdTestCase{t})
+	}
+}
+
+// The generic report of the bucket a typed report has just recorded has the same
+// fingerprint, so the server records no second snapshot.
+func (suite *SnapshotS3TestSuite) TestSnapshotS3GenericCmdAfterTypedAddsNoSnapshot() {
+	envName := "snapshot-s3-generic-env"
+	CreateEnv(global.Org, envName, "S3", suite.T())
+
+	tests := []cmdTestCase{
+		{
+			name:   "snapshot s3 records the bucket",
+			cmd:    fmt.Sprintf(`snapshot s3 %s %s --bucket %s`, envName, suite.defaultKosliArguments, suite.bucketName),
+			golden: "bucket " + suite.bucketName + " was reported to environment " + envName + "\n",
+		},
+		{
+			name:   "snapshot s3 --generic reports the same bucket",
+			cmd:    fmt.Sprintf(`snapshot s3 %s %s --bucket %s --generic`, envName, suite.defaultKosliArguments, suite.bucketName),
+			golden: "[1] workloads were reported to environment " + envName + "\n",
+		},
+		{
+			wantError: true,
+			name:      "the environment has only the typed report's snapshot",
+			cmd:       fmt.Sprintf(`get snapshot %s#2 %s`, envName, suite.defaultKosliArguments),
+			golden: "Error: Org: 'docs-cmd-test-user'. Snapshot '" + envName + "#2' resolves to '" +
+				envName + "#2'. len(snapshots) == 1. Indexes are 1-based\n",
+		},
+	}
+
+	for _, t := range tests {
+		runTestCmd(suite.T(), []cmdTestCase{t})
+	}
+}
+
+// The server stores an empty bucket a generic report sends as one artifact, named by the
+// bucket, with the empty-directory fingerprint.
+func (suite *SnapshotS3TestSuite) TestSnapshotS3GenericCmdOnAnEmptyBucket() {
+	envName := "snapshot-s3-generic-empty-env"
+	CreateEnv(global.Org, envName, "S3", suite.T())
+	suite.useEmptyBucket()
+
+	tests := []cmdTestCase{
+		{
+			name: "snapshot s3 --generic reports an empty bucket as one workload",
+			cmd:  fmt.Sprintf(`snapshot s3 %s %s --bucket %s --generic`, envName, suite.defaultKosliArguments, suite.bucketName),
+			golden: "bucket [kosli-cli-public] holds no objects; reporting it as an empty bucket\n" +
+				"[1] workloads were reported to environment " + envName + "\n",
+		},
+		{
+			name: "the snapshot holds the empty bucket's one artifact",
+			cmd:  fmt.Sprintf(`get snapshot %s --output json %s`, envName, suite.defaultKosliArguments),
+			goldenJson: []jsonCheck{
+				{"artifacts", "length:1"},
+				{"artifacts.[0].name", suite.bucketName},
+				{"artifacts.[0].fingerprint", emptyDirectorySha},
+			},
+		},
+	}
+
+	for _, t := range tests {
+		runTestCmd(suite.T(), []cmdTestCase{t})
+	}
+}
+
+// The generic report of an empty bucket a typed report has just recorded has the same
+// fingerprint, so the server records no second snapshot.
+func (suite *SnapshotS3TestSuite) TestSnapshotS3GenericCmdOnAnEmptyBucketAfterTypedAddsNoSnapshot() {
+	envName := "snapshot-s3-generic-empty-after-typed-env"
+	CreateEnv(global.Org, envName, "S3", suite.T())
+	suite.useEmptyBucket()
+	emptyLine := "bucket [kosli-cli-public] holds no objects; reporting it as an empty bucket\n"
+
+	tests := []cmdTestCase{
+		{
+			name:   "snapshot s3 records the empty bucket",
+			cmd:    fmt.Sprintf(`snapshot s3 %s %s --bucket %s`, envName, suite.defaultKosliArguments, suite.bucketName),
+			golden: emptyLine + "bucket " + suite.bucketName + " was reported to environment " + envName + "\n",
+		},
+		{
+			name:   "snapshot s3 --generic reports the same empty bucket",
+			cmd:    fmt.Sprintf(`snapshot s3 %s %s --bucket %s --generic`, envName, suite.defaultKosliArguments, suite.bucketName),
+			golden: emptyLine + "[1] workloads were reported to environment " + envName + "\n",
+		},
+		{
+			wantError: true,
+			name:      "the environment has only the typed report's snapshot",
+			cmd:       fmt.Sprintf(`get snapshot %s#2 %s`, envName, suite.defaultKosliArguments),
+			golden: "Error: Org: 'docs-cmd-test-user'. Snapshot '" + envName + "#2' resolves to '" +
+				envName + "#2'. len(snapshots) == 1. Indexes are 1-based\n",
+		},
+	}
+
+	for _, t := range tests {
+		runTestCmd(suite.T(), []cmdTestCase{t})
+	}
+}
+
+// useEmptyBucket makes the fake S3 bucket hold only a folder marker, which lists as no objects.
+func (suite *SnapshotS3TestSuite) useEmptyBucket() {
+	bucketName := suite.bucketName
+	aws.NewS3ClientFunc = func(_ *aws.AWSStaticCreds) (aws.S3API, error) {
+		return &aws.FakeS3Client{Bucket: bucketName, Objects: map[string][]byte{"dummy/": nil}}, nil
+	}
+}
+
+// The fingerprint of a bucket with no objects: the sha256 of an empty directory.
+const emptyDirectorySha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 // In order for 'go test' to run this suite, we need to create
 // a normal test function and pass our suite to suite.Run

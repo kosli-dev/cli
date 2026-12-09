@@ -150,7 +150,7 @@ func ecsComponents(task ecsTypes.Task) []envreport.Component {
 func ecsInstance(task ecsTypes.Task, workloadComponents []envreport.Component) envreport.Instance {
 	instance := envreport.Instance{
 		ID:        *task.TaskArn,
-		StartedAt: task.StartedAt.UTC().Format("2006-01-02T15:04:05Z"),
+		StartedAt: envreport.UTCTime(*task.StartedAt),
 	}
 	components := ecsComponents(task)
 	if !reflect.DeepEqual(components, workloadComponents) {
