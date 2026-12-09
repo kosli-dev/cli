@@ -109,3 +109,14 @@ func CheckStore(host string) error {
 	}
 	return &StoreUnavailableError{Err: err}
 }
+
+// Replace keeps login as the login for host, as Save does, but first waits for
+// any refresh of the host's login to finish, so that the refresh does not then
+// write the login it replaced back over it.
+// Where no lock can be taken, it saves without one.
+func Replace(host string, login *Login) error {
+	if unlock, err := lockHost(host); err == nil {
+		defer unlock()
+	}
+	return Save(host, login)
+}

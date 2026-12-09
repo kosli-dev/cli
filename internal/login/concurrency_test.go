@@ -112,3 +112,26 @@ func TestARefusedRefreshWithTheStoreUnchangedHasEnded(t *testing.T) {
 	_, err := Token(context.Background(), logintest.Host, server.Client())
 	require.ErrorIs(t, err, ErrLoginEnded)
 }
+
+func TestALoginThatFinishesDuringARefreshIsNotWrittenOver(t *testing.T) {
+	concurrently(t)
+	storedLogin(t, -time.Minute)
+	server := logintest.NewRotating(logintest.RefreshToken)
+	newLogin := &Login{AccessToken: "account-b-access", RefreshToken: "account-b-refresh", LoginName: "bob@example.com"}
+	var loggedIn sync.WaitGroup
+	server.BeforeRefresh = func() {
+		loggedIn.Go(func() {
+			require.NoError(t, Replace(logintest.Host, newLogin))
+		})
+		// Long enough for a login that did not wait to have been saved.
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	_, err := Token(context.Background(), logintest.Host, server.Client())
+	require.NoError(t, err)
+	loggedIn.Wait()
+
+	stored, err := Load(logintest.Host)
+	require.NoError(t, err)
+	require.Equal(t, newLogin, stored)
+}
