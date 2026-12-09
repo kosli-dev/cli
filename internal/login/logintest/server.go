@@ -96,6 +96,9 @@ var (
 	Denied = OAuthError("access_denied")
 	// Expired is the answer to a poll after the code ran out.
 	Expired = OAuthError("expired_token")
+	// Revoked is the answer to a revocation, whether or not the token was
+	// known, as RFC 7009 says.
+	Revoked = JSON(http.StatusOK, `{}`)
 )
 
 // Server is the stand-in. It is an http.RoundTripper, so inside a
@@ -106,10 +109,13 @@ type Server struct {
 	Device Answer
 	// Tokens are the answers to successive polls. The last one repeats.
 	Tokens []Answer
+	// Revocation is the answer to a revocation.
+	Revocation Answer
 
 	mu          sync.Mutex
 	deviceForms []url.Values
 	tokenForms  []url.Values
+	revokeForms []url.Values
 	pollTimes   []time.Time
 }
 
@@ -128,6 +134,11 @@ func Refreshing(answer Answer) *Server {
 	return &Server{Tokens: []Answer{answer}}
 }
 
+// Revoking is a server that answers each revocation with answer.
+func Revoking(answer Answer) *Server {
+	return &Server{Revocation: answer}
+}
+
 // Client is an HTTP client whose every request is answered by the server.
 func (s *Server) Client() *http.Client {
 	return &http.Client{Transport: s}
@@ -138,6 +149,10 @@ func (s *Server) RoundTrip(req *http.Request) (*http.Response, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// As a real transport does, a request whose context is done is not sent.
+	if err := req.Context().Err(); err != nil {
+		return nil, err
+	}
 	if err := req.ParseForm(); err != nil {
 		return nil, err
 	}
@@ -153,6 +168,9 @@ func (s *Server) RoundTrip(req *http.Request) (*http.Response, error) {
 			return nil, errors.New("logintest: no token answer configured")
 		}
 		answer = s.Tokens[min(len(s.tokenForms)-1, len(s.Tokens)-1)]
+	case "/oauth/revoke":
+		s.revokeForms = append(s.revokeForms, req.PostForm)
+		answer = s.Revocation
 	default:
 		answer = Answer{Status: http.StatusNotFound, ContentType: "text/plain", Body: "not found"}
 	}
@@ -182,11 +200,18 @@ func (s *Server) TokenForms() []url.Values {
 	return append([]url.Values{}, s.tokenForms...)
 }
 
+// RevokeForms are the forms posted to the revocation endpoint.
+func (s *Server) RevokeForms() []url.Values {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]url.Values{}, s.revokeForms...)
+}
+
 // Requests is how many requests the server has been sent.
 func (s *Server) Requests() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.deviceForms) + len(s.tokenForms)
+	return len(s.deviceForms) + len(s.tokenForms) + len(s.revokeForms)
 }
 
 // PollGaps is the wait before each poll: from start to the first poll, then

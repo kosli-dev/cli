@@ -31,6 +31,15 @@ func (e *StoreUnavailableError) Error() string {
 
 func (e *StoreUnavailableError) Unwrap() error { return e.Err }
 
+// UnreadableError reports that the entry stored for a host is not a login.
+type UnreadableError struct {
+	Host string
+}
+
+func (e *UnreadableError) Error() string {
+	return fmt.Sprintf("the login stored for %s cannot be read; run 'kosli login' again", e.Host)
+}
+
 // HostKey is the form of host that logins are stored under: the scheme and
 // host in lower case, the port as written, and no trailing slash, so that
 // https://App.Kosli.com/ and https://app.kosli.com are one login.
@@ -49,6 +58,7 @@ func HostKey(host string) string {
 type secretStore interface {
 	get(name string) (string, error)
 	set(name, value string) error
+	delete(name string) error
 }
 
 // systemStore is the system credentials store.
@@ -60,6 +70,10 @@ func (systemStore) get(name string) (string, error) {
 
 func (systemStore) set(name, value string) error {
 	return security.SetSecretInCredentialsStore(name, value)
+}
+
+func (systemStore) delete(name string) error {
+	return security.DeleteSecretFromCredentialsStore(name)
 }
 
 // credentials is a variable so that tests can make it safe for concurrent
@@ -82,6 +96,15 @@ func Save(host string, login *Login) error {
 	return nil
 }
 
+// Delete removes the login stored for host. Having none stored is not an error.
+func Delete(host string) error {
+	err := credentials.delete(entryName(host))
+	if err != nil && !errors.Is(err, keyring.ErrNotFound) {
+		return &StoreUnavailableError{Err: err}
+	}
+	return nil
+}
+
 // Load returns the login stored for host, or ErrNotLoggedIn when there is none.
 func Load(host string) (*Login, error) {
 	entry, err := credentials.get(entryName(host))
@@ -94,7 +117,7 @@ func Load(host string) (*Login, error) {
 	login := new(Login)
 	if err := json.Unmarshal([]byte(entry), login); err != nil {
 		// json's error can quote the text it failed on, and the text is tokens.
-		return nil, fmt.Errorf("the login stored for %s cannot be read; run 'kosli login' again", HostKey(host))
+		return nil, &UnreadableError{Host: HostKey(host)}
 	}
 	return login, nil
 }
