@@ -18,6 +18,7 @@ func aLogin() *Login {
 		ExpiresAt:    time.Date(2026, 12, 3, 12, 15, 0, 0, time.UTC),
 		RefreshToken: logintest.RefreshToken,
 		LoginName:    "jane@example.com",
+		EndsAt:       time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC),
 	}
 }
 
@@ -83,7 +84,19 @@ func TestTheStoredEntryHasTheDocumentedNameAndMembers(t *testing.T) {
 		"expires_at":    "2026-12-03T12:15:00Z",
 		"refresh_token": logintest.RefreshToken,
 		"login_name":    "jane@example.com",
+		"ends_at":       "2026-12-04T12:00:00Z",
 	}, members)
+}
+
+func TestAStoredLoginWithNoKnownEndHasNoEndMember(t *testing.T) {
+	keyring.MockInit()
+	stored := aLogin()
+	stored.EndsAt = time.Time{}
+	require.NoError(t, Save("https://app.kosli.com", stored))
+
+	entry, err := security.GetSecretFromCredentialsStore("kosli-login https://app.kosli.com")
+	require.NoError(t, err)
+	require.NotContains(t, entry, "ends_at")
 }
 
 func TestLoadOfAnEntryThatIsNotALogin(t *testing.T) {

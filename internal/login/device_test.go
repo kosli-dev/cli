@@ -96,6 +96,7 @@ func TestWaitPollsUntilTheLoginIsConfirmed(t *testing.T) {
 			ExpiresAt:    time.Now().Add(logintest.TokenLifetime).UTC(),
 			RefreshToken: logintest.RefreshToken,
 			LoginName:    logintest.LoginName,
+			EndsAt:       time.Now().Add(logintest.LoginLifetime).UTC(),
 		}, login)
 		require.Equal(t, []time.Duration{logintest.Interval, logintest.Interval, logintest.Interval}, server.PollGaps(start))
 		form := server.TokenForms()[0]
@@ -191,6 +192,17 @@ func TestWaitRefusedForAnotherReasonNeverShowsTheAnswerBody(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestWaitWhenTheServerDoesNotSayWhenTheLoginEnds(t *testing.T) {
+	server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{
+		logintest.JSON(http.StatusOK, `{"access_token":"`+logintest.AccessToken+`","token_type":"Bearer","expires_in":900,"refresh_token":"`+logintest.RefreshToken+`"}`),
+	}}
+
+	waitFor(t, server, func(login *Login, err error, start time.Time) {
+		require.NoError(t, err)
+		require.True(t, login.EndsAt.IsZero())
+	})
 }
 
 func TestWaitWithoutALoginNameStillLogsIn(t *testing.T) {

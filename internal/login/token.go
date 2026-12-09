@@ -97,11 +97,18 @@ func (f *Flow) Refresh(ctx context.Context, stored *Login) (*Login, error) {
 	if loginName == "" {
 		loginName = stored.LoginName
 	}
+	// A refresh never moves the end of a login, so the one already stored
+	// still holds when the server does not say.
+	endsAt := loginEnd(token)
+	if endsAt.IsZero() {
+		endsAt = stored.EndsAt
+	}
 	return &Login{
 		AccessToken:  token.AccessToken,
 		ExpiresAt:    token.Expiry.UTC(),
 		RefreshToken: token.RefreshToken,
 		LoginName:    loginName,
+		EndsAt:       endsAt,
 	}, nil
 }
 

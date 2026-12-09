@@ -130,6 +130,7 @@ Logged in as jane@example.com.
 			ExpiresAt:    time.Now().Add(logintest.TokenLifetime).UTC(),
 			RefreshToken: logintest.RefreshToken,
 			LoginName:    logintest.LoginName,
+			EndsAt:       time.Now().Add(logintest.LoginLifetime).UTC(),
 		}, stored)
 		require.Equal(t,
 			[]time.Duration{logintest.Interval, logintest.Interval, logintest.Interval},

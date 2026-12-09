@@ -90,6 +90,34 @@ func TestALoginStoredWithNoLifetimeIsNeverRefreshed(t *testing.T) {
 	require.Zero(t, server.Requests())
 }
 
+func TestARefreshStoresWhenTheServerSaysTheLoginEnds(t *testing.T) {
+	storedLogin(t, -time.Minute)
+
+	_, err := Token(context.Background(), logintest.Host, logintest.Refreshing(logintest.Refreshed).Client())
+	require.NoError(t, err)
+
+	stored, err := Load(logintest.Host)
+	require.NoError(t, err)
+	require.WithinDuration(t, time.Now().Add(logintest.LoginLeft), stored.EndsAt, 5*time.Second)
+}
+
+func TestARefreshThatDoesNotSayWhenTheLoginEndsKeepsTheStoredEnd(t *testing.T) {
+	keyring.MockInit()
+	stored := aLogin()
+	stored.ExpiresAt = time.Now().Add(-time.Minute).UTC()
+	stored.EndsAt = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, Save(logintest.Host, stored))
+	server := logintest.Refreshing(logintest.JSON(http.StatusOK,
+		`{"access_token":"`+logintest.NewAccessToken+`","token_type":"Bearer","expires_in":900,"refresh_token":"`+logintest.NewRefreshToken+`"}`))
+
+	_, err := Token(context.Background(), logintest.Host, server.Client())
+	require.NoError(t, err)
+
+	refreshed, err := Load(logintest.Host)
+	require.NoError(t, err)
+	require.Equal(t, stored.EndsAt, refreshed.EndsAt)
+}
+
 func TestARefreshKeepsWhoLoggedIn(t *testing.T) {
 	storedLogin(t, -time.Minute)
 
