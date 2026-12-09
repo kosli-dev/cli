@@ -342,6 +342,66 @@ func (suite *RootCommandTestSuite) TestKosliIgnoreDocumented() {
 	walk(cmd)
 }
 
+func (suite *RootCommandTestSuite) TestQuietAndDebugFromAnySourceGovernStartupWarnings() {
+	const plainToken = "testdata/config/plain-text-token.yaml"
+	const plainTokenQuiet = "testdata/config/plain-text-token-quiet.yaml"
+
+	cases := []struct {
+		name         string
+		args         string
+		env          map[string]string
+		wantWarnings bool
+	}{
+		{name: "KOSLI_QUIET suppresses", args: "--config-file " + plainToken,
+			env: map[string]string{"KOSLI_QUIET": "true"}},
+		{name: "quiet in the config file suppresses", args: "--config-file " + plainTokenQuiet},
+		{name: "--quiet=false overrides KOSLI_QUIET", args: "--quiet=false --config-file " + plainToken,
+			env: map[string]string{"KOSLI_QUIET": "true"}, wantWarnings: true},
+		{name: "--quiet=false overrides quiet in the config file", args: "--quiet=false --config-file " + plainTokenQuiet,
+			wantWarnings: true},
+		{name: "KOSLI_QUIET=false overrides quiet in the config file", args: "--config-file " + plainTokenQuiet,
+			env: map[string]string{"KOSLI_QUIET": "false"}, wantWarnings: true},
+		{name: "--debug wins over KOSLI_QUIET", args: "--debug --config-file " + plainToken,
+			env: map[string]string{"KOSLI_QUIET": "true"}, wantWarnings: true},
+		{name: "KOSLI_DEBUG wins over --quiet", args: "--quiet --config-file " + plainToken,
+			env: map[string]string{"KOSLI_DEBUG": "true"}, wantWarnings: true},
+		{name: "KOSLI_DEBUG wins over KOSLI_QUIET", args: "--config-file " + plainToken,
+			env: map[string]string{"KOSLI_QUIET": "true", "KOSLI_DEBUG": "true"}, wantWarnings: true},
+		{name: "KOSLI_DEBUG wins over quiet in the config file", args: "--config-file " + plainTokenQuiet,
+			env: map[string]string{"KOSLI_DEBUG": "true"}, wantWarnings: true},
+	}
+	for _, tc := range cases {
+		suite.Run(tc.name, func() {
+			// A token in the environment would skip the config file token and its warnings.
+			for _, name := range []string{"KOSLI_API_TOKEN", "KOSLI_QUIET", "KOSLI_DEBUG"} {
+				suite.T().Setenv(name, "")
+			}
+			for name, value := range tc.env {
+				suite.T().Setenv(name, value)
+			}
+
+			_, _, _, stderr, err := executeCommandC("version " + tc.args)
+
+			suite.Require().NoError(err)
+			if tc.wantWarnings {
+				suite.Contains(stderr, "[warning] using api token from")
+			} else {
+				suite.NotContains(stderr, "[warning]")
+			}
+		})
+	}
+}
+
+func (suite *RootCommandTestSuite) TestInvalidQuietFromEnvIsReported() {
+	suite.T().Setenv("KOSLI_API_TOKEN", "")
+	suite.T().Setenv("KOSLI_QUIET", "notabool")
+
+	_, _, _, _, err := executeCommandC("version --config-file testdata/config/plain-text-token.yaml")
+
+	suite.Require().Error(err)
+	suite.ErrorContains(err, "failed to set flag '--quiet' from environment variable KOSLI_QUIET")
+}
+
 // In order for 'go test' to run this suite, we need to create
 // a normal test function and pass our suite to suite.Run
 func TestRootCommandTestSuite(t *testing.T) {
