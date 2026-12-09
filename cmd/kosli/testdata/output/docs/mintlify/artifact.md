@@ -32,7 +32,7 @@ registry without needing a local Docker daemon.
 
 For `--artifact-type=oci` (and for `--artifact-type=docker` when `--registry-username`
 is set), registry credentials are resolved as follows:
-  1) If `--registry-username` (and optionally `--registry-password`) is set, it is used directly.
+  1) If `--registry-username` and `--registry-password` are both set, they are used directly (setting only one is an error).
   2) Otherwise, credentials are discovered automatically from:
      - the Docker config file (`~/.docker/config.json`, populated by `docker login`)
      - the Podman/containers auth file (`~/.config/containers/auth.json`, or `$REGISTRY_AUTH_FILE`)
