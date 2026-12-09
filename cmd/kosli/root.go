@@ -684,6 +684,7 @@ func newRootCmd(out, errOut io.Writer, args []string) (*cobra.Command, error) {
 		newConfigCmd(out),
 		newLoginCmd(out),
 		newLogoutCmd(),
+		newWhoamiCmd(),
 		newAttachPolicyCmd(out),
 		newDetachPolicyCmd(out),
 		newEvaluateCmd(out),

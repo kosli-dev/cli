@@ -1080,5 +1080,6 @@
  },
  "version": {
   "short": "bool"
- }
+ },
+ "whoami": {}
 }
