@@ -67,13 +67,19 @@ func (suite *AttestArtifactCommandTestSuite) TestAttestArtifactCmd() {
 			wantError: true,
 			name:      "fails when --registry-username is set without --registry-password for an oci artifact",
 			cmd:       fmt.Sprintf("attest artifact example.invalid/demo:tag --artifact-type oci --registry-username example --name bar --commit HEAD --build-url http://www.example.com --commit-url http://www.example.com  %s", suite.defaultKosliArguments),
-			golden:    "Error: --registry-username and registry-password must both be set\nUsage: kosli attest artifact {IMAGE-NAME | FILE-PATH | DIR-PATH} [-- BUILD-COMMAND...] [flags]\n",
+			golden:    "Error: --registry-username and --registry-password must both be set\nUsage: kosli attest artifact {IMAGE-NAME | FILE-PATH | DIR-PATH} [-- BUILD-COMMAND...] [flags]\n",
 		},
 		{
 			wantError: true,
 			name:      "fails when --registry-password is set without --registry-username for an oci artifact",
 			cmd:       fmt.Sprintf("attest artifact example.invalid/demo:tag --artifact-type oci --registry-password example --name bar --commit HEAD --build-url http://www.example.com --commit-url http://www.example.com  %s", suite.defaultKosliArguments),
-			golden:    "Error: --registry-username and registry-password must both be set\nUsage: kosli attest artifact {IMAGE-NAME | FILE-PATH | DIR-PATH} [-- BUILD-COMMAND...] [flags]\n",
+			golden:    "Error: --registry-username and --registry-password must both be set\nUsage: kosli attest artifact {IMAGE-NAME | FILE-PATH | DIR-PATH} [-- BUILD-COMMAND...] [flags]\n",
+		},
+		{
+			wantError: true,
+			name:      "fails when registry credentials are set for a file artifact",
+			cmd:       fmt.Sprintf("attest artifact testdata/file1 --artifact-type file --registry-username example --registry-password example --name bar --commit HEAD --build-url http://www.example.com --commit-url http://www.example.com  %s", suite.defaultKosliArguments),
+			golden:    "Error: --registry-username and --registry-password are only applicable when --artifact-type is 'docker' or 'oci'\nUsage: kosli attest artifact {IMAGE-NAME | FILE-PATH | DIR-PATH} [-- BUILD-COMMAND...] [flags]\n",
 		},
 		{
 			name:   "works when --name does not match artifact name in the template (extra artifact)",
