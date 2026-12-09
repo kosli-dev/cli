@@ -78,7 +78,7 @@ func newGetRegoPolicyCmd(out io.Writer) *cobra.Command {
 		PreRunE: func(cmd *cobra.Command, args []string) error {
 			err := RequireGlobalFlags(global, []string{"Org", "ApiToken"})
 			if err != nil {
-				return ErrorBeforePrintingUsage(cmd, err.Error())
+				return errorBeforePrintingUsageUnlessLogin(cmd, err)
 			}
 			if cmd.Flags().Changed("policy-version") && o.version < 1 {
 				return ErrorBeforePrintingUsage(cmd, "--policy-version must be a positive integer")

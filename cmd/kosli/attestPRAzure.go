@@ -128,7 +128,7 @@ func newAttestAzurePRCmd(out io.Writer) *cobra.Command {
 
 			err = RequireGlobalFlags(global, []string{"Org", "ApiToken"})
 			if err != nil {
-				return ErrorBeforePrintingUsage(cmd, err.Error())
+				return errorBeforePrintingUsageUnlessLogin(cmd, err)
 			}
 
 			err = MuXRequiredFlags(cmd, []string{"fingerprint", "artifact-type"}, false)

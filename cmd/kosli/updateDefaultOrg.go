@@ -31,7 +31,7 @@ func newUpdateDefaultOrgCmd(out io.Writer) *cobra.Command {
 		PreRunE: func(cmd *cobra.Command, args []string) error {
 			err := RequireGlobalFlags(global, []string{"ApiToken"})
 			if err != nil {
-				return ErrorBeforePrintingUsage(cmd, err.Error())
+				return errorBeforePrintingUsageUnlessLogin(cmd, err)
 			}
 
 			if args[0] == "" {

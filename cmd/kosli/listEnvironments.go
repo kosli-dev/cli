@@ -94,7 +94,7 @@ func newListEnvironmentsCmd(out io.Writer) *cobra.Command {
 		PreRunE: func(cmd *cobra.Command, args []string) error {
 			err := RequireGlobalFlags(global, []string{"Org", "ApiToken"})
 			if err != nil {
-				return ErrorBeforePrintingUsage(cmd, err.Error())
+				return errorBeforePrintingUsageUnlessLogin(cmd, err)
 			}
 			o.withPagination = cmd.Flags().Changed("page") || cmd.Flags().Changed("page-limit")
 			if o.withPagination {
