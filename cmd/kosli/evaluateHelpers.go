@@ -671,6 +671,10 @@ func policyDirectoryFile(confined *os.Root, root, name string, entry fs.DirEntry
 	if err != nil {
 		return "", fmt.Errorf("failed to read policy file: %w", err)
 	}
+	if info.IsDir() {
+		return "", fmt.Errorf("policy file %s is a link to a directory, which is not followed: "+
+			"the directory's files are sent under their own paths", name)
+	}
 	if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("policy file %s is not a regular file, so it cannot be sent", name)
 	}

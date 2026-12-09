@@ -891,6 +891,23 @@ func (suite *EvaluatePolicyCommandTestSuite) TestALinkStayingInsideTheDirectoryT
 	require.Equal(suite.T(), "notes\n", files["README.md"])
 }
 
+// The linked directory's files already travel under their own paths, and a
+// second copy under the link's name would be read as a second set of modules.
+func (suite *EvaluatePolicyCommandTestSuite) TestALinkToADirectoryInsideTheDirectoryIsRefusedAsOne() {
+	directory := suite.T().TempDir()
+	writeFile(suite.T(), filepath.Join(directory, "policy.rego"), "package policy\n")
+	writeFile(suite.T(), filepath.Join(directory, "lib", "helpers.rego"), "package lib\n")
+	symlink(suite.T(), "lib", filepath.Join(directory, "shared"))
+	server, fake := newFakeEvaluations(suite.T(), verdictAllowed)
+
+	_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, directory))
+
+	require.Error(suite.T(), err)
+	require.Equal(suite.T(), "policy file shared is a link to a directory, which is not followed: "+
+		"the directory's files are sent under their own paths", err.Error())
+	require.Empty(suite.T(), fake.created)
+}
+
 // The directory is whatever --path names, so naming it through a link is the
 // author's own choice of root.
 func (suite *EvaluatePolicyCommandTestSuite) TestAPathThatIsALinkToADirectoryIsReadAsThatDirectory() {
