@@ -24,13 +24,13 @@ check() {
 }
 
 ONE='cat <<J
-{"artifacts":[{"name":"reg/merkely:a","fingerprint":"aaa","annotation":{"type":"unchanged"}}]}
+{"artifacts":[{"name":"reg/merkely:a","fingerprint":"aaa","creationTimestamp":[100],"annotation":{"type":"unchanged"}}]}
 J'
 TWO='cat <<J
-{"artifacts":[{"name":"reg/merkely:a","fingerprint":"aaa","annotation":{"type":"unchanged"}},{"name":"reg/merkely:b","fingerprint":"bbb","annotation":{"type":"unchanged"}}]}
+{"artifacts":[{"name":"reg/merkely:a","fingerprint":"aaa","creationTimestamp":[100,110],"annotation":{"type":"unchanged"}},{"name":"reg/merkely:b","fingerprint":"bbb","creationTimestamp":[200],"annotation":{"type":"unchanged"}}]}
 J'
 SAME='cat <<J
-{"artifacts":[{"name":"reg/merkely:a","fingerprint":"aaa","annotation":{"type":"unchanged"}},{"name":"reg/merkely:a","fingerprint":"aaa","annotation":{"type":"unchanged"}}]}
+{"artifacts":[{"name":"reg/merkely:a","fingerprint":"aaa","creationTimestamp":[100],"annotation":{"type":"unchanged"}},{"name":"reg/merkely:a","fingerprint":"aaa","creationTimestamp":[200],"annotation":{"type":"unchanged"}}]}
 J'
 
 echo "one running server"
@@ -50,15 +50,20 @@ rm -f "${WORK}/out.txt"; stub "$SAME"; run; rc=$?
 check "$rc" "0" "counts as settled, not as two"
 
 echo "two different servers, a deploy"
-echo "stale" > "${WORK}/out.txt"; stub "$TWO"; run; rc=$?
-check "$rc" "1" "exits non-zero"
-check "$(test -f "${WORK}/out.txt" && echo present || echo absent)" "absent" "removes a stale output file"
-check "$(grep -c 'reported 2 running' "${WORK}/stderr")" "1" "names two running servers"
+rm -f "${WORK}/out.txt" "${WORK}/calls"; stub "echo x >> '${WORK}/calls'
+$TWO"; run; rc=$?
+check "$rc" "0" "exits zero"
+check "$(cat "${WORK}/out.txt")" "reg/merkely@sha256:bbb" "writes the most recently started image"
+check "$(wc -l < "${WORK}/calls" | tr -d ' ')" "1" "does not wait for the deploy to finish"
+check "$(grep -c 'deploy is in progress, testing against reg/merkely@sha256:bbb' "${WORK}/stderr")" "1" "says a deploy is in progress and which image it chose"
+check "$(grep -c 'reg/merkely@sha256:aaa' "${WORK}/stderr")" "1" "names the image it did not choose"
+check "$(grep -c "rolls back, delete ${WORK}/out.txt" "${WORK}/stderr")" "1" "says how to look again after a rollback"
 
 echo "no running server"
-rm -f "${WORK}/out.txt"; stub 'echo "{\"artifacts\":[]}"'; run; rc=$?
+echo "stale" > "${WORK}/out.txt"; stub 'echo "{\"artifacts\":[]}"'; run; rc=$?
 check "$rc" "1" "exits non-zero"
-check "$(grep -c 'reported 0 running' "${WORK}/stderr")" "1" "names zero running servers"
+check "$(test -f "${WORK}/out.txt" && echo present || echo absent)" "absent" "removes a stale output file"
+check "$(grep -c 'reported no running server image' "${WORK}/stderr")" "1" "names zero running servers"
 
 echo "the query fails"
 rm -f "${WORK}/out.txt"; stub 'echo "503 service unavailable" >&2; exit 1'; run; rc=$?
