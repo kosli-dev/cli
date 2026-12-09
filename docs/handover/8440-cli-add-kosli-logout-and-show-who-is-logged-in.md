@@ -1,6 +1,6 @@
 # Issue #8440: CLI: add `kosli logout` and show who is logged in
 
-> **Last updated:** 2026-12-08
+> **Last updated:** 2026-12-09
 > **Issue:** https://github.com/kosli-dev/server/issues/8440
 > **Collaborators:** Sami Alajrami (engineer), Claude (claude-opus-5-5)
 
@@ -38,8 +38,10 @@ and stand-in server it uses.
       the command says the login was not revoked
 - [x] Slice 3: the host's lock is held while logging out, so a refresh running at the same time
       cannot store the login again
-- [ ] Slice 4: show who is logged in (user, host, when the login ends). Later, in its own pull
-      request; blocked until the server says when a login ends (see Open Questions)
+- [x] Slice 4: store when the login ends, from the server's `refresh_token_expires_in`
+      (kosli-dev/server#8682), as `ends_at`. Branch `8440-kosli-whoami`
+- [x] Slice 5: a hidden `kosli whoami` shows the user, the host and when the login ends.
+      Branch `8440-kosli-whoami`
 - [ ] Try it against `make demo` once kosli-dev/server#8666 and #8667 are merged
 
 ---
@@ -49,6 +51,8 @@ and stand-in server it uses.
 | Branch | PR | Status |
 |--------|----|--------|
 | `8440-kosli-logout`, on `8439-use-stored-login` | kosli-dev/cli#1468 | draft; slices 1–3 |
+| `8440-kosli-whoami`, on `8440-kosli-logout` | none yet | slices 4–5; needs kosli-dev/server#8682 |
+| server: `8440-login-ends` | kosli-dev/server#8682 | open; adds `refresh_token_expires_in` |
 
 ---
 
@@ -71,6 +75,14 @@ Claude's, while building slices 1–3. Not yet confirmed.
   one on the server), and the refresh then stored the dead new one.
 - **The revocation request is made by hand**: `golang.org/x/oauth2` has no revocation. It sends
   `token`, `token_type_hint=refresh_token` and `client_id`, and takes any 200 as revoked.
+- **The server says when a login ends** (kosli-dev/server#8682): both token responses carry
+  `refresh_token_expires_in`, the name GitHub uses, in whole seconds rounded down. The CLI
+  stores it as `ends_at`; a refresh whose answer lacks it keeps the stored end, and an unknown
+  end is left out of the stored entry (`omitzero`), so older entries read the same.
+- **The status command is `kosli whoami`** (Sami, 2026-12-09, "for now"). It reads the store
+  only and asks the host nothing. It fails when not logged in or the login has ended (the
+  ended case reuses #8441's wording); it shows the end in local time and the time left
+  rounded down; it says when an API token is set, as commands then use it instead.
 - **`logout` is in the empty-flag audit's coverage file** (it has no flags of its own); the audit
   runs only the commands its hand-edited `spec.json` names, so it never logs anyone out.
 
@@ -78,18 +90,13 @@ Claude's, while building slices 1–3. Not yet confirmed.
 
 ## Open Questions
 
-- **The CLI cannot show when a login ends.** The server's token responses carry `expires_in` for
-  the access token only, and the 24 hours of a login are counted on the server from when it
-  began. The status output needs the server to say it: for example a `refresh_token_expires_in`
-  (the name GitHub uses) on the device grant's and the refresh grant's responses, which the CLI
-  would store. The other way, the CLI assuming 24 hours from its own login time, would put the
-  server's rule in the client. Needs a decision, and a change to kosli-dev/server#8437's contract.
-- **What the status command is called**: `kosli login status`, `kosli whoami`, or something else.
+- **`kosli whoami` is the name for now**; it may become `kosli login status` before unhiding.
+- **No `--output json` for `whoami` yet**; a later slice if scripts need it.
 
 ---
 
 ## Next Steps
 
 - [ ] Review the commits on `8440-kosli-logout`
-- [ ] Decide how the CLI learns when a login ends, then build slice 4
+- [ ] Get kosli-dev/server#8682 merged, then open a PR for `8440-kosli-whoami`
 - [ ] After #8666 and #8667 merge, try logging in, refreshing and logging out against `make demo`
