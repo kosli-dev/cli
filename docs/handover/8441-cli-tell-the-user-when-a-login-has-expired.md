@@ -57,7 +57,14 @@ for the linter), naming `--host` for a host other than the default. See
 - **A login that cannot be removed has still ended.** The command reports the expired login
   either way; the next command finds the login ended in the same way and tries again.
 - **A refresh that reached no server says the login was kept**, so the person knows to retry rather
-  than log in again.
+  than log in again. So does a refresh refused with anything but `invalid_grant`, which is the only
+  answer that ends a login.
+- **An ended login is removed only by a command holding the host's lock.** Without it, a login
+  stored by another process just before the removal would be lost; the ended one is left for the
+  next command, which reports it as expired again.
+- **Any failure to read the store after a refused refresh is still reported as an expired login.**
+  The refused login has ended either way; only a newer login that cannot be read could be lost,
+  and saying "your keychain is locked" would not tell the person to log in again.
 
 ---
 
