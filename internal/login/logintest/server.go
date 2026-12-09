@@ -23,6 +23,9 @@ const (
 	DeviceCode   = "device-code-never-shown"
 	AccessToken  = "access-token-never-shown"
 	RefreshToken = "refresh-token-never-shown"
+	// NewAccessToken and NewRefreshToken are the pair a refresh gives.
+	NewAccessToken  = "new-access-token-never-shown"
+	NewRefreshToken = "new-refresh-token-never-shown"
 	// Interval is the polling interval the server asks for.
 	Interval = 5 * time.Second
 	// CodeLifetime is how long the one-time code lasts.
@@ -77,6 +80,14 @@ var (
 		"refresh_token": "`+RefreshToken+`",
 		"login_name": "`+LoginName+`"
 	}`)
+	// Refreshed is the token response to a refresh. Like Authlib's, it does
+	// not name who logged in.
+	Refreshed = JSON(http.StatusOK, `{
+		"access_token": "`+NewAccessToken+`",
+		"token_type": "Bearer",
+		"expires_in": 900,
+		"refresh_token": "`+NewRefreshToken+`"
+	}`)
 	// Pending is the answer to a poll before the person has decided.
 	Pending = OAuthError("authorization_pending")
 	// SlowDown is the answer to a poll that came too soon.
@@ -110,6 +121,11 @@ func Confirming(pendingPolls int) *Server {
 		tokens = append(tokens, Pending)
 	}
 	return &Server{Device: DeviceAuthorization, Tokens: append(tokens, Token)}
+}
+
+// Refreshing is a server that answers each refresh with answer.
+func Refreshing(answer Answer) *Server {
+	return &Server{Tokens: []Answer{answer}}
 }
 
 // Client is an HTTP client whose every request is answered by the server.

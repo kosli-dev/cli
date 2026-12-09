@@ -1,0 +1,181 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/kosli-dev/cli/internal/login"
+	"github.com/kosli-dev/cli/internal/login/logintest"
+	"github.com/stretchr/testify/require"
+	keyring "github.com/zalando/go-keyring"
+)
+
+// kosliStandIn is a Kosli server that answers every request with an empty
+// list and records the Authorization header of each.
+type kosliStandIn struct {
+	*httptest.Server
+	mu         sync.Mutex
+	authorized []string
+}
+
+func newKosliStandIn(t *testing.T) *kosliStandIn {
+	t.Helper()
+	s := &kosliStandIn{}
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.authorized = append(s.authorized, r.Header.Get("Authorization"))
+		s.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func (s *kosliStandIn) Authorizations() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string{}, s.authorized...)
+}
+
+// listEnvironments runs kosli list environments against host with extra
+// arguments, reading no config file.
+func listEnvironments(t *testing.T, host, extra string) (string, error) {
+	t.Helper()
+	noConfig := filepath.Join(t.TempDir(), "none.yml")
+	_, output, _, _, err := executeCommandC(fmt.Sprintf(
+		"list environments --org acme --host %s --config-file %s %s", host, noConfig, extra))
+	return output, err
+}
+
+func storedLoginFor(host, accessToken string) *login.Login {
+	return &login.Login{
+		AccessToken:  accessToken,
+		ExpiresAt:    time.Now().Add(time.Hour).UTC(),
+		RefreshToken: "refresh-token-never-shown",
+		LoginName:    "jane@example.com",
+	}
+}
+
+func TestACommandWithNoTokenSendsTheStoredLogin(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliStandIn(t)
+	require.NoError(t, login.Save(server.URL, storedLoginFor(server.URL, "stored-access-token")))
+
+	_, err := listEnvironments(t, server.URL, "")
+	require.NoError(t, err)
+	require.Equal(t, []string{"Bearer stored-access-token"}, server.Authorizations())
+}
+
+func TestAnAPITokenWinsOverTheStoredLogin(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliStandIn(t)
+	require.NoError(t, login.Save(server.URL, storedLoginFor(server.URL, "stored-access-token")))
+
+	_, err := listEnvironments(t, server.URL, "--api-token given-token")
+	require.NoError(t, err)
+	t.Setenv("KOSLI_API_TOKEN", "env-token")
+	_, err = listEnvironments(t, server.URL, "")
+	require.NoError(t, err)
+
+	require.Equal(t, []string{"Bearer given-token", "Bearer env-token"}, server.Authorizations())
+}
+
+func TestALoginStoredForAnotherHostIsNotSent(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliStandIn(t)
+	require.NoError(t, login.Save("https://app.kosli.com", storedLoginFor("https://app.kosli.com", "stored-access-token")))
+
+	_, err := listEnvironments(t, server.URL, "")
+	require.ErrorContains(t, err, "--api-token is not set")
+	require.Empty(t, server.Authorizations())
+}
+
+func TestWithNoStoredLoginATokenIsStillRequired(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliStandIn(t)
+
+	_, err := listEnvironments(t, server.URL, "")
+	require.ErrorContains(t, err, "--api-token is not set")
+	require.Empty(t, server.Authorizations())
+}
+
+func TestWithNoCredentialsStoreATokenIsStillRequired(t *testing.T) {
+	keyring.MockInitWithError(errors.New("no Secret Service here"))
+	server := newKosliStandIn(t)
+
+	_, err := listEnvironments(t, server.URL, "")
+	require.ErrorContains(t, err, "--api-token is not set")
+	require.NotContains(t, err.Error(), "Secret Service")
+}
+
+// withTokenEndpoint has the stored login refreshed by server for the rest of
+// the test, wherever the command's host is.
+func withTokenEndpoint(t *testing.T, server *logintest.Server) {
+	t.Helper()
+	original := loginHTTPClient
+	loginHTTPClient = server.Client
+	t.Cleanup(func() { loginHTTPClient = original })
+}
+
+func TestACommandWithAnExpiredStoredLoginSendsTheRefreshedToken(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliStandIn(t)
+	expired := storedLoginFor(server.URL, "expired-access-token")
+	expired.ExpiresAt = time.Now().Add(-time.Minute).UTC()
+	require.NoError(t, login.Save(server.URL, expired))
+	withTokenEndpoint(t, logintest.Refreshing(logintest.Refreshed))
+
+	_, err := listEnvironments(t, server.URL, "")
+	require.NoError(t, err)
+	require.Equal(t, []string{"Bearer " + logintest.NewAccessToken}, server.Authorizations())
+}
+
+func TestACommandWhoseRefreshIsRefusedSaysTheLoginHasExpired(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliStandIn(t)
+	expired := storedLoginFor(server.URL, "expired-access-token")
+	expired.ExpiresAt = time.Now().Add(-time.Minute).UTC()
+	require.NoError(t, login.Save(server.URL, expired))
+	withTokenEndpoint(t, logintest.Refreshing(logintest.OAuthError("invalid_grant")))
+
+	_, err := listEnvironments(t, server.URL, "")
+	require.ErrorContains(t, err, "your Kosli login has expired. Run `kosli login --host "+server.URL+"`")
+	require.Empty(t, server.Authorizations())
+}
+
+func TestTheExpiredLoginMessageNamesOnlyAHostThatIsNotTheDefault(t *testing.T) {
+	require.EqualError(t, loginExpiredError(defaultHost), "your Kosli login has expired. Run `kosli login`")
+	require.EqualError(t, loginExpiredError("https://app.us.kosli.com/"), "your Kosli login has expired. Run `kosli login --host https://app.us.kosli.com`")
+}
+
+func TestADryRunNeitherReadsNorRefreshesTheStoredLogin(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliStandIn(t)
+	expired := storedLoginFor(server.URL, "expired-access-token")
+	expired.ExpiresAt = time.Now().Add(-time.Minute).UTC()
+	require.NoError(t, login.Save(server.URL, expired))
+	tokenEndpoint := logintest.Refreshing(logintest.Refreshed)
+	withTokenEndpoint(t, tokenEndpoint)
+
+	noConfig := filepath.Join(t.TempDir(), "none.yml")
+	for _, dryRun := range []string{"--dry-run", "-D"} {
+		_, _, _, _, _ = executeCommandC(fmt.Sprintf(
+			"archive flow some-flow --org acme --host %s --config-file %s %s", server.URL, noConfig, dryRun))
+	}
+	t.Setenv("KOSLI_DRY_RUN", "true")
+	_, _, _, _, _ = executeCommandC(fmt.Sprintf(
+		"archive flow some-flow --org acme --host %s --config-file %s", server.URL, noConfig))
+
+	require.Zero(t, tokenEndpoint.Requests(), "no refresh is sent")
+	require.Empty(t, server.Authorizations(), "nothing is sent to Kosli")
+	stored, err := login.Load(server.URL)
+	require.NoError(t, err)
+	require.Equal(t, expired, stored)
+}

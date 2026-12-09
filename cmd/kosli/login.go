@@ -119,7 +119,7 @@ func (o *loginOptions) run(ctx context.Context, in io.Reader) error {
 	if err != nil {
 		return loginNotCompleted(err)
 	}
-	if err := login.Save(host, confirmed); err != nil {
+	if err := login.Replace(host, confirmed); err != nil {
 		return fmt.Errorf("you confirmed the login, but it could not be kept: %w", err)
 	}
 	logger.Debug("the login for %s is in the system credentials store", host)

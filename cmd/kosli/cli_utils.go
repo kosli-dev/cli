@@ -370,8 +370,16 @@ func JoinFlagNames(flagNames []string) string {
 	return strings.Join(posixFlagNames, ", ")
 }
 
-// RequireGlobalFlags validates that a set of global fields have been assigned a value
+// RequireGlobalFlags validates that a set of global fields have been assigned a
+// value. When the API token is required and none was given, the login stored
+// by 'kosli login' for the host is used, if there is one. A dry run never uses
+// it: refreshing a login would send its refresh token to Kosli.
 func RequireGlobalFlags(global *GlobalOpts, fields []string) error {
+	if slices.Contains(fields, "ApiToken") && global.ApiToken == "" && !global.DryRun {
+		if err := useStoredLogin(global); err != nil {
+			return err
+		}
+	}
 	v := reflect.ValueOf(*global)
 	typeOfGlobal := v.Type()
 

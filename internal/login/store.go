@@ -45,6 +45,27 @@ func HostKey(host string) string {
 	return parsed.String()
 }
 
+// secretStore is where logins are kept.
+type secretStore interface {
+	get(name string) (string, error)
+	set(name, value string) error
+}
+
+// systemStore is the system credentials store.
+type systemStore struct{}
+
+func (systemStore) get(name string) (string, error) {
+	return security.GetSecretFromCredentialsStore(name)
+}
+
+func (systemStore) set(name, value string) error {
+	return security.SetSecretInCredentialsStore(name, value)
+}
+
+// credentials is a variable so that tests can make it safe for concurrent
+// use, which go-keyring's mock is not.
+var credentials secretStore = systemStore{}
+
 func entryName(host string) string {
 	return entryPrefix + HostKey(host)
 }
@@ -55,7 +76,7 @@ func Save(host string, login *Login) error {
 	if err != nil {
 		return err
 	}
-	if err := security.SetSecretInCredentialsStore(entryName(host), string(entry)); err != nil {
+	if err := credentials.set(entryName(host), string(entry)); err != nil {
 		return &StoreUnavailableError{Err: err}
 	}
 	return nil
@@ -63,7 +84,7 @@ func Save(host string, login *Login) error {
 
 // Load returns the login stored for host, or ErrNotLoggedIn when there is none.
 func Load(host string) (*Login, error) {
-	entry, err := security.GetSecretFromCredentialsStore(entryName(host))
+	entry, err := credentials.get(entryName(host))
 	if errors.Is(err, keyring.ErrNotFound) {
 		return nil, ErrNotLoggedIn
 	}
@@ -82,9 +103,20 @@ func Load(host string) (*Login, error) {
 // storing anything, so that a person is not sent to a browser to confirm a
 // login that would then be lost.
 func CheckStore(host string) error {
-	_, err := security.GetSecretFromCredentialsStore(entryName(host))
+	_, err := credentials.get(entryName(host))
 	if err == nil || errors.Is(err, keyring.ErrNotFound) {
 		return nil
 	}
 	return &StoreUnavailableError{Err: err}
+}
+
+// Replace keeps login as the login for host, as Save does, but first waits for
+// any refresh of the host's login to finish, so that the refresh does not then
+// write the login it replaced back over it.
+// Where no lock can be taken, it saves without one.
+func Replace(host string, login *Login) error {
+	if unlock, err := lockHost(host); err == nil {
+		defer unlock()
+	}
+	return Save(host, login)
 }
