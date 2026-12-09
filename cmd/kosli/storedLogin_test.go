@@ -154,3 +154,28 @@ func TestTheExpiredLoginMessageNamesOnlyAHostThatIsNotTheDefault(t *testing.T) {
 	require.EqualError(t, loginExpiredError(defaultHost), "your Kosli login has expired. Run `kosli login`")
 	require.EqualError(t, loginExpiredError("https://app.us.kosli.com/"), "your Kosli login has expired. Run `kosli login --host https://app.us.kosli.com`")
 }
+
+func TestADryRunNeitherReadsNorRefreshesTheStoredLogin(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliStandIn(t)
+	expired := storedLoginFor(server.URL, "expired-access-token")
+	expired.ExpiresAt = time.Now().Add(-time.Minute).UTC()
+	require.NoError(t, login.Save(server.URL, expired))
+	tokenEndpoint := logintest.Refreshing(logintest.Refreshed)
+	withTokenEndpoint(t, tokenEndpoint)
+
+	noConfig := filepath.Join(t.TempDir(), "none.yml")
+	for _, dryRun := range []string{"--dry-run", "-D"} {
+		_, _, _, _, _ = executeCommandC(fmt.Sprintf(
+			"archive flow some-flow --org acme --host %s --config-file %s %s", server.URL, noConfig, dryRun))
+	}
+	t.Setenv("KOSLI_DRY_RUN", "true")
+	_, _, _, _, _ = executeCommandC(fmt.Sprintf(
+		"archive flow some-flow --org acme --host %s --config-file %s", server.URL, noConfig))
+
+	require.Zero(t, tokenEndpoint.Requests(), "no refresh is sent")
+	require.Empty(t, server.Authorizations(), "nothing is sent to Kosli")
+	stored, err := login.Load(server.URL)
+	require.NoError(t, err)
+	require.Equal(t, expired, stored)
+}
