@@ -75,14 +75,17 @@ trap 'rm -f "${SCRATCH}"' EXIT
 for attempt in $(seq 1 "${ATTEMPTS}"); do
   if attempt_lookup > "${SCRATCH}"; then
     count=$(grep -c . "${SCRATCH}" || true)
-    if [ "${count}" -eq 1 ]; then
-      mv "${SCRATCH}" "${OUTPUT_FILE}"
-      trap - EXIT
+    if [ "${count}" -ge 1 ]; then
+      # Mid-deploy staging runs the old and new image, and the CLI must work with both.
+      if [ "${count}" -gt 1 ]; then
+        echo "staging is running ${count} server images, so a deploy is in progress, testing against $(head -n 1 "${SCRATCH}"):" >&2
+        sed 's/^/    /' "${SCRATCH}" >&2
+      fi
+      head -n 1 "${SCRATCH}" > "${OUTPUT_FILE}"
       exit 0
     fi
     note_reason "the environment reported ${count} running server images, expected 1"
     echo "attempt ${attempt}/${ATTEMPTS}: the environment reports ${count} running server images, expected 1" >&2
-    sed 's/^/    /' "${SCRATCH}" >&2
   fi
   if [ "${attempt}" -lt "${ATTEMPTS}" ]; then
     sleep "${INTERVAL}"
@@ -97,9 +100,8 @@ Could not determine which server image to test against.
 Over ${ATTEMPTS} attempts ${INTERVAL} seconds apart, what happened was:
 
 ${REASONS}
-Two running servers usually means a deploy is in progress, in which case re-run
-the job once it has finished. Anything else above is not a deploy and wants
-looking at.
+A deploy is not among them: it runs more than one image, and the lookup picks
+one of those. Each reason above wants looking at.
 
 Nothing was written, so a later run will look again rather than reuse a bad value.
 

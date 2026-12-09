@@ -50,14 +50,18 @@ rm -f "${WORK}/out.txt"; stub "$SAME"; run; rc=$?
 check "$rc" "0" "counts as settled, not as two"
 
 echo "two different servers, a deploy"
-echo "stale" > "${WORK}/out.txt"; stub "$TWO"; run; rc=$?
-check "$rc" "1" "exits non-zero"
-check "$(test -f "${WORK}/out.txt" && echo present || echo absent)" "absent" "removes a stale output file"
-check "$(grep -c 'reported 2 running' "${WORK}/stderr")" "1" "names two running servers"
+rm -f "${WORK}/out.txt" "${WORK}/calls"; stub "echo x >> '${WORK}/calls'
+$TWO"; run; rc=$?
+check "$rc" "0" "exits zero"
+check "$(cat "${WORK}/out.txt")" "reg/merkely@sha256:aaa" "writes the first image"
+check "$(wc -l < "${WORK}/calls" | tr -d ' ')" "1" "does not wait for the deploy to finish"
+check "$(grep -c 'deploy is in progress, testing against reg/merkely@sha256:aaa' "${WORK}/stderr")" "1" "says a deploy is in progress and which image it chose"
+check "$(grep -c 'reg/merkely@sha256:bbb' "${WORK}/stderr")" "1" "names the image it did not choose"
 
 echo "no running server"
-rm -f "${WORK}/out.txt"; stub 'echo "{\"artifacts\":[]}"'; run; rc=$?
+echo "stale" > "${WORK}/out.txt"; stub 'echo "{\"artifacts\":[]}"'; run; rc=$?
 check "$rc" "1" "exits non-zero"
+check "$(test -f "${WORK}/out.txt" && echo present || echo absent)" "absent" "removes a stale output file"
 check "$(grep -c 'reported 0 running' "${WORK}/stderr")" "1" "names zero running servers"
 
 echo "the query fails"
