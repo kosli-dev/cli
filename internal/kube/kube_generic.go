@@ -1,8 +1,6 @@
 package kube
 
 import (
-	"time"
-
 	"github.com/kosli-dev/cli/internal/envreport"
 	"github.com/kosli-dev/cli/internal/filters"
 	"github.com/kosli-dev/cli/internal/logger"
@@ -60,7 +58,7 @@ func podWorkload(pod *corev1.Pod) envreport.Workload {
 		},
 		Components: components,
 		Instances: []envreport.Instance{
-			{ID: pod.Name, StartedAt: pod.CreationTimestamp.UTC().Format(time.RFC3339)},
+			{ID: pod.Name, StartedAt: envreport.UTCTime(pod.CreationTimestamp.Time)},
 		},
 	}
 }

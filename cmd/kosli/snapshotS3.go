@@ -110,6 +110,7 @@ type snapshotS3Options struct {
 	downloadBudget      string
 	downloadLimits      aws.DownloadLimits
 	awsStaticCreds      *aws.AWSStaticCreds
+	generic             bool
 }
 
 func newSnapshotS3Cmd(out io.Writer) *cobra.Command {
@@ -169,6 +170,7 @@ func newSnapshotS3Cmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringVar(&o.downloadBudget, "download-budget", defaultDownloadBudget, downloadBudgetFlag)
 	addAWSAuthFlags(cmd, o.awsStaticCreds)
 	addDryRunFlag(cmd)
+	addGenericFlag(cmd, &o.generic)
 
 	err := RequireFlags(cmd, []string{"bucket"})
 	if err != nil {
@@ -179,6 +181,9 @@ func newSnapshotS3Cmd(out io.Writer) *cobra.Command {
 }
 
 func (o *snapshotS3Options) run(args []string) error {
+	if o.generic {
+		return o.runGeneric(args)
+	}
 	envName := args[0]
 	return newSnapshotReporter().report(envName, "S3", func() (any, string, error) {
 		s3Data, err := o.harvest()

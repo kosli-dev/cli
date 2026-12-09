@@ -1038,6 +1038,7 @@
   "exclude": "stringSlice",
   "exclude-regex": "stringSlice",
   "fingerprint-source": "string",
+  "generic": "bool",
   "include": "stringSlice",
   "include-regex": "stringSlice",
   "skip-unusable-checksums": "bool"
