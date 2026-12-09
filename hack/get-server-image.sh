@@ -53,12 +53,15 @@ attempt_lookup() {
   fi
   rm -f "${errfile}"
 
+  # Most recently started first, so a deploy's new image comes before the one it replaces.
   refs=$(printf '%s' "$json" | jq -r '
-    .artifacts[]
-    | select(.name | test("merkely:"))
-    | select(.annotation.type != "exited")
-    | "\(.name | sub(":.*"; ""))@sha256:\(.fingerprint)"
-  ' | sort -u)
+    [.artifacts[]
+     | select(.name | test("merkely:"))
+     | select(.annotation.type != "exited")
+     | {ref: "\(.name | sub(":.*"; ""))@sha256:\(.fingerprint)", started: (.creationTimestamp | max)}]
+    | group_by(.ref) | map(max_by(.started))
+    | sort_by([-.started, .ref]) | .[].ref
+  ')
   rc=$?
   if [ "$rc" -ne 0 ]; then
     note_reason "the snapshot response could not be read"
@@ -75,17 +78,20 @@ trap 'rm -f "${SCRATCH}"' EXIT
 for attempt in $(seq 1 "${ATTEMPTS}"); do
   if attempt_lookup > "${SCRATCH}"; then
     count=$(grep -c . "${SCRATCH}" || true)
-    if [ "${count}" -ge 1 ]; then
+    if [ "${count}" -eq 0 ]; then
+      note_reason "the environment reported no running server image"
+      echo "attempt ${attempt}/${ATTEMPTS}: the environment reports no running server image" >&2
+    else
       # Mid-deploy staging runs the old and new image, and the CLI must work with both.
+      chosen=$(head -n 1 "${SCRATCH}")
       if [ "${count}" -gt 1 ]; then
-        echo "staging is running ${count} server images, so a deploy is in progress, testing against $(head -n 1 "${SCRATCH}"):" >&2
+        echo "staging is running ${count} server images, so a deploy is in progress, testing against ${chosen}:" >&2
         sed 's/^/    /' "${SCRATCH}" >&2
+        echo "If the deploy rolls back, delete ${OUTPUT_FILE} to look again." >&2
       fi
-      head -n 1 "${SCRATCH}" > "${OUTPUT_FILE}"
+      printf '%s\n' "${chosen}" > "${OUTPUT_FILE}"
       exit 0
     fi
-    note_reason "the environment reported ${count} running server images, expected 1"
-    echo "attempt ${attempt}/${ATTEMPTS}: the environment reports ${count} running server images, expected 1" >&2
   fi
   if [ "${attempt}" -lt "${ATTEMPTS}" ]; then
     sleep "${INTERVAL}"
@@ -100,8 +106,8 @@ Could not determine which server image to test against.
 Over ${ATTEMPTS} attempts ${INTERVAL} seconds apart, what happened was:
 
 ${REASONS}
-A deploy is not among them: it runs more than one image, and the lookup picks
-one of those. Each reason above wants looking at.
+A deploy in progress does not cause this failure (the lookup picks one of the
+running images), so each reason above needs looking at.
 
 Nothing was written, so a later run will look again rather than reuse a bad value.
 
