@@ -108,6 +108,9 @@ type Login struct {
 	RefreshToken string `json:"refresh_token"`
 	// LoginName is who logged in, as the server names them. It is for display.
 	LoginName string `json:"login_name"`
+	// EndsAt is when the login itself ends and can no longer be refreshed, in
+	// UTC. It is the zero time when the server has not said.
+	EndsAt time.Time `json:"ends_at,omitzero"`
 }
 
 // Flow is one host's device authorization grant.
@@ -170,7 +173,18 @@ func (f *Flow) Wait(ctx context.Context, code *Code) (*Login, error) {
 		ExpiresAt:    token.Expiry.UTC(),
 		RefreshToken: token.RefreshToken,
 		LoginName:    loginName,
+		EndsAt:       loginEnd(token),
 	}, nil
+}
+
+// loginEnd is when the server says the login of token ends, or the zero time
+// when it does not say.
+func loginEnd(token *oauth2.Token) time.Time {
+	seconds, ok := token.Extra("refresh_token_expires_in").(float64)
+	if !ok || seconds <= 0 {
+		return time.Time{}
+	}
+	return time.Now().Add(time.Duration(seconds) * time.Second).UTC()
 }
 
 func (f *Flow) withClient(ctx context.Context) context.Context {

@@ -31,12 +31,17 @@ func useStoredLogin(global *GlobalOpts) error {
 	return nil
 }
 
-// loginExpiredError is worded as kosli-dev/server#8441 asks. Any other host is
-// named, because a bare 'kosli login' logs in to the default one.
+// loginExpiredError is worded as kosli-dev/server#8441 asks.
 func loginExpiredError(host string) error {
+	return fmt.Errorf("your Kosli login has expired. Run `%s`", loginCommand(host))
+}
+
+// loginCommand is the command that logs in to host. Any other host is named,
+// because a bare 'kosli login' logs in to the default one.
+func loginCommand(host string) string {
 	command := "kosli login"
 	if login.HostKey(host) != login.HostKey(defaultHost) {
 		command += " --host " + login.HostKey(host)
 	}
-	return fmt.Errorf("your Kosli login has expired. Run `%s`", command)
+	return command
 }

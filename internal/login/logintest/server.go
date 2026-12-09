@@ -32,6 +32,10 @@ const (
 	CodeLifetime = 600 * time.Second
 	// TokenLifetime is how long the access token lasts.
 	TokenLifetime = 900 * time.Second
+	// LoginLifetime is how long a login lasts from when it is confirmed.
+	LoginLifetime = 86400 * time.Second
+	// LoginLeft is how long a login has left when it is refreshed.
+	LoginLeft = 82800 * time.Second
 )
 
 // Answer is one HTTP answer from the server, or with Err set, no answer.
@@ -78,6 +82,7 @@ var (
 		"token_type": "Bearer",
 		"expires_in": 900,
 		"refresh_token": "`+RefreshToken+`",
+		"refresh_token_expires_in": 86400,
 		"login_name": "`+LoginName+`"
 	}`)
 	// Refreshed is the token response to a refresh. Like Authlib's, it does
@@ -86,7 +91,8 @@ var (
 		"access_token": "`+NewAccessToken+`",
 		"token_type": "Bearer",
 		"expires_in": 900,
-		"refresh_token": "`+NewRefreshToken+`"
+		"refresh_token": "`+NewRefreshToken+`",
+		"refresh_token_expires_in": 82800
 	}`)
 	// Pending is the answer to a poll before the person has decided.
 	Pending = OAuthError("authorization_pending")
