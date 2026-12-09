@@ -60,7 +60,7 @@ func newGetRepoCmd(out io.Writer) *cobra.Command {
 		PreRunE: func(cmd *cobra.Command, args []string) error {
 			err := RequireGlobalFlags(global, []string{"Org", "ApiToken"})
 			if err != nil {
-				return ErrorBeforePrintingUsage(cmd, err.Error())
+				return errorBeforePrintingUsageUnlessLogin(cmd, err)
 			}
 			// error unless exactly one of the REPO-NAME arg or --repo-id is set (XOR)
 			if (len(args) == 1) == (o.repoID != "") {

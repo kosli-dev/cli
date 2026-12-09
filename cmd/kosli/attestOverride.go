@@ -95,7 +95,7 @@ func newAttestOverrideCmd(out io.Writer) *cobra.Command {
 
 			err = RequireGlobalFlags(global, []string{"Org", "ApiToken"})
 			if err != nil {
-				return ErrorBeforePrintingUsage(cmd, err.Error())
+				return errorBeforePrintingUsageUnlessLogin(cmd, err)
 			}
 
 			if o.payload.Control != "" && o.payload.OriginalAttestationType != decisionAttestationType {

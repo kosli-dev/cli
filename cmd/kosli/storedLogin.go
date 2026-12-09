@@ -6,7 +6,22 @@ import (
 	"fmt"
 
 	"github.com/kosli-dev/cli/internal/login"
+	"github.com/spf13/cobra"
 )
+
+// storedLoginError reports a problem with the stored login. None of the
+// command's flags would put it right, so it is shown without the usage line.
+type storedLoginError struct{ error }
+
+// errorBeforePrintingUsageUnlessLogin is ErrorBeforePrintingUsage for the
+// error of RequireGlobalFlags, which shows a stored-login error as it is.
+func errorBeforePrintingUsageUnlessLogin(cmd *cobra.Command, err error) error {
+	var loginErr *storedLoginError
+	if errors.As(err, &loginErr) {
+		return err
+	}
+	return ErrorBeforePrintingUsage(cmd, err.Error())
+}
 
 // useStoredLogin sets the API token to the access token of the login stored
 // for the host. Having no login leaves the token unset, so that the command

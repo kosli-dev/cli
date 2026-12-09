@@ -377,7 +377,7 @@ func JoinFlagNames(flagNames []string) string {
 func RequireGlobalFlags(global *GlobalOpts, fields []string) error {
 	if slices.Contains(fields, "ApiToken") && global.ApiToken == "" && !global.DryRun {
 		if err := useStoredLogin(global); err != nil {
-			return err
+			return &storedLoginError{err}
 		}
 	}
 	v := reflect.ValueOf(*global)

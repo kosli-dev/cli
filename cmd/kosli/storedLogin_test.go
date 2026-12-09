@@ -103,6 +103,7 @@ func TestWithNoStoredLoginATokenIsStillRequired(t *testing.T) {
 
 	_, err := listEnvironments(t, server.URL, "")
 	require.ErrorContains(t, err, "--api-token is not set")
+	require.ErrorContains(t, err, "Usage: kosli list environments")
 	require.Empty(t, server.Authorizations())
 }
 
@@ -149,6 +150,8 @@ func TestACommandWhoseRefreshIsRefusedSaysTheLoginHasExpired(t *testing.T) {
 	require.ErrorContains(t, err, "your Kosli login has expired. Run `kosli login --host "+server.URL+"`")
 	require.Empty(t, server.Authorizations())
 
+	require.NotContains(t, err.Error(), "Usage:", "logging in again is the remedy, not the command's flags")
+
 	_, err = login.Load(server.URL)
 	require.ErrorIs(t, err, login.ErrNotLoggedIn, "the ended login is removed")
 }
@@ -193,6 +196,7 @@ func TestACommandWhoseRefreshReachesNoServerSaysSoAndKeepsTheLogin(t *testing.T)
 
 	_, err := listEnvironments(t, server.URL, "")
 	require.ErrorContains(t, err, "your Kosli login could not be refreshed, and is kept: could not reach "+server.URL)
+	require.NotContains(t, err.Error(), "Usage:")
 	require.NotContains(t, err.Error(), "expired")
 	require.NotContains(t, err.Error(), "--api-token")
 	require.Empty(t, server.Authorizations())
