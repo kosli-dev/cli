@@ -33,12 +33,13 @@ restart_server()
 
     if [[ "$KOSLI_SERVER_IMAGE" == *"@sha256:"* ]]; then
         ./bin/docker_login_aws.sh staging
-        docker pull "${KOSLI_SERVER_IMAGE}" || true
+        docker pull --platform linux/amd64 "${KOSLI_SERVER_IMAGE}" || true
     else
         echo "local image — skipping AWS login and pull"
     fi
 
-    OAUTH_SIGNING_KEY="$(docker run --rm -i --entrypoint python "${KOSLI_SERVER_IMAGE}" - \
+    # The server image is amd64 only; keep in step with platform: in docker-compose.yml.
+    OAUTH_SIGNING_KEY="$(docker run --rm -i --platform linux/amd64 --entrypoint python "${KOSLI_SERVER_IMAGE}" - \
         < server-scripts/generate_oauth_signing_key.py)"
     export OAUTH_SIGNING_KEY
     docker compose down || true
