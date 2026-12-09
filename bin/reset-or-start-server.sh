@@ -31,17 +31,19 @@ restart_server()
 {
     echo restarting server ...
 
-    if [[ -z "${OAUTH_SIGNING_KEY:-}" ]]; then
-        echo "❌ OAUTH_SIGNING_KEY is not set. The server needs a test-only RSA JWK set to start."
-        exit 1
-    fi
-
     if [[ "$KOSLI_SERVER_IMAGE" == *"@sha256:"* ]]; then
         ./bin/docker_login_aws.sh staging
         docker pull "${KOSLI_SERVER_IMAGE}" || true
     else
         echo "local image — skipping AWS login and pull"
     fi
+    # Generated with the server image's own joserfc, so the key is in the form it parses.
+    OAUTH_SIGNING_KEY="$(docker run --rm "${KOSLI_SERVER_IMAGE}" python -c '
+import json
+from joserfc.jwk import RSAKey
+key = RSAKey.generate_key(2048, {"alg": "RS256", "use": "sig"}, private=True, auto_kid=True)
+print(json.dumps({"keys": [key.as_dict(private=True)]}))')"
+    export OAUTH_SIGNING_KEY
     docker compose down || true
     echo -e "\033[38;5;208musing server image\033[0m ${KOSLI_SERVER_IMAGE}"
     docker compose up -d

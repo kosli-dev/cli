@@ -115,7 +115,6 @@ jobs:
       kosli_reporting_api_token: ${{ secrets.KOSLI_PUBLIC_API_TOKEN }}
       kosli_querying_api_token: ${{ secrets.KOSLI_API_TOKEN_PROD }}
       sonarqube_token: ${{ secrets.KOSLI_SONARQUBE_TOKEN }}
-      oauth_signing_key: ${{ secrets.OAUTH_SIGNING_KEY }}
 
   # Runs alongside the tests: it pushes untagged digests only, and the docker
   # job below tags and attests them once the tests have passed.

@@ -46,7 +46,7 @@ services:
       KOSLI_HOSTNAME: localhost
       TEST_MODE: cli
       SECRET_KEY: cli-integration-tests-only-not-a-secret
-      # Test-only RSA JWK set; CI passes it from a GitHub Actions secret.
+      # A throwaway RSA JWK set that bin/reset-or-start-server.sh generates.
       OAUTH_SIGNING_KEY: ${OAUTH_SIGNING_KEY:-}
       EVIDENCE_BUCKET_ENDPOINT_URL: http://minio:9000
       EVIDENCE_BUCKET_NAME: cli-tests-evidence
