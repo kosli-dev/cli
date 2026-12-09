@@ -1,6 +1,6 @@
 # Issue #8439: CLI: use the stored login, refreshing it, when no API token is given
 
-> **Last updated:** 2026-12-08
+> **Last updated:** 2026-12-09
 > **Issue:** https://github.com/kosli-dev/server/issues/8439
 > **Collaborators:** Graham Savage (engineer), Sami Alajrami (engineer), Claude (claude-opus-5-5)
 
@@ -74,7 +74,17 @@ the race uses the newer stored login and never writes its own stale copy over it
 - **No credentials store is the same as no login.** Most CI runners have none, and there the
   command fails with "--api-token is not set", exactly as before.
 - **A dry run never reads the store.** Dry run is switched on by `KOSLI_API_TOKEN=DRY_RUN`, which
-  is a token, so the stored login is never consulted and nothing is refreshed.
+  is a token, so the stored login is never consulted and nothing is refreshed. (superseded by: the
+  dry-run decision below; `--dry-run` and `KOSLI_DRY_RUN` switch it on with no token, as review
+  of kosli-dev/cli#1467 found)
+- **A dry run, however it is switched on, never uses the stored login.** Refreshing would send the
+  refresh token to Kosli and rewrite the stored login, and a dry run promises to send nothing.
+- **A refreshed login that cannot be stored is an error of its own**, not "no credentials store".
+  The old refresh token is spent by then, so the login has ended, and the person has to be told
+  why rather than see "--api-token is not set".
+- **`kosli login` saves under the same host lock as a refresh**, so a refresh under way cannot
+  write the previous account's login back over a new one. Where no lock can be taken, that race
+  remains, but only within the duration of one refresh.
 - **Refresh with a minute to spare**, so that a token does not run out while a command is using
   it. A login stored with no lifetime is never refreshed.
 - **When to refresh is decided by the CLI, not `golang.org/x/oauth2`.** The library is handed only
