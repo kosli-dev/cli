@@ -34,8 +34,8 @@ for the linter), naming `--host` for a host other than the default. See
 
 ## Plan
 
-- [x] Slice 1: a refused refresh removes the stored login (PR #1480)
-- [x] Slice 2: a server that cannot be reached during a refresh is reported as that, and the login kept (PR #1480)
+- [x] Slice 1: a refused refresh removes the stored login (merged in #1480)
+- [x] Slice 2: a server that cannot be reached during a refresh is reported as that, and the login kept (merged in #1480)
 - [ ] Slice 3: the expired-login message is not followed by the command's usage line (PR #1481)
 - [ ] Slice 4: a 403 from the org and a rejected `--api-token` keep the server's message
 
@@ -45,8 +45,8 @@ for the linter), naming `--host` for a host other than the default. See
 
 | Branch | PR | Status |
 |--------|----|--------|
-| `8441-login-expired` | kosli-dev/cli#1480 | open |
-| `8441-login-error-without-usage` | kosli-dev/cli#1481 | open (stacked on #1480) |
+| `8441-login-expired` | kosli-dev/cli#1480 | merged |
+| `8441-login-error-without-usage` | kosli-dev/cli#1481 | open |
 
 ---
 
