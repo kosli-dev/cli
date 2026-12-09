@@ -58,7 +58,9 @@ func Token(ctx context.Context, host string, client *http.Client) (string, error
 	// The refresh token just used no longer works, so the new one is kept
 	// before anything else happens.
 	if err := Save(host, refreshed); err != nil {
-		return "", fmt.Errorf("the login was refreshed, but it could not be kept: %w", err)
+		// Not wrapped: a store that has just read the login is not a missing
+		// one, and a caller that ignores a missing store must not ignore this.
+		return "", fmt.Errorf("the login was refreshed, but it could not be kept, so it has ended: %v", err)
 	}
 	return refreshed.AccessToken, nil
 }

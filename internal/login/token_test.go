@@ -2,6 +2,7 @@ package login
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -145,4 +146,26 @@ func TestARefreshRefusedForAnotherReasonSaysWhyAndQuotesNoBody(t *testing.T) {
 	require.ErrorAs(t, err, &refused)
 	require.Equal(t, "invalid_client", refused.Code)
 	require.NotContains(t, err.Error(), logintest.RefreshToken)
+}
+
+// refusingWrites is a credentials store that reads, and refuses every write,
+// as one does that locks between a read and a write, or refuses an entry
+// grown past its size limit.
+type refusingWrites struct{ systemStore }
+
+func (refusingWrites) set(string, string) error {
+	return errors.New("the keychain is locked")
+}
+
+func TestARefreshThatCannotBeKeptSaysSoAndIsNotTakenForNoStore(t *testing.T) {
+	storedLogin(t, -time.Minute)
+	original := credentials
+	credentials = refusingWrites{}
+	t.Cleanup(func() { credentials = original })
+
+	_, err := Token(context.Background(), logintest.Host, logintest.Refreshing(logintest.Refreshed).Client())
+	require.ErrorContains(t, err, "could not be kept")
+	require.ErrorContains(t, err, "the keychain is locked")
+	var unavailable *StoreUnavailableError
+	require.False(t, errors.As(err, &unavailable), "a store that read the login is not one that is missing")
 }
