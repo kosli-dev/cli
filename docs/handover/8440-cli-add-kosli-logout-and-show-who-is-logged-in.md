@@ -51,8 +51,8 @@ and stand-in server it uses.
 | Branch | PR | Status |
 |--------|----|--------|
 | `8440-kosli-logout`, on `8439-use-stored-login` | kosli-dev/cli#1468 | draft; slices 1–3 |
-| `8440-kosli-whoami`, on `8440-kosli-logout` | none yet | slices 4–5; needs kosli-dev/server#8682 |
-| server: `8440-login-ends` | kosli-dev/server#8682 | open; adds `refresh_token_expires_in` |
+| `8440-kosli-whoami`, on `8440-kosli-logout` | kosli-dev/cli#1473 | open; slices 4–5 |
+| server: `8440-login-ends` | kosli-dev/server#8682 | merged; adds `refresh_token_expires_in` |
 
 ---
 
@@ -98,5 +98,6 @@ Claude's, while building slices 1–3. Not yet confirmed.
 ## Next Steps
 
 - [ ] Review the commits on `8440-kosli-logout`
-- [ ] Get kosli-dev/server#8682 merged, then open a PR for `8440-kosli-whoami`
+- [ ] Review kosli-dev/cli#1473 after #1468 merges
+- [ ] Once #8682 is deployed, check `kosli whoami` shows the end after a login and after a refresh
 - [ ] After #8666 and #8667 merge, try logging in, refreshing and logging out against `make demo`
