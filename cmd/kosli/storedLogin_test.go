@@ -383,3 +383,18 @@ func TestALoginThatEndsPartWayThroughACommandSaysTheLoginHasExpired(t *testing.T
 		require.Len(t, kosli.Authorizations(), 1)
 	})
 }
+
+func TestAnEnvironmentAutoCreatedWithARejectedTokenKeepsTheAPIError(t *testing.T) {
+	server := newKosliAnswering(t, http.StatusUnauthorized, `{"message":"Invalid token"}`)
+	original, originalClient := global, kosliClient
+	global = &GlobalOpts{Host: server.URL, Org: "acme", ApiToken: "rejected-token"}
+	t.Cleanup(func() { global, kosliClient = original, originalClient })
+	var err error
+	kosliClient, err = requests.NewKosliClient("", 1, false, logger)
+	require.NoError(t, err)
+
+	err = createEnvironmentForSnapshot("prod", "K8S")
+	var apiErr *requests.APIError
+	require.ErrorAs(t, err, &apiErr, "so that a rejected stored login is recognised as one")
+	require.Equal(t, http.StatusUnauthorized, apiErr.StatusCode)
+}
