@@ -245,6 +245,39 @@ func TestStartRefusesAPageThatIsNotAWebAddress(t *testing.T) {
 	}
 }
 
+// Signing in to Kosli over plain http gives the password away to anything in
+// the path, so a host reached over https is not to send the browser to http.
+func TestStartRefusesAPlainHTTPPageFromAnHTTPSHost(t *testing.T) {
+	insecurePage := "http://kosli.example/settings/device"
+	for name, fields := range map[string]string{
+		"the page":               `"verification_uri": "` + insecurePage + `"`,
+		"the page with the code": `"verification_uri": "` + logintest.Page + `", "verification_uri_complete": "` + insecurePage + `?user_code=WDJB-MJHT"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := &logintest.Server{Device: logintest.JSON(http.StatusOK,
+				`{"device_code": "`+logintest.DeviceCode+`", "user_code": "WDJB-MJHT", `+fields+`}`)}
+
+			_, err := NewFlow(logintest.Host, server.Client()).Start(context.Background())
+
+			var notOffered *NotOfferedError
+			require.ErrorAs(t, err, &notOffered)
+		})
+	}
+}
+
+func TestStartAcceptsAPlainHTTPPageFromAnHTTPHost(t *testing.T) {
+	host := "http://localhost:8001"
+	page := host + "/settings/device"
+	server := &logintest.Server{Device: logintest.JSON(http.StatusOK,
+		`{"device_code": "`+logintest.DeviceCode+`", "user_code": "WDJB-MJHT", "verification_uri": "`+page+`", "verification_uri_complete": "`+page+`?user_code=WDJB-MJHT"}`)}
+
+	code, err := NewFlow(host, server.Client()).Start(context.Background())
+
+	require.NoError(t, err)
+	require.Equal(t, page, code.VerificationURI)
+	require.Equal(t, page+"?user_code=WDJB-MJHT", code.VerificationURIComplete)
+}
+
 // The retrying client gives up on a server that keeps answering with an error,
 // and the server did answer: it was reached.
 func TestAServerThatKeptAnsweringWithAnErrorWasReached(t *testing.T) {
