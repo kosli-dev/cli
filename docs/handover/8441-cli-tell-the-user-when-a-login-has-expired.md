@@ -1,6 +1,6 @@
 # Issue #8441: CLI: tell the user when a login has expired
 
-> **Last updated:** 2026-12-09
+> **Last updated:** 2026-12-10
 > **Issue:** https://github.com/kosli-dev/server/issues/8441
 > **Collaborators:** Sami Alajrami (engineer), Claude (claude-opus-5-5)
 
@@ -36,8 +36,8 @@ for the linter), naming `--host` for a host other than the default. See
 
 - [x] Slice 1: a refused refresh removes the stored login (merged in #1480)
 - [x] Slice 2: a server that cannot be reached during a refresh is reported as that, and the login kept (merged in #1480)
-- [ ] Slice 3: the expired-login message is not followed by the command's usage line (PR #1481)
-- [ ] Slice 4: a 403 from the org and a rejected `--api-token` keep the server's message
+- [x] Slice 3: the expired-login message is not followed by the command's usage line (merged in #1481)
+- [ ] Slice 4: a 401 to the stored login says it has expired; a 403 from the org and a rejected `--api-token` keep the server's message
 
 ---
 
@@ -46,7 +46,8 @@ for the linter), naming `--host` for a host other than the default. See
 | Branch | PR | Status |
 |--------|----|--------|
 | `8441-login-expired` | kosli-dev/cli#1480 | merged |
-| `8441-login-error-without-usage` | kosli-dev/cli#1481 | open |
+| `8441-login-error-without-usage` | kosli-dev/cli#1481 | merged |
+| `8441-api-401-login-expired` | — | in progress |
 
 ---
 
@@ -69,17 +70,25 @@ for the linter), naming `--host` for a host other than the default. See
 - **Any error from using the stored login is shown without the command's usage line**, since no flag
   of the command would fix it; the token check's other errors, such as "--api-token is not set",
   keep it.
+- **A 401 to a command that sent the stored login gives the expired-login message, but keeps the
+  login stored.** Only a refused refresh shows that a login has ended; a 401 to a fresh access
+  token could have other causes, such as the server changing its signing key, after which a refresh
+  would still work. `kosli login` replaces the stored login either way.
+- **The 401 is recognised where every command's error is reported, not in each command**, so no
+  command can forget it. An error a command turns into text before returning it is not recognised.
 
 ---
 
 ## Next Steps
 
-- [ ] Slice 4: check what a 403 from #8483 and a 401 for a rejected `--api-token` print today
+- [ ] Run `make test_integration` with the local server up (the multi-host suite needs it)
+- [ ] Try the "Done when" list by hand against `make demo`
 
 ---
 
 ## Open Questions
 
-- **A 401 on an API call made with the stored login's access token** is not covered by the issue's
-  "Done when": access tokens are not stored or revocable, so it should be rare. Should it give the
-  expired-login message?
+- **Refresh and retry on a 401?** A 401 to an access token that has not expired might be put right
+  by refreshing the login and retrying the request once, instead of sending the person to
+  `kosli login`. Not done: nothing yet says the server rejects such tokens for any reason but the
+  login ending.
