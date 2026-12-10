@@ -37,6 +37,26 @@ jobs:
         with:
           fetch-depth: 0   # full history so re-reviews can diff since the last comment
 
+      # Model IDs come from the org variables CLAUDE_OPUS_MODEL and CLAUDE_SONNET_MODEL,
+      # with pinned fallbacks. They are checked to be bare model IDs, so a variable can
+      # change the model but cannot add other flags to claude_args.
+      - name: Resolve Claude models
+        id: models
+        env:
+          OPUS: ${{ vars.CLAUDE_OPUS_MODEL || 'claude-opus-5-5' }}
+          SONNET: ${{ vars.CLAUDE_SONNET_MODEL || 'claude-sonnet-5-5' }}
+        run: |
+          set -euo pipefail
+          for m in "$OPUS" "$SONNET"; do
+            if [[ ! "$m" =~ ^claude-[a-z0-9-]+$ ]]; then
+              echo "::error::Not a Claude model ID: '$m'. Check the CLAUDE_OPUS_MODEL and CLAUDE_SONNET_MODEL variables."
+              exit 1
+            fi
+          done
+          echo "opus=$OPUS" >> "$GITHUB_OUTPUT"
+          echo "sonnet=$SONNET" >> "$GITHUB_OUTPUT"
+          echo "Claude models: opus=$OPUS sonnet=$SONNET" >> "$GITHUB_STEP_SUMMARY"
+
       - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         env:
           GH_TOKEN: ${{ github.token }}
@@ -46,7 +66,7 @@ jobs:
           claude_args: >-
             --max-turns 40
             --max-budget-usd 5
-            --model claude-opus-5-5
+            --model ${{ steps.models.outputs.opus }}
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(go build:*),Bash(go vet:*),Bash(go mod tidy:*),Bash(git diff:*),Bash(golangci-lint:*)"
           prompt: |
             REPO: ${{ github.repository }}
