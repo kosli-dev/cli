@@ -29,30 +29,53 @@ func errorBeforePrintingUsageUnlessLogin(cmd *cobra.Command, err error) error {
 // for the host. Having no login leaves the token unset, so that the command
 // fails as it always has. So does having no credentials store, as on most CI
 // runners, where nobody has logged in and a token is the way in.
+//
+// The access token outlives only a few minutes of the command, so each
+// request sent with it carries instead the login's access token of the
+// moment, refreshed as needed.
 func useStoredLogin(global *GlobalOpts) error {
-	token, err := login.Token(context.Background(), global.Host, loginHTTPClient())
+	host := global.Host
+	source := login.TokenSource(host, loginHTTPClient())
+	token, err := source(context.Background())
 	var unavailable *login.StoreUnavailableError
-	var unreachable *login.UnreachableError
-	var refused *login.RefusedError
 	switch {
 	case errors.Is(err, login.ErrNotLoggedIn):
 		return nil
 	case errors.As(err, &unavailable):
 		logger.Debug("the stored login could not be read: %v", err)
 		return nil
-	case errors.Is(err, login.ErrLoginEnded):
-		return loginExpiredError(global.Host)
+	case err != nil:
+		return storedLoginTokenError(host, err)
+	}
+	logger.Debug("using the login stored for %s", login.HostKey(host))
+	global.ApiToken = token
+	global.usingStoredLogin = true
+	kosliClient.UseTokenSource(token, func(ctx context.Context) (string, error) {
+		token, err := source(ctx)
+		if err != nil {
+			return "", storedLoginTokenError(host, err)
+		}
+		return token, nil
+	})
+	return nil
+}
+
+// storedLoginTokenError is the error shown when the login stored for host
+// gave no access token. A login gone part-way through a command, removed by
+// 'kosli logout' or by another command whose refresh was refused, has ended
+// as far as this command is concerned.
+func storedLoginTokenError(host string, err error) error {
+	var unreachable *login.UnreachableError
+	var refused *login.RefusedError
+	switch {
+	case errors.Is(err, login.ErrLoginEnded), errors.Is(err, login.ErrNotLoggedIn):
+		return loginExpiredError(host)
 	case errors.As(err, &unreachable), errors.As(err, &refused):
 		// Only invalid_grant ends a login: after any other failure the next
 		// command can refresh it, so logging in again is not the remedy.
 		return fmt.Errorf("your Kosli login could not be refreshed, and is kept: %w", err)
-	case err != nil:
-		return err
 	}
-	logger.Debug("using the login stored for %s", login.HostKey(global.Host))
-	global.ApiToken = token
-	global.usingStoredLogin = true
-	return nil
+	return err
 }
 
 // storedLoginRejected is the expired-login error when err is Kosli refusing

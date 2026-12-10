@@ -8,10 +8,12 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kosli-dev/cli/internal/login"
 	"github.com/kosli-dev/cli/internal/login/logintest"
+	"github.com/kosli-dev/cli/internal/requests"
 	shellwords "github.com/mattn/go-shellwords"
 	"github.com/stretchr/testify/require"
 	keyring "github.com/zalando/go-keyring"
@@ -283,4 +285,101 @@ func TestAStoredLoginRefusedByTheOrgPassesOnTheServersMessage(t *testing.T) {
 	err := runListEnvironments(t, server.URL, "")
 	require.ErrorContains(t, err, "acme does not accept personal credentials")
 	require.NotContains(t, err.Error(), "expired")
+}
+
+// recordingKosli answers every request with an empty list, from memory, and
+// records the Authorization header of each. Unlike a kosliStandIn it opens no
+// socket, so it can be used inside a synctest bubble.
+type recordingKosli struct {
+	mu         sync.Mutex
+	authorized []string
+}
+
+func (r *recordingKosli) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.mu.Lock()
+	r.authorized = append(r.authorized, req.Header.Get("Authorization"))
+	r.mu.Unlock()
+	recorder := httptest.NewRecorder()
+	recorder.Header().Set("Content-Type", "application/json")
+	_, _ = recorder.WriteString(`[]`)
+	return recorder.Result(), nil
+}
+
+func (r *recordingKosli) Authorizations() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string{}, r.authorized...)
+}
+
+// withRecordingKosli has kosliClient send to a recordingKosli for the rest
+// of the test.
+func withRecordingKosli(t *testing.T) *recordingKosli {
+	t.Helper()
+	keepKosliClient(t)
+	kosli := &recordingKosli{}
+	kosliClient = &requests.Client{HttpClient: &http.Client{Transport: kosli}, Logger: logger}
+	return kosli
+}
+
+func getEnvironments(g *GlobalOpts) error {
+	_, err := kosliClient.Do(&requests.RequestParams{
+		Method: http.MethodGet,
+		URL:    g.Host + "/api/v2/environments/" + g.Org,
+		Token:  g.ApiToken,
+	})
+	return err
+}
+
+func TestARequestLongAfterTheCommandStartedCarriesARefreshedToken(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		keyring.MockInit()
+		require.NoError(t, login.Save(logintest.Host, storedLoginFor(logintest.Host, logintest.AccessToken)))
+		withTokenEndpoint(t, logintest.Refreshing(logintest.Refreshed))
+		kosli := withRecordingKosli(t)
+		g := &GlobalOpts{Host: logintest.Host, Org: "acme"}
+
+		require.NoError(t, RequireGlobalFlags(g, []string{"Org", "ApiToken"}))
+		require.NoError(t, getEnvironments(g))
+		time.Sleep(time.Hour)
+		require.NoError(t, getEnvironments(g))
+
+		require.Equal(t, []string{"Bearer " + logintest.AccessToken, "Bearer " + logintest.NewAccessToken}, kosli.Authorizations())
+	})
+}
+
+func TestAnAPITokenIsSentAsGivenHoweverLongTheCommandRuns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		keyring.MockInit()
+		require.NoError(t, login.Save(logintest.Host, storedLoginFor(logintest.Host, logintest.AccessToken)))
+		tokenEndpoint := logintest.Refreshing(logintest.Refreshed)
+		withTokenEndpoint(t, tokenEndpoint)
+		kosli := withRecordingKosli(t)
+		g := &GlobalOpts{Host: logintest.Host, Org: "acme", ApiToken: "given-token"}
+
+		require.NoError(t, RequireGlobalFlags(g, []string{"Org", "ApiToken"}))
+		require.NoError(t, getEnvironments(g))
+		time.Sleep(time.Hour)
+		require.NoError(t, getEnvironments(g))
+
+		require.Equal(t, []string{"Bearer given-token", "Bearer given-token"}, kosli.Authorizations())
+		require.Zero(t, tokenEndpoint.Requests())
+	})
+}
+
+func TestALoginThatEndsPartWayThroughACommandSaysTheLoginHasExpired(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		keyring.MockInit()
+		require.NoError(t, login.Save(logintest.Host, storedLoginFor(logintest.Host, logintest.AccessToken)))
+		withTokenEndpoint(t, logintest.Refreshing(logintest.OAuthError("invalid_grant")))
+		kosli := withRecordingKosli(t)
+		g := &GlobalOpts{Host: logintest.Host, Org: "acme"}
+
+		require.NoError(t, RequireGlobalFlags(g, []string{"Org", "ApiToken"}))
+		require.NoError(t, getEnvironments(g))
+		time.Sleep(time.Hour)
+		err := getEnvironments(g)
+
+		require.EqualError(t, err, "your Kosli login has expired. Run `kosli login --host "+logintest.Host+"`")
+		require.Len(t, kosli.Authorizations(), 1)
+	})
 }

@@ -71,6 +71,31 @@ type Client struct {
 	HttpClient    *http.Client
 	usageHost     *url.URL
 	usageHeaders  map[string]string
+	sourcedToken  string
+	tokenSource   func(context.Context) (string, error)
+}
+
+// UseTokenSource has every request whose token is token carry instead the
+// token source gives as the request is sent. A login's access token runs out
+// within minutes, sooner than a long command, which would otherwise go on
+// sending the one it started with.
+func (c *Client) UseTokenSource(token string, source func(context.Context) (string, error)) {
+	c.sourcedToken, c.tokenSource = token, source
+}
+
+// withSourcedToken is p with the token the source gives now, when p carries
+// the sourced token.
+func (c *Client) withSourcedToken(p *RequestParams) (*RequestParams, error) {
+	if c.tokenSource == nil || p.DryRun || p.Token == "" || p.Token != c.sourcedToken {
+		return p, nil
+	}
+	token, err := c.tokenSource(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	sourced := *p
+	sourced.Token = token
+	return &sourced, nil
 }
 
 // SetUsageHeaders adds headers to every request this client sends to
@@ -342,6 +367,10 @@ func createMultipartRequestBody(items []FormItem) (string, *bytes.Buffer, map[st
 }
 
 func (c *Client) Do(p *RequestParams) (*HTTPResponse, error) {
+	p, err := c.withSourcedToken(p)
+	if err != nil {
+		return nil, err
+	}
 	req, jsonFields, err := p.newHTTPRequest()
 	if err != nil {
 		return nil, fmt.Errorf("failed to create a %s request to %s : %v", p.Method, p.URL, err)

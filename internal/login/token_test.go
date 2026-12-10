@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kosli-dev/cli/internal/login/logintest"
@@ -216,4 +217,59 @@ func TestARefreshThatCannotBeKeptSaysSoAndIsNotTakenForNoStore(t *testing.T) {
 	require.ErrorContains(t, err, "the keychain is locked")
 	var unavailable *StoreUnavailableError
 	require.False(t, errors.As(err, &unavailable), "a store that read the login is not one that is missing")
+}
+
+func TestATokenSourceGivesTheStoredAccessTokenUntilItIsAboutToExpire(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		storedLogin(t, 5*time.Minute)
+		server := logintest.Refreshing(logintest.Refreshed)
+		source := TokenSource(logintest.Host, server.Client())
+
+		token, err := source(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, logintest.AccessToken, token)
+
+		time.Sleep(3 * time.Minute)
+		token, err = source(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, logintest.AccessToken, token)
+		require.Zero(t, server.Requests())
+
+		time.Sleep(90 * time.Second)
+		token, err = source(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, logintest.NewAccessToken, token)
+		require.Len(t, server.TokenForms(), 1)
+	})
+}
+
+func TestATokenSourceReadsTheStoreOnlyWhenItsTokenIsAboutToExpire(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stored := storedLogin(t, 5*time.Minute)
+		source := TokenSource(logintest.Host, new(logintest.Server).Client())
+		_, err := source(t.Context())
+		require.NoError(t, err)
+
+		// Another command refreshes the login in the meantime.
+		other := *stored
+		other.AccessToken = "another-commands-access-token"
+		other.ExpiresAt = time.Now().Add(15 * time.Minute).UTC()
+		require.NoError(t, Save(logintest.Host, &other))
+
+		token, err := source(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, logintest.AccessToken, token, "the token still has time left")
+
+		time.Sleep(4*time.Minute + time.Second)
+		token, err = source(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, "another-commands-access-token", token)
+	})
+}
+
+func TestATokenSourceWithNoLoginIsNotLoggedIn(t *testing.T) {
+	keyring.MockInit()
+
+	_, err := TokenSource(logintest.Host, new(logintest.Server).Client())(context.Background())
+	require.ErrorIs(t, err, ErrNotLoggedIn)
 }
