@@ -99,3 +99,12 @@ func TestTheCallersRequestIsNotChanged(t *testing.T) {
 }
 
 type cookieJar struct{ http.CookieJar }
+
+// A nil client commonly means the default one, and NewFlow is exported.
+func TestANilClientIsTakenAsTheDefaultOne(t *testing.T) {
+	var wrapped *http.Client
+	require.NotPanics(t, func() { wrapped = withUserAgent(nil) })
+	transport, ok := wrapped.Transport.(*userAgentTransport)
+	require.True(t, ok)
+	require.Equal(t, http.DefaultTransport, transport.next)
+}

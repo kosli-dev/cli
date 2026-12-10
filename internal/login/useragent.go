@@ -32,8 +32,12 @@ func osName(goos string) string {
 
 // withUserAgent is a copy of client whose every request carries the CLI's
 // user agent. The oauth2 library builds its own requests, so the header is set
-// in the transport rather than on each request.
+// in the transport rather than on each request. A nil client is taken as
+// http.DefaultClient.
 func withUserAgent(client *http.Client) *http.Client {
+	if client == nil {
+		client = http.DefaultClient
+	}
 	wrapped := *client
 	next := client.Transport
 	if next == nil {
