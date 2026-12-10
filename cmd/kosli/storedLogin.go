@@ -57,6 +57,16 @@ func useStoredLogin(global *GlobalOpts) error {
 		}
 		return token, nil
 	})
+	// A token rejected before it expired may be put right by a refresh, which
+	// spares the person a 'kosli login'.
+	kosliClient.RenewSourcedToken(func(ctx context.Context, rejected string) (string, error) {
+		token, err := source.Renew(ctx, rejected)
+		if err != nil {
+			return "", storedLoginTokenError(host, err)
+		}
+		logger.Debug("renewed the login stored for %s", login.HostKey(host))
+		return token, nil
+	})
 	return nil
 }
 
