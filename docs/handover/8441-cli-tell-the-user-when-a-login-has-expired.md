@@ -37,7 +37,8 @@ for the linter), naming `--host` for a host other than the default. See
 - [x] Slice 1: a refused refresh removes the stored login (merged in #1480)
 - [x] Slice 2: a server that cannot be reached during a refresh is reported as that, and the login kept (merged in #1480)
 - [x] Slice 3: the expired-login message is not followed by the command's usage line (merged in #1481)
-- [ ] Slice 4: a 401 to the stored login says it has expired; a 403 from the org and a rejected `--api-token` keep the server's message
+- [x] Slice 4: a 401 to the stored login says it has expired; a 403 from the org and a rejected `--api-token` keep the server's message (merged in #1486)
+- [ ] Slice 5: a 401 to the stored login refreshes it and sends the request once more before saying it has expired
 
 ---
 
@@ -47,7 +48,8 @@ for the linter), naming `--host` for a host other than the default. See
 |--------|----|--------|
 | `8441-login-expired` | kosli-dev/cli#1480 | merged |
 | `8441-login-error-without-usage` | kosli-dev/cli#1481 | merged |
-| `8441-api-401-login-expired` | kosli-dev/cli#1486 | open |
+| `8441-api-401-login-expired` | kosli-dev/cli#1486 | merged |
+| `8441-retry-401-and-docs` | — | in progress |
 
 ---
 
@@ -73,9 +75,17 @@ for the linter), naming `--host` for a host other than the default. See
 - **A 401 to a command that sent the stored login gives the expired-login message, but keeps the
   login stored.** Only a refused refresh shows that a login has ended; a 401 to a fresh access
   token could have other causes, such as the server changing its signing key, after which a refresh
-  would still work. `kosli login` replaces the stored login either way.
+  would still work. `kosli login` replaces the stored login either way (superseded by: the
+  refresh-and-retry decision below, for the 401 that follows a renewal).
 - **The 401 is recognised where every command's error is reported, not in each command**, so no
   command can forget it. An error a command turns into text before returning it is not recognised.
+- **A 401 to the stored login's access token refreshes the login and sends the request once more.**
+  A token rejected before its expiry may be put right by a refresh, and the person should not be
+  sent to `kosli login` for something the CLI can fix. Only when the refresh is refused, or the new
+  token is rejected too, does the command say the login has expired; the login is removed only in
+  the first case, since only a refused refresh shows it has ended.
+- **A rejected token is renewed only when it is the stored login's.** Kosli's HTTP client also sends
+  bearer tokens to other services; renewing on their 401 would send the Kosli login to them.
 
 ---
 
@@ -88,7 +98,4 @@ for the linter), naming `--host` for a host other than the default. See
 
 ## Open Questions
 
-- **Refresh and retry on a 401?** A 401 to an access token that has not expired might be put right
-  by refreshing the login and retrying the request once, instead of sending the person to
-  `kosli login`. Not done: nothing yet says the server rejects such tokens for any reason but the
-  login ending.
+_None open._ (The question of refreshing and retrying on a 401 is answered by slice 5.)
