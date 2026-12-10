@@ -121,12 +121,13 @@ type Flow struct {
 }
 
 // NewFlow returns the device flow for the Kosli server at host, a URL such as
-// https://app.kosli.com. Every request is made with client.
+// https://app.kosli.com. Every request is made with a copy of client that
+// names the CLI and its platform in the User-Agent header.
 func NewFlow(host string, client *http.Client) *Flow {
 	base := strings.TrimRight(host, "/")
 	return &Flow{
 		host:   base,
-		client: client,
+		client: withUserAgent(client),
 		config: oauth2.Config{
 			ClientID: ClientID,
 			Endpoint: oauth2.Endpoint{
