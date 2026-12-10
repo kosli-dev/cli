@@ -302,17 +302,26 @@ const maxLoginNameLength = 256
 // A login name may come from a server that is not Kosli's, or from a stored
 // entry that was changed, so a name with a control character or any other
 // rune a terminal does not simply show, a control sequence above all, is
-// dropped, as is one too long to be a login name.
+// dropped, as is one that is not UTF-8, blank, or too long to be a login name.
 func printableName(name string) string {
-	if utf8.RuneCountInString(name) > maxLoginNameLength {
+	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > maxLoginNameLength || strings.TrimSpace(name) == "" {
 		return ""
 	}
 	for _, char := range name {
-		if !unicode.IsPrint(char) && char != ' ' {
+		if !unicode.IsPrint(char) && !isPrintableSpaceOrJoiner(char) {
 			return ""
 		}
 	}
 	return name
+}
+
+// isPrintableSpaceOrJoiner reports whether char is one of the few runes that
+// unicode.IsPrint refuses and a name may still hold: the space, and the
+// zero-width joiner and non-joiner, which shape emoji sequences and Persian
+// and Indic names. The other format characters, direction controls among
+// them, stay refused.
+func isPrintableSpaceOrJoiner(char rune) bool {
+	return char == ' ' || char == '‌' || char == '‍'
 }
 
 func statusOf(retrieve *oauth2.RetrieveError) int {

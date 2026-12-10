@@ -307,6 +307,9 @@ func TestWaitDropsALoginNameThatIsNotSafeToPrint(t *testing.T) {
 		"a delete":            `jane\u007f`,
 		"a C1 control":        `jane\u009b2J`,
 		"a direction change":  `jane\u202emoc.elpmaxe`,
+		"a direction mark":    `jane\u200e`,
+		"a direction isolate": `jane\u2066root\u2069`,
+		"only spaces":         `   `,
 		"more than 256 runes": strings.Repeat("a", 257),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -327,6 +330,10 @@ func TestWaitKeepsALoginNameThatIsSafeToPrint(t *testing.T) {
 		"non-ASCII":        "Zoë",
 		"a space":          "Jane Doe",
 		"256 runes":        strings.Repeat("ë", 256),
+		// Joiners shape emoji sequences and Persian and Indic names, and move
+		// nothing on the terminal.
+		"a zero-width joiner":     "Jane 👩\u200d💻",
+		"a zero-width non-joiner": "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{tokenNaming(loginName)}}
@@ -337,6 +344,12 @@ func TestWaitKeepsALoginNameThatIsSafeToPrint(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A name that is not UTF-8 never comes out of a JSON answer, which replaces
+// bad bytes, but printableName promises to drop it whatever its source.
+func TestPrintableNameDropsANameThatIsNotUTF8(t *testing.T) {
+	require.Empty(t, printableName("jane\x9b2J"))
 }
 
 // tokenNaming is a token response whose login name is loginName, as it is
