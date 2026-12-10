@@ -123,6 +123,7 @@ type Server struct {
 	tokenForms  []url.Values
 	revokeForms []url.Values
 	pollTimes   []time.Time
+	userAgents  map[string][]string
 }
 
 // Confirming is a server whose login is confirmed after the given number of
@@ -162,6 +163,10 @@ func (s *Server) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err := req.ParseForm(); err != nil {
 		return nil, err
 	}
+	if s.userAgents == nil {
+		s.userAgents = map[string][]string{}
+	}
+	s.userAgents[req.URL.Path] = append(s.userAgents[req.URL.Path], req.Header.Get("User-Agent"))
 	var answer Answer
 	switch req.URL.Path {
 	case "/oauth/device_authorization":
@@ -211,6 +216,14 @@ func (s *Server) RevokeForms() []url.Values {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]url.Values{}, s.revokeForms...)
+}
+
+// UserAgents are the User-Agent headers of the requests sent to the endpoint
+// at path, such as "/oauth/token", one per request.
+func (s *Server) UserAgents(path string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string{}, s.userAgents[path]...)
 }
 
 // Requests is how many requests the server has been sent.
