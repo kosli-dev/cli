@@ -177,7 +177,7 @@ func createEnvironmentForSnapshot(envName, envType string) error {
 		Token:   global.ApiToken,
 	}
 	if _, err := kosliClient.Do(reqParams); err != nil {
-		return fmt.Errorf("failed to auto-create environment %s: %v", envName, err)
+		return fmt.Errorf("failed to auto-create environment %s: %w", envName, err)
 	}
 	logger.Info("environment %s was created", envName)
 	return nil
