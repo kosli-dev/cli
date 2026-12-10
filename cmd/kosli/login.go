@@ -22,11 +22,12 @@ const loginShortDesc = `Log in to Kosli from the command line.`
 const loginLongDesc = loginShortDesc + `
 
 The command shows a one-time code and the address of a page on the Kosli host. Open the
-page in a browser, sign in to Kosli if you are not signed in, and confirm the code. The
+page in a browser, sign in to Kosli if you are not signed in, type the code into the page,
+and approve the login. Only type a code that ^kosli login^ showed you yourself. The
 browser can be on any device: use ^--no-browser^, or run the command where there is no
 terminal, and it only prints the address.
 
-The command waits until you confirm, and then keeps your login in the system credentials
+The command waits until you approve, and then keeps your login in the system credentials
 store (Keychain on macOS, Credential Manager on Windows, the Secret Service on Linux) for
 the host you logged in to. Nothing is kept if you refuse the login in the browser, the
 code expires, or you interrupt the command.
