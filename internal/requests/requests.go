@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"math/rand/v2"
 	"mime/multipart"
 	"net/http"
@@ -73,6 +74,14 @@ type Client struct {
 	usageHeaders  map[string]string
 	sourcedToken  string
 	tokenSource   func(context.Context) (string, error)
+	renewToken    func(ctx context.Context, rejected string) (string, error)
+}
+
+// RenewSourcedToken has a request whose sourced token is rejected with a 401
+// sent once more, with the token renew gives in place of the one rejected.
+// Only a sourced token is renewed: any other may not even be Kosli's.
+func (c *Client) RenewSourcedToken(renew func(ctx context.Context, rejected string) (string, error)) {
+	c.renewToken = renew
 }
 
 // UseTokenSource has every request whose token is token carry instead the
@@ -387,10 +396,27 @@ func createMultipartRequestBody(items []FormItem) (string, *bytes.Buffer, map[st
 }
 
 func (c *Client) Do(p *RequestParams) (*HTTPResponse, error) {
-	p, sourced, err := c.withSourcedToken(p)
+	sent, sourced, err := c.withSourcedToken(p)
 	if err != nil {
 		return nil, err
 	}
+	resp, err := c.do(sent, sourced)
+	var apiErr *APIError
+	if !sourced || c.renewToken == nil || !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusUnauthorized {
+		return resp, err
+	}
+	token, err := c.renewToken(context.Background(), sent.Token)
+	if err != nil {
+		return nil, err
+	}
+	renewed := *sent
+	renewed.Token = token
+	// The headers hold the rejected token, and are the caller's.
+	renewed.AdditionalHeaders = maps.Clone(sent.AdditionalHeaders)
+	return c.do(&renewed, sourced)
+}
+
+func (c *Client) do(p *RequestParams, sourced bool) (*HTTPResponse, error) {
 	req, jsonFields, err := p.newHTTPRequest()
 	if err != nil {
 		return nil, fmt.Errorf("failed to create a %s request to %s : %v", p.Method, p.URL, err)
