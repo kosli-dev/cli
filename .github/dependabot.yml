@@ -95,7 +95,7 @@ updates:
       prefix: 'chore(deps)'
     allow:
       - dependency-name: "golang"
-    # Only patch bumps; TestDockerfileBuildsWithTheGoInGoMod fails until go.mod moves too.
+    # Only patch bumps: a minor bump must move .go-version and go.mod with it.
     ignore:
       - dependency-name: "golang"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]

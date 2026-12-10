@@ -138,6 +138,25 @@ Logged in as jane@example.com.
 	})
 }
 
+func TestLoginNeverPrintsALoginNameThatHoldsControlCharacters(t *testing.T) {
+	keyring.MockInit()
+	synctest.Test(t, func(t *testing.T) {
+		server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{
+			logintest.JSON(http.StatusOK, `{"access_token":"`+logintest.AccessToken+`","token_type":"Bearer","expires_in":900,"refresh_token":"`+logintest.RefreshToken+`","login_name":"jane\u001b]8;;http://evil.example\u0007"}`),
+		}}
+
+		result := loginRun{server: server}.do(t, t.Context())
+
+		require.NoError(t, result.err)
+		require.Contains(t, result.output, "Logged in to https://kosli.example.\n")
+		require.NotContains(t, result.output, "\x1b")
+		require.NotContains(t, result.output, "evil.example")
+		stored, err := login.Load(logintest.Host)
+		require.NoError(t, err)
+		require.Empty(t, stored.LoginName)
+	})
+}
+
 func TestLoginWithoutATerminalNeverOpensABrowserOrReadsStdin(t *testing.T) {
 	keyring.MockInit()
 	synctest.Test(t, func(t *testing.T) {

@@ -3,6 +3,7 @@ package login
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -245,6 +246,39 @@ func TestStartRefusesAPageThatIsNotAWebAddress(t *testing.T) {
 	}
 }
 
+// Signing in to Kosli over plain http gives the password away to anything in
+// the path, so a host reached over https is not to send the browser to http.
+func TestStartRefusesAPlainHTTPPageFromAnHTTPSHost(t *testing.T) {
+	insecurePage := "http://kosli.example/settings/device"
+	for name, fields := range map[string]string{
+		"the page":               `"verification_uri": "` + insecurePage + `"`,
+		"the page with the code": `"verification_uri": "` + logintest.Page + `", "verification_uri_complete": "` + insecurePage + `?user_code=WDJB-MJHT"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := &logintest.Server{Device: logintest.JSON(http.StatusOK,
+				`{"device_code": "`+logintest.DeviceCode+`", "user_code": "WDJB-MJHT", `+fields+`}`)}
+
+			_, err := NewFlow(logintest.Host, server.Client()).Start(context.Background())
+
+			var notOffered *NotOfferedError
+			require.ErrorAs(t, err, &notOffered)
+		})
+	}
+}
+
+func TestStartAcceptsAPlainHTTPPageFromAnHTTPHost(t *testing.T) {
+	host := "http://localhost:8001"
+	page := host + "/settings/device"
+	server := &logintest.Server{Device: logintest.JSON(http.StatusOK,
+		`{"device_code": "`+logintest.DeviceCode+`", "user_code": "WDJB-MJHT", "verification_uri": "`+page+`", "verification_uri_complete": "`+page+`?user_code=WDJB-MJHT"}`)}
+
+	code, err := NewFlow(host, server.Client()).Start(context.Background())
+
+	require.NoError(t, err)
+	require.Equal(t, page, code.VerificationURI)
+	require.Equal(t, page+"?user_code=WDJB-MJHT", code.VerificationURIComplete)
+}
+
 // The retrying client gives up on a server that keeps answering with an error,
 // and the server did answer: it was reached.
 func TestAServerThatKeptAnsweringWithAnErrorWasReached(t *testing.T) {
@@ -292,4 +326,67 @@ func TestStartRefusesAUserCodeThatIsNotLettersDigitsAndHyphens(t *testing.T) {
 			require.ErrorAs(t, err, &notOffered)
 		})
 	}
+}
+
+// The login name is printed to the terminal, and what answered may not be a
+// Kosli server, so a name that could carry terminal control sequences is
+// dropped, and the login goes on without one.
+func TestWaitDropsALoginNameThatIsNotSafeToPrint(t *testing.T) {
+	for name, loginName := range map[string]string{
+		"an OSC 8 link":       `\u001b]8;;http://evil.example\u0007jane\u001b]8;;\u0007`,
+		"a cursor move":       `jane\u001b[2A`,
+		"a newline":           `jane\nroot@example.com`,
+		"a carriage return":   `jane\rroot`,
+		"a delete":            `jane\u007f`,
+		"a C1 control":        `jane\u009b2J`,
+		"a direction change":  `jane\u202emoc.elpmaxe`,
+		"a direction mark":    `jane\u200e`,
+		"a direction isolate": `jane\u2066root\u2069`,
+		"only spaces":         `   `,
+		"more than 256 runes": strings.Repeat("a", 257),
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{tokenNaming(loginName)}}
+
+			waitFor(t, server, func(login *Login, err error, start time.Time) {
+				require.NoError(t, err)
+				require.Empty(t, login.LoginName)
+				require.Equal(t, logintest.AccessToken, login.AccessToken)
+			})
+		})
+	}
+}
+
+func TestWaitKeepsALoginNameThatIsSafeToPrint(t *testing.T) {
+	for name, loginName := range map[string]string{
+		"an email address": "jane@example.com",
+		"non-ASCII":        "Zoë",
+		"a space":          "Jane Doe",
+		"256 runes":        strings.Repeat("ë", 256),
+		// Joiners shape emoji sequences and Persian and Indic names, and move
+		// nothing on the terminal.
+		"a zero-width joiner":     "Jane 👩\u200d💻",
+		"a zero-width non-joiner": "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{tokenNaming(loginName)}}
+
+			waitFor(t, server, func(login *Login, err error, start time.Time) {
+				require.NoError(t, err)
+				require.Equal(t, loginName, login.LoginName)
+			})
+		})
+	}
+}
+
+// A name that is not UTF-8 never comes out of a JSON answer, which replaces
+// bad bytes, but printableName promises to drop it whatever its source.
+func TestPrintableNameDropsANameThatIsNotUTF8(t *testing.T) {
+	require.Empty(t, printableName("jane\x9b2J"))
+}
+
+// tokenNaming is a token response whose login name is loginName, as it is
+// written inside a JSON string.
+func tokenNaming(loginName string) logintest.Answer {
+	return logintest.JSON(http.StatusOK, `{"access_token":"`+logintest.AccessToken+`","token_type":"Bearer","expires_in":900,"refresh_token":"`+logintest.RefreshToken+`","login_name":"`+loginName+`"}`)
 }

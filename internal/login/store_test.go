@@ -110,6 +110,21 @@ func TestLoadOfAnEntryThatIsNotALogin(t *testing.T) {
 	require.NotContains(t, err.Error(), logintest.AccessToken)
 }
 
+// An entry stored before login names were checked, or changed since, may hold
+// a name that is not safe to print. It is loaded without one.
+func TestLoadDropsAStoredLoginNameThatIsNotSafeToPrint(t *testing.T) {
+	keyring.MockInit()
+	stored := aLogin()
+	stored.LoginName = "jane\x1b]8;;http://evil.example\x07"
+	require.NoError(t, Save(logintest.Host, stored))
+
+	loaded, err := Load(logintest.Host)
+
+	require.NoError(t, err)
+	require.Empty(t, loaded.LoginName)
+	require.Equal(t, logintest.AccessToken, loaded.AccessToken)
+}
+
 func TestCheckStorePassesWhenTheStoreWorks(t *testing.T) {
 	keyring.MockInit()
 

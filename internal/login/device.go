@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/kosli-dev/cli/internal/requests"
 	"golang.org/x/oauth2"
@@ -106,7 +108,8 @@ type Login struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	// RefreshToken buys a new access token until the login itself ends.
 	RefreshToken string `json:"refresh_token"`
-	// LoginName is who logged in, as the server names them. It is for display.
+	// LoginName is who logged in, as the server names them. It is for display,
+	// and is empty when the server gave no name that is safe to print.
 	LoginName string `json:"login_name"`
 	// EndsAt is when the login itself ends and can no longer be refreshed, in
 	// UTC. It is the zero time when the server has not said.
@@ -121,12 +124,13 @@ type Flow struct {
 }
 
 // NewFlow returns the device flow for the Kosli server at host, a URL such as
-// https://app.kosli.com. Every request is made with client.
+// https://app.kosli.com. Every request is made with a copy of client that
+// names the CLI and its platform in the User-Agent header.
 func NewFlow(host string, client *http.Client) *Flow {
 	base := strings.TrimRight(host, "/")
 	return &Flow{
 		host:   base,
-		client: client,
+		client: withUserAgent(client),
 		config: oauth2.Config{
 			ClientID: ClientID,
 			Endpoint: oauth2.Endpoint{
@@ -144,10 +148,10 @@ func (f *Flow) Start(ctx context.Context) (*Code, error) {
 	if err != nil {
 		return nil, f.startError(ctx, err)
 	}
-	if device.DeviceCode == "" || !isUserCode(device.UserCode) || !isWebAddress(device.VerificationURI) {
+	if device.DeviceCode == "" || !isUserCode(device.UserCode) || !f.isPageAddress(device.VerificationURI) {
 		return nil, &NotOfferedError{Host: f.host}
 	}
-	if device.VerificationURIComplete != "" && !isWebAddress(device.VerificationURIComplete) {
+	if device.VerificationURIComplete != "" && !f.isPageAddress(device.VerificationURIComplete) {
 		return nil, &NotOfferedError{Host: f.host}
 	}
 	return &Code{
@@ -167,14 +171,20 @@ func (f *Flow) Wait(ctx context.Context, code *Code) (*Login, error) {
 	if err != nil {
 		return nil, f.waitError(ctx, err)
 	}
-	loginName, _ := token.Extra("login_name").(string)
 	return &Login{
 		AccessToken:  token.AccessToken,
 		ExpiresAt:    token.Expiry.UTC(),
 		RefreshToken: token.RefreshToken,
-		LoginName:    loginName,
+		LoginName:    loginNameOf(token),
 		EndsAt:       loginEnd(token),
 	}, nil
+}
+
+// loginNameOf is who the server says logged in with token, or empty when it
+// does not say or names them in a way that is not safe to print.
+func loginNameOf(token *oauth2.Token) string {
+	name, _ := token.Extra("login_name").(string)
+	return printableName(name)
 }
 
 // loginEnd is when the server says the login of token ends, or the zero time
@@ -259,15 +269,22 @@ func (f *Flow) refused(retrieve *oauth2.RetrieveError) *RefusedError {
 	}
 }
 
-// isWebAddress reports whether address is one a browser can be sent to. The
+// isPageAddress reports whether address is one a browser can be sent to. The
 // page's address is handed to the operating system to open, and what answered
-// may not be a Kosli server, so nothing but http and https is accepted.
-func isWebAddress(address string) bool {
+// may not be a Kosli server, so nothing but https is accepted, and http only
+// when the host itself is reached over http, as a local server is: a person
+// who reached Kosli over https is not to be sent to sign in over plain http.
+func (f *Flow) isPageAddress(address string) bool {
 	parsed, err := url.Parse(address)
 	if err != nil || parsed.Host == "" {
 		return false
 	}
-	return parsed.Scheme == "http" || parsed.Scheme == "https"
+	return parsed.Scheme == "https" || (parsed.Scheme == "http" && f.overHTTP())
+}
+
+func (f *Flow) overHTTP() bool {
+	host, err := url.Parse(f.host)
+	return err == nil && host.Scheme == "http"
 }
 
 // isUserCode reports whether code is one to print: Kosli's codes are upper
@@ -283,6 +300,36 @@ func isUserCode(code string) bool {
 		}
 	}
 	return true
+}
+
+// maxLoginNameLength is the most runes a login name to print may have. Kosli's
+// login names are user names and email addresses, far shorter than this.
+const maxLoginNameLength = 256
+
+// printableName is name when it is one to print, and empty when it is not.
+// A login name may come from a server that is not Kosli's, or from a stored
+// entry that was changed, so a name with a control character or any other
+// rune a terminal does not simply show, a control sequence above all, is
+// dropped, as is one that is not UTF-8, blank, or too long to be a login name.
+func printableName(name string) string {
+	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > maxLoginNameLength || strings.TrimSpace(name) == "" {
+		return ""
+	}
+	for _, char := range name {
+		if !unicode.IsPrint(char) && !isPrintableSpaceOrJoiner(char) {
+			return ""
+		}
+	}
+	return name
+}
+
+// isPrintableSpaceOrJoiner reports whether char is one of the few runes that
+// unicode.IsPrint refuses and a name may still hold: the space, and the
+// zero-width joiner and non-joiner, which shape emoji sequences and Persian
+// and Indic names. The other format characters, direction controls among
+// them, stay refused.
+func isPrintableSpaceOrJoiner(char rune) bool {
+	return char == ' ' || char == '‌' || char == '‍'
 }
 
 func statusOf(retrieve *oauth2.RetrieveError) int {

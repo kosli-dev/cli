@@ -96,6 +96,17 @@ func TestWhoamiWhenTheServerGaveNoLoginName(t *testing.T) {
 	require.Contains(t, output, "Logged in to https://kosli.example.\n")
 }
 
+func TestWhoamiNeverPrintsAStoredLoginNameThatHoldsControlCharacters(t *testing.T) {
+	storeALoginEndingAt(t, whoamiNow.Add(time.Hour), "jane\x1b]8;;http://evil.example\x07")
+
+	output, err := whoamiRun{}.do(t)
+
+	require.NoError(t, err)
+	require.Contains(t, output, "Logged in to https://kosli.example.\n")
+	require.NotContains(t, output, "\x1b")
+	require.NotContains(t, output, "evil.example")
+}
+
 func TestWhoamiOfALoginThatHasEnded(t *testing.T) {
 	storeALoginEndingAt(t, whoamiNow, logintest.LoginName)
 
