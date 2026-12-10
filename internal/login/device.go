@@ -144,10 +144,10 @@ func (f *Flow) Start(ctx context.Context) (*Code, error) {
 	if err != nil {
 		return nil, f.startError(ctx, err)
 	}
-	if device.DeviceCode == "" || !isUserCode(device.UserCode) || !isWebAddress(device.VerificationURI) {
+	if device.DeviceCode == "" || !isUserCode(device.UserCode) || !f.isPageAddress(device.VerificationURI) {
 		return nil, &NotOfferedError{Host: f.host}
 	}
-	if device.VerificationURIComplete != "" && !isWebAddress(device.VerificationURIComplete) {
+	if device.VerificationURIComplete != "" && !f.isPageAddress(device.VerificationURIComplete) {
 		return nil, &NotOfferedError{Host: f.host}
 	}
 	return &Code{
@@ -259,15 +259,22 @@ func (f *Flow) refused(retrieve *oauth2.RetrieveError) *RefusedError {
 	}
 }
 
-// isWebAddress reports whether address is one a browser can be sent to. The
+// isPageAddress reports whether address is one a browser can be sent to. The
 // page's address is handed to the operating system to open, and what answered
-// may not be a Kosli server, so nothing but http and https is accepted.
-func isWebAddress(address string) bool {
+// may not be a Kosli server, so nothing but https is accepted, and http only
+// when the host itself is reached over http, as a local server is: a person
+// who reached Kosli over https is not to be sent to sign in over plain http.
+func (f *Flow) isPageAddress(address string) bool {
 	parsed, err := url.Parse(address)
 	if err != nil || parsed.Host == "" {
 		return false
 	}
-	return parsed.Scheme == "http" || parsed.Scheme == "https"
+	return parsed.Scheme == "https" || (parsed.Scheme == "http" && f.overHTTP())
+}
+
+func (f *Flow) overHTTP() bool {
+	host, err := url.Parse(f.host)
+	return err == nil && host.Scheme == "http"
 }
 
 // isUserCode reports whether code is one to print: Kosli's codes are upper
