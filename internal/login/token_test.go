@@ -129,6 +129,34 @@ func TestARefreshKeepsWhoLoggedIn(t *testing.T) {
 	require.Equal(t, aLogin().LoginName, stored.LoginName)
 }
 
+func TestARefreshThatNamesSomeoneNewKeepsTheNewName(t *testing.T) {
+	storedLogin(t, -time.Minute)
+
+	_, err := Token(context.Background(), logintest.Host, logintest.Refreshing(refreshedNaming("Zoë")).Client())
+	require.NoError(t, err)
+
+	stored, err := Load(logintest.Host)
+	require.NoError(t, err)
+	require.Equal(t, "Zoë", stored.LoginName)
+}
+
+func TestARefreshThatNamesSomeoneUnsafeToPrintKeepsWhoLoggedIn(t *testing.T) {
+	storedLogin(t, -time.Minute)
+
+	_, err := Token(context.Background(), logintest.Host, logintest.Refreshing(refreshedNaming(`\u001b]8;;http://evil.example\u0007jane`)).Client())
+	require.NoError(t, err)
+
+	stored, err := Load(logintest.Host)
+	require.NoError(t, err)
+	require.Equal(t, aLogin().LoginName, stored.LoginName)
+}
+
+// refreshedNaming is a refresh response whose login name is loginName, as it
+// is written inside a JSON string.
+func refreshedNaming(loginName string) logintest.Answer {
+	return logintest.JSON(http.StatusOK, `{"access_token":"`+logintest.NewAccessToken+`","token_type":"Bearer","expires_in":900,"refresh_token":"`+logintest.NewRefreshToken+`","login_name":"`+loginName+`"}`)
+}
+
 func TestARefusedRefreshHasEndedTheLoginAndRemovesIt(t *testing.T) {
 	storedLogin(t, -time.Minute)
 

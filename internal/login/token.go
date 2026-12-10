@@ -108,7 +108,7 @@ func (f *Flow) Refresh(ctx context.Context, stored *Login) (*Login, error) {
 	if err != nil {
 		return nil, f.refreshError(ctx, err)
 	}
-	loginName, _ := token.Extra("login_name").(string)
+	loginName := loginNameOf(token)
 	if loginName == "" {
 		loginName = stored.LoginName
 	}

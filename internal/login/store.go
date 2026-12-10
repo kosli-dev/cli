@@ -119,6 +119,7 @@ func Load(host string) (*Login, error) {
 		// json's error can quote the text it failed on, and the text is tokens.
 		return nil, &UnreadableError{Host: HostKey(host)}
 	}
+	login.LoginName = printableName(login.LoginName)
 	return login, nil
 }
 
