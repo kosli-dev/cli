@@ -445,6 +445,9 @@ type GlobalOpts struct {
 	ConfigFile    string
 	Debug         bool
 	Quiet         bool
+	// usingStoredLogin is set when ApiToken is the stored login's access
+	// token, not one that was given.
+	usingStoredLogin bool
 }
 
 // ConfigGetter defines an interface for getting the default config file path

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/kosli-dev/cli/internal/login"
+	"github.com/kosli-dev/cli/internal/requests"
 	"github.com/spf13/cobra"
 )
 
@@ -49,7 +51,19 @@ func useStoredLogin(global *GlobalOpts) error {
 	}
 	logger.Debug("using the login stored for %s", login.HostKey(global.Host))
 	global.ApiToken = token
+	global.usingStoredLogin = true
 	return nil
+}
+
+// storedLoginRejected is the expired-login error when err is Kosli refusing
+// the stored login's access token, and err otherwise. A 403 is left alone: the
+// login was accepted, and logging in again would not change the answer.
+func storedLoginRejected(err error) error {
+	var apiErr *requests.APIError
+	if global.usingStoredLogin && errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnauthorized {
+		return loginExpiredError(global.Host)
+	}
+	return err
 }
 
 // loginExpiredError is worded as kosli-dev/server#8441 asks.
