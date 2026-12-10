@@ -12,6 +12,7 @@ import (
 
 	"github.com/kosli-dev/cli/internal/login"
 	"github.com/kosli-dev/cli/internal/login/logintest"
+	shellwords "github.com/mattn/go-shellwords"
 	"github.com/stretchr/testify/require"
 	keyring "github.com/zalando/go-keyring"
 )
@@ -26,13 +27,21 @@ type kosliStandIn struct {
 
 func newKosliStandIn(t *testing.T) *kosliStandIn {
 	t.Helper()
+	return newKosliAnswering(t, http.StatusOK, `[]`)
+}
+
+// newKosliAnswering is a kosliStandIn that answers every request with status
+// and the JSON body.
+func newKosliAnswering(t *testing.T, status int, body string) *kosliStandIn {
+	t.Helper()
 	s := &kosliStandIn{}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.authorized = append(s.authorized, r.Header.Get("Authorization"))
 		s.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`[]`))
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(s.Close)
 	return s
@@ -223,4 +232,55 @@ func TestACommandWhoseRefreshIsRefusedForAnotherReasonSaysTheLoginIsKept(t *test
 	stored, err := login.Load(server.URL)
 	require.NoError(t, err)
 	require.Equal(t, expired, stored, "the login is kept")
+}
+
+// runListEnvironments runs kosli list environments against host as main does,
+// so that the error is the one a person would see.
+func runListEnvironments(t *testing.T, host, extra string) error {
+	t.Helper()
+	noConfig := filepath.Join(t.TempDir(), "none.yml")
+	args, err := shellwords.Parse(fmt.Sprintf(
+		"kosli list environments --org acme --host %s --config-file %s %s", host, noConfig, extra))
+	require.NoError(t, err)
+	_, _, err = runBufferedInnerMain(args)
+	return err
+}
+
+func TestACommandWhoseStoredLoginIsRejectedSaysTheLoginHasExpired(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliAnswering(t, http.StatusUnauthorized, `{"message":"Invalid token"}`)
+	require.NoError(t, login.Save(server.URL, storedLoginFor(server.URL, "rejected-access-token")))
+
+	err := runListEnvironments(t, server.URL, "")
+	require.ErrorContains(t, err, "your Kosli login has expired. Run `kosli login --host "+server.URL+"`")
+	require.NotContains(t, err.Error(), "Invalid token")
+	require.Equal(t, []string{"Bearer rejected-access-token"}, server.Authorizations())
+
+	_, err = login.Load(server.URL)
+	require.NoError(t, err, "only a refused refresh shows the login has ended; `kosli login` replaces it")
+}
+
+func TestARejectedAPITokenKeepsTheServersMessage(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliAnswering(t, http.StatusUnauthorized, `{"message":"Invalid token"}`)
+	require.NoError(t, login.Save(server.URL, storedLoginFor(server.URL, "stored-access-token")))
+
+	err := runListEnvironments(t, server.URL, "--api-token given-token")
+	require.ErrorContains(t, err, "Invalid token")
+	require.NotContains(t, err.Error(), "expired")
+
+	t.Setenv("KOSLI_API_TOKEN", "env-token")
+	err = runListEnvironments(t, server.URL, "")
+	require.ErrorContains(t, err, "Invalid token")
+	require.NotContains(t, err.Error(), "expired")
+}
+
+func TestAStoredLoginRefusedByTheOrgPassesOnTheServersMessage(t *testing.T) {
+	keyring.MockInit()
+	server := newKosliAnswering(t, http.StatusForbidden, `{"message":"acme does not accept personal credentials"}`)
+	require.NoError(t, login.Save(server.URL, storedLoginFor(server.URL, "stored-access-token")))
+
+	err := runListEnvironments(t, server.URL, "")
+	require.ErrorContains(t, err, "acme does not accept personal credentials")
+	require.NotContains(t, err.Error(), "expired")
 }
