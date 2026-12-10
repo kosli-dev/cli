@@ -38,7 +38,7 @@ for the linter), naming `--host` for a host other than the default. See
 - [x] Slice 2: a server that cannot be reached during a refresh is reported as that, and the login kept (merged in #1480)
 - [x] Slice 3: the expired-login message is not followed by the command's usage line (merged in #1481)
 - [x] Slice 4: a 401 to the stored login says it has expired; a 403 from the org and a rejected `--api-token` keep the server's message (merged in #1486)
-- [ ] Slice 5: a 401 to the stored login refreshes it and sends the request once more before saying it has expired
+- [ ] Slice 5: a 401 to the stored login refreshes it and sends the request once more before saying it has expired (PR #1491)
 
 ---
 
@@ -49,7 +49,7 @@ for the linter), naming `--host` for a host other than the default. See
 | `8441-login-expired` | kosli-dev/cli#1480 | merged |
 | `8441-login-error-without-usage` | kosli-dev/cli#1481 | merged |
 | `8441-api-401-login-expired` | kosli-dev/cli#1486 | merged |
-| `8441-retry-401-and-docs` | — | in progress |
+| `8441-retry-401-and-docs` | kosli-dev/cli#1491 | open |
 
 ---
 
