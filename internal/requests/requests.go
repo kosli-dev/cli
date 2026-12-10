@@ -59,6 +59,10 @@ type APIError struct {
 	// body that was not JSON at all, so it is a rendering rather than a
 	// sentence anyone wrote. Only knowable where the body is decoded.
 	HasServerMessage bool
+	// sentToken is the bearer token of the attempt that got this answer. A
+	// retry can carry a newer token from the source than the request
+	// started with.
+	sentToken string
 }
 
 func (e *APIError) Error() string {
@@ -405,7 +409,7 @@ func (c *Client) Do(p *RequestParams) (*HTTPResponse, error) {
 	if !sourced || c.renewToken == nil || !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusUnauthorized {
 		return resp, err
 	}
-	token, err := c.renewToken(context.Background(), sent.Token)
+	token, err := c.renewToken(context.Background(), apiErr.sentToken)
 	if err != nil {
 		return nil, err
 	}
@@ -414,6 +418,17 @@ func (c *Client) Do(p *RequestParams) (*HTTPResponse, error) {
 	// The headers hold the rejected token, and are the caller's.
 	renewed.AdditionalHeaders = maps.Clone(sent.AdditionalHeaders)
 	return c.do(&renewed, sourced)
+}
+
+// bearerSent is the bearer token of the attempt resp answered, or p's when
+// that attempt is not known.
+func bearerSent(resp *http.Response, p *RequestParams) string {
+	if resp.Request != nil {
+		if token, ok := strings.CutPrefix(resp.Request.Header.Get("Authorization"), "Bearer "); ok {
+			return token
+		}
+	}
+	return p.Token
 }
 
 func (c *Client) do(p *RequestParams, sourced bool) (*HTTPResponse, error) {
@@ -471,7 +486,7 @@ func (c *Client) do(p *RequestParams, sourced bool) (*HTTPResponse, error) {
 			err := json.Unmarshal([]byte(body), &respBody)
 			if err != nil {
 				c.Logger.Debug("response body from %s (status %d):\n%s", req.URL, resp.StatusCode, string(body))
-				return nil, &APIError{StatusCode: resp.StatusCode, Message: nonJSONErrorMessage(resp.StatusCode, body, c.Debug)}
+				return nil, &APIError{StatusCode: resp.StatusCode, Message: nonJSONErrorMessage(resp.StatusCode, body, c.Debug), sentToken: bearerSent(resp, p)}
 			}
 			cleanedErrorMessage := ""
 			hasServerMessage := false
@@ -500,6 +515,7 @@ func (c *Client) do(p *RequestParams, sourced bool) (*HTTPResponse, error) {
 				}
 			}
 			return nil, &APIError{
+				sentToken:        bearerSent(resp, p),
 				StatusCode:       resp.StatusCode,
 				Message:          cleanedErrorMessage,
 				HasServerMessage: hasServerMessage,

@@ -120,3 +120,33 @@ func TestARejectedSourcedTokenWithNoRenewalStands(t *testing.T) {
 	require.ErrorAs(t, err, &apiErr)
 	require.Len(t, server.authorized, 1)
 }
+
+func TestTheTokenRenewedIsTheOneTheLastAttemptWasSentWith(t *testing.T) {
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case attempts == 1:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case r.Header.Get("Authorization") == "Bearer renewed-token":
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		default:
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"message":"Invalid token"}`))
+		}
+	}))
+	t.Cleanup(server.Close)
+	client := newRetryingTestClient(t)
+	calls := 0
+	client.UseTokenSource("first-token", countingSource(&calls, "first-token", "refreshed-token"))
+	var rejected []string
+	client.RenewSourcedToken(func(_ context.Context, token string) (string, error) {
+		rejected = append(rejected, token)
+		return "renewed-token", nil
+	})
+
+	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: server.URL, Token: "first-token"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"refreshed-token"}, rejected, "a retry carried the source's newer token, and that is the one Kosli rejected")
+}
