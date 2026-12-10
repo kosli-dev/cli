@@ -24,44 +24,74 @@ const refreshMargin = time.Minute
 // to. It returns ErrNotLoggedIn when no login is stored. Any request it makes
 // is made with client.
 func Token(ctx context.Context, host string, client *http.Client) (string, error) {
-	current, err := currentLogin(ctx, host, client)
+	current, err := currentLogin(ctx, host, client, needsRefreshNow)
 	if err != nil {
 		return "", err
 	}
 	return current.AccessToken, nil
 }
 
-// TokenSource returns a function that gives, each time it is called, an
-// access token for host as Token does. The store is read again only once the
-// token it last gave is about to expire, so that a command sending many
-// requests reads it once in each token's lifetime. So a command that is
-// running when 'kosli logout' removes the login goes on with the token it
-// holds until that token is about to expire, as the host still accepts it.
-func TokenSource(host string, client *http.Client) func(context.Context) (string, error) {
-	var mu sync.Mutex
-	var current *Login
-	return func(ctx context.Context) (string, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		if current == nil || current.needsRefresh(time.Now()) {
-			latest, err := currentLogin(ctx, host, client)
-			if err != nil {
-				return "", err
-			}
-			current = latest
-		}
-		return current.AccessToken, nil
-	}
+// Source gives access tokens for the login stored for a host. It keeps the
+// last login in memory, and reads the store again, refreshing the login as
+// Token does, only once that login's access token is about to expire, so that
+// a command sending many requests reads the store once in each token's
+// lifetime. So a command that is running when 'kosli logout' removes the login
+// goes on with the token it holds until that token is about to expire, as the
+// host still accepts it.
+type Source struct {
+	host    string
+	client  *http.Client
+	mu      sync.Mutex
+	current *Login
 }
 
-// currentLogin is the login stored for host, refreshed first when its access
-// token needs it.
-func currentLogin(ctx context.Context, host string, client *http.Client) (*Login, error) {
+// NewSource is a Source for host's stored login. Any request it makes is made
+// with client.
+func NewSource(host string, client *http.Client) *Source {
+	return &Source{host: host, client: client}
+}
+
+// Token returns an access token for the host, as Token does.
+func (s *Source) Token(ctx context.Context) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.current == nil || s.current.needsRefresh(time.Now()) {
+		latest, err := currentLogin(ctx, s.host, s.client, needsRefreshNow)
+		if err != nil {
+			return "", err
+		}
+		s.current = latest
+	}
+	return s.current.AccessToken, nil
+}
+
+// Renew returns an access token in place of rejected, which Kosli refused
+// before it expired, and gives it from Token from then on. The login is
+// refreshed unless a login with another access token has been stored since
+// rejected was given: that one is used as it is.
+func (s *Source) Renew(ctx context.Context, rejected string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	latest, err := currentLogin(ctx, s.host, s.client, func(l *Login) bool {
+		return l.AccessToken == rejected || needsRefreshNow(l)
+	})
+	if err != nil {
+		return "", err
+	}
+	s.current = latest
+	return latest.AccessToken, nil
+}
+
+func needsRefreshNow(l *Login) bool { return l.needsRefresh(time.Now()) }
+
+// currentLogin is the login stored for host, refreshed first when stale says
+// its access token cannot be used.
+func currentLogin(ctx context.Context, host string, client *http.Client, stale func(*Login) bool) (*Login, error) {
 	stored, err := Load(host)
 	if err != nil {
 		return nil, err
 	}
-	if !stored.needsRefresh(time.Now()) {
+	if !stale(stored) {
 		return stored, nil
 	}
 
@@ -74,7 +104,7 @@ func currentLogin(ctx context.Context, host string, client *http.Client) (*Login
 		if stored, err = Load(host); err != nil {
 			return nil, err
 		}
-		if !stored.needsRefresh(time.Now()) {
+		if !stale(stored) {
 			return stored, nil
 		}
 	}

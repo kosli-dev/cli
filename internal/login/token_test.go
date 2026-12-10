@@ -223,7 +223,7 @@ func TestATokenSourceGivesTheStoredAccessTokenUntilItIsAboutToExpire(t *testing.
 	synctest.Test(t, func(t *testing.T) {
 		storedLogin(t, 5*time.Minute)
 		server := logintest.Refreshing(logintest.Refreshed)
-		source := TokenSource(logintest.Host, server.Client())
+		source := NewSource(logintest.Host, server.Client()).Token
 
 		token, err := source(t.Context())
 		require.NoError(t, err)
@@ -246,7 +246,7 @@ func TestATokenSourceGivesTheStoredAccessTokenUntilItIsAboutToExpire(t *testing.
 func TestATokenSourceReadsTheStoreOnlyWhenItsTokenIsAboutToExpire(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stored := storedLogin(t, 5*time.Minute)
-		source := TokenSource(logintest.Host, new(logintest.Server).Client())
+		source := NewSource(logintest.Host, new(logintest.Server).Client()).Token
 		_, err := source(t.Context())
 		require.NoError(t, err)
 
@@ -270,6 +270,56 @@ func TestATokenSourceReadsTheStoreOnlyWhenItsTokenIsAboutToExpire(t *testing.T) 
 func TestATokenSourceWithNoLoginIsNotLoggedIn(t *testing.T) {
 	keyring.MockInit()
 
-	_, err := TokenSource(logintest.Host, new(logintest.Server).Client())(context.Background())
+	_, err := NewSource(logintest.Host, new(logintest.Server).Client()).Token(context.Background())
+	require.ErrorIs(t, err, ErrNotLoggedIn)
+}
+
+func TestRenewRefreshesALoginWhoseAccessTokenWasRejectedBeforeItExpired(t *testing.T) {
+	storedLogin(t, time.Hour)
+	server := logintest.Refreshing(logintest.Refreshed)
+
+	token, err := NewSource(logintest.Host, server.Client()).Renew(context.Background(), logintest.AccessToken)
+	require.NoError(t, err)
+	require.Equal(t, logintest.NewAccessToken, token)
+	require.Equal(t, 1, server.Requests())
+
+	stored, err := Load(logintest.Host)
+	require.NoError(t, err)
+	require.Equal(t, logintest.NewAccessToken, stored.AccessToken)
+}
+
+func TestAfterARenewalTheSourceGivesTheRenewedToken(t *testing.T) {
+	storedLogin(t, time.Hour)
+	server := logintest.Refreshing(logintest.Refreshed)
+	source := NewSource(logintest.Host, server.Client())
+	first, err := source.Token(context.Background())
+	require.NoError(t, err)
+
+	_, err = source.Renew(context.Background(), first)
+	require.NoError(t, err)
+	token, err := source.Token(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, logintest.NewAccessToken, token)
+	require.Equal(t, 1, server.Requests())
+}
+
+func TestRenewUsesALoginStoredSinceTheRejectedTokenWasGiven(t *testing.T) {
+	storedLogin(t, time.Hour)
+	server := logintest.Refreshing(logintest.Refreshed)
+
+	token, err := NewSource(logintest.Host, server.Client()).Renew(context.Background(), "a-token-another-command-had")
+	require.NoError(t, err)
+	require.Equal(t, logintest.AccessToken, token)
+	require.Zero(t, server.Requests())
+}
+
+func TestARefusedRenewalHasEndedTheLoginAndRemovesIt(t *testing.T) {
+	storedLogin(t, time.Hour)
+	server := logintest.Refreshing(logintest.OAuthError("invalid_grant"))
+
+	_, err := NewSource(logintest.Host, server.Client()).Renew(context.Background(), logintest.AccessToken)
+	require.ErrorIs(t, err, ErrLoginEnded)
+
+	_, err = Load(logintest.Host)
 	require.ErrorIs(t, err, ErrNotLoggedIn)
 }

@@ -35,8 +35,8 @@ func errorBeforePrintingUsageUnlessLogin(cmd *cobra.Command, err error) error {
 // moment, refreshed as needed.
 func useStoredLogin(global *GlobalOpts) error {
 	host := global.Host
-	source := login.TokenSource(host, loginHTTPClient())
-	token, err := source(context.Background())
+	source := login.NewSource(host, loginHTTPClient())
+	token, err := source.Token(context.Background())
 	var unavailable *login.StoreUnavailableError
 	switch {
 	case errors.Is(err, login.ErrNotLoggedIn):
@@ -51,7 +51,7 @@ func useStoredLogin(global *GlobalOpts) error {
 	global.ApiToken = token
 	global.usingStoredLogin = true
 	kosliClient.UseTokenSource(token, func(ctx context.Context) (string, error) {
-		token, err := source(ctx)
+		token, err := source.Token(ctx)
 		if err != nil {
 			return "", storedLoginTokenError(host, err)
 		}
