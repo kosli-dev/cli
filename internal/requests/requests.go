@@ -84,18 +84,37 @@ func (c *Client) UseTokenSource(token string, source func(context.Context) (stri
 }
 
 // withSourcedToken is p with the token the source gives now, when p carries
-// the sourced token.
-func (c *Client) withSourcedToken(p *RequestParams) (*RequestParams, error) {
+// the sourced token, and whether it does.
+func (c *Client) withSourcedToken(p *RequestParams) (*RequestParams, bool, error) {
 	if c.tokenSource == nil || p.DryRun || p.Token == "" || p.Token != c.sourcedToken {
-		return p, nil
+		return p, false, nil
 	}
 	token, err := c.tokenSource(context.Background())
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	sourced := *p
 	sourced.Token = token
-	return &sourced, nil
+	return &sourced, true, nil
+}
+
+// sourcedTokenKey marks the context of a request that carries a token from
+// the token source.
+type sourcedTokenKey struct{}
+
+// prepareRetry gives a retry of a request that carries a token from the
+// source what the source gives then: the wait before a retry, a Retry-After
+// above all, can outlast the token the request was first sent with.
+func (c *Client) prepareRetry(req *http.Request) error {
+	if sourced, _ := req.Context().Value(sourcedTokenKey{}).(bool); !sourced || c.tokenSource == nil {
+		return nil
+	}
+	token, err := c.tokenSource(req.Context())
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	return nil
 }
 
 // SetUsageHeaders adds headers to every request this client sends to
@@ -208,6 +227,7 @@ func NewKosliClient(httpProxyURL string, maxAPIRetries int, debug bool, logger *
 	}
 	// Wrapped below the retry client, since its inner http.Client is the one
 	// that follows redirects.
+	retryClient.PrepareRetry = c.prepareRetry
 	retryClient.HTTPClient.Transport = &loopbackOnlyTransport{
 		next: &usageHeaderTransport{next: retryClient.HTTPClient.Transport, client: c},
 	}
@@ -367,13 +387,16 @@ func createMultipartRequestBody(items []FormItem) (string, *bytes.Buffer, map[st
 }
 
 func (c *Client) Do(p *RequestParams) (*HTTPResponse, error) {
-	p, err := c.withSourcedToken(p)
+	p, sourced, err := c.withSourcedToken(p)
 	if err != nil {
 		return nil, err
 	}
 	req, jsonFields, err := p.newHTTPRequest()
 	if err != nil {
 		return nil, fmt.Errorf("failed to create a %s request to %s : %v", p.Method, p.URL, err)
+	}
+	if sourced {
+		req = req.WithContext(context.WithValue(req.Context(), sourcedTokenKey{}, true))
 	}
 
 	if p.DryRun {

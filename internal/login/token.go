@@ -34,7 +34,9 @@ func Token(ctx context.Context, host string, client *http.Client) (string, error
 // TokenSource returns a function that gives, each time it is called, an
 // access token for host as Token does. The store is read again only once the
 // token it last gave is about to expire, so that a command sending many
-// requests reads it once in each token's lifetime.
+// requests reads it once in each token's lifetime. So a command that is
+// running when 'kosli logout' removes the login goes on with the token it
+// holds until that token is about to expire, as the host still accepts it.
 func TokenSource(host string, client *http.Client) func(context.Context) (string, error) {
 	var mu sync.Mutex
 	var current *Login
