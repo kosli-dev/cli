@@ -47,7 +47,7 @@ for the linter), naming `--host` for a host other than the default. See
 |--------|----|--------|
 | `8441-login-expired` | kosli-dev/cli#1480 | merged |
 | `8441-login-error-without-usage` | kosli-dev/cli#1481 | merged |
-| `8441-api-401-login-expired` | — | in progress |
+| `8441-api-401-login-expired` | kosli-dev/cli#1486 | open |
 
 ---
 
