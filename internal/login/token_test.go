@@ -323,3 +323,16 @@ func TestARefusedRenewalHasEndedTheLoginAndRemovesIt(t *testing.T) {
 	_, err = Load(logintest.Host)
 	require.ErrorIs(t, err, ErrNotLoggedIn)
 }
+
+func TestAfterARefusedRenewalTheSourceGivesNoToken(t *testing.T) {
+	storedLogin(t, time.Hour)
+	server := logintest.Refreshing(logintest.OAuthError("invalid_grant"))
+	source := NewSource(logintest.Host, server.Client())
+	first, err := source.Token(context.Background())
+	require.NoError(t, err)
+
+	_, err = source.Renew(context.Background(), first)
+	require.ErrorIs(t, err, ErrLoginEnded)
+	_, err = source.Token(context.Background())
+	require.ErrorIs(t, err, ErrNotLoggedIn)
+}

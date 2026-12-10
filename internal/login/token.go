@@ -68,7 +68,9 @@ func (s *Source) Token(ctx context.Context) (string, error) {
 // Renew returns an access token in place of rejected, which Kosli refused
 // before it expired, and gives it from Token from then on. The login is
 // refreshed unless a login with another access token has been stored since
-// rejected was given: that one is used as it is.
+// rejected was given: that one is used as it is. On failure it drops the
+// login it holds, so Token reads the store again instead of giving a token
+// Kosli may have refused.
 func (s *Source) Renew(ctx context.Context, rejected string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -76,6 +78,7 @@ func (s *Source) Renew(ctx context.Context, rejected string) (string, error) {
 		return l.AccessToken == rejected || needsRefreshNow(l)
 	})
 	if err != nil {
+		s.current = nil
 		return "", err
 	}
 	s.current = latest
