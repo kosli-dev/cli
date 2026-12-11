@@ -347,11 +347,6 @@ func TestLoginByRedirectThatDoesNotCompleteStoresNothing(t *testing.T) {
 		browser url.Values
 		want    string
 	}{
-		"the browser comes back with another state": {
-			server:  logintest.Redirecting(),
-			browser: url.Values{"code": {logintest.AuthorizationCode}, "state": {"another"}},
-			want:    "the browser came back with a 'state' that is not this login's, so what it brought was not used. Nothing was stored",
-		},
 		"denied in the browser": {
 			server:  logintest.Redirecting(),
 			browser: url.Values{"error": {"access_denied"}},
@@ -381,6 +376,62 @@ func TestLoginByRedirectThatDoesNotCompleteStoresNothing(t *testing.T) {
 			requireNothingStored(t, logintest.Host)
 		})
 	}
+}
+
+func TestLoginRefusesARedirectWithAnotherStateAndThenTakesTheRealOne(t *testing.T) {
+	keyring.MockInit()
+	server := logintest.Redirecting()
+	run := atATerminal(server, authorizing())
+	forged := make(chan *logintest.Shown, 1)
+	// Another page in the browser finds the port before the person authorizes.
+	run.beforeBrowser = func(address string) {
+		page, _ := logintest.Return(address, url.Values{"code": {"forged"}, "state": {"another"}})
+		forged <- page
+	}
+
+	result := run.do(t, t.Context())
+
+	require.NoError(t, result.err)
+	require.Equal(t, http.StatusBadRequest, (<-forged).Status)
+	require.Contains(t, result.output, "Logged in as jane@example.com.")
+	require.Len(t, server.TokenForms(), 1)
+	require.Equal(t, logintest.AuthorizationCode, server.TokenForms()[0].Get("code"))
+}
+
+func TestLoginThatSawOnlyARedirectWithAnotherStateSaysSoAndStoresNothing(t *testing.T) {
+	keyring.MockInit()
+	server := logintest.Redirecting()
+	run := atATerminal(server, url.Values{"code": {logintest.AuthorizationCode}, "state": {"another"}})
+	run.redirectWait = 300 * time.Millisecond
+
+	result := run.do(t, t.Context())
+
+	require.EqualError(t, result.err,
+		"the browser did not come back with a login in time, and a redirect with a 'state' that is not this login's was refused: "+
+			"'kosli login' waited 300ms. Nothing was stored. "+
+			"Run it again, or run 'kosli login --device-code' to confirm with a one-time code instead")
+	require.Empty(t, server.TokenForms())
+	require.Empty(t, server.DeviceForms())
+	requireNothingStored(t, logintest.Host)
+}
+
+func TestLoginNeverSendsTheBrowserToAnotherHostNorFallsBackToACode(t *testing.T) {
+	keyring.MockInit()
+	server := logintest.Confirming(0)
+	server.Metadata = logintest.JSON(http.StatusOK, `{
+		"device_authorization_endpoint":"https://kosli.example/oauth/device_authorization",
+		"authorization_endpoint":"https://other.example/settings/authorize",
+		"code_challenge_methods_supported":["S256"]}`)
+
+	result := atATerminal(server, authorizing()).do(t, t.Context())
+
+	require.EqualError(t, result.err,
+		"https://kosli.example does not offer 'kosli login' itself: its metadata sends a login to https://other.example, which is another address. "+
+			"Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)")
+	require.Empty(t, result.opened)
+	require.Empty(t, result.output)
+	require.Empty(t, server.DeviceForms())
+	requireNothingStored(t, logintest.Host)
 }
 
 func TestLoginGivesUpWhenTheBrowserNeverComesBack(t *testing.T) {

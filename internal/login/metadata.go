@@ -92,19 +92,25 @@ func (f *Flow) deviceEndpoint(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	endpoint, err := url.Parse(metadata.DeviceAuthorizationEndpoint)
+	return f.ownEndpoint(metadata.DeviceAuthorizationEndpoint)
+}
+
+// ownEndpoint is address when it is an http or https address on the host
+// itself. The person chose the host to log in to, and what a login is given
+// is swapped at the host's own token endpoint, so no part of a login goes
+// anywhere else: not to another host, and not over http when the host was
+// reached over https. An address that is none at all is a NotOfferedError,
+// and one that is elsewhere is a NotOfferedError that names where.
+func (f *Flow) ownEndpoint(address string) (string, error) {
+	endpoint, err := url.Parse(address)
 	if err != nil || endpoint.Hostname() == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") {
 		return "", &NotOfferedError{Host: f.host}
 	}
-	// The code that comes back is swapped at the host's own token endpoint,
-	// and the host is the one the person chose to log in to, so the request
-	// goes nowhere else: not to another host, and not over http when the
-	// host was reached over https.
 	host, err := url.Parse(f.host)
 	if err != nil || origin(endpoint) != origin(host) {
 		return "", &NotOfferedError{Host: f.host, Elsewhere: printableName(endpoint.Scheme + "://" + endpoint.Host)}
 	}
-	return metadata.DeviceAuthorizationEndpoint, nil
+	return address, nil
 }
 
 // origin is the scheme, host name and port of address, in one form however

@@ -58,6 +58,9 @@ type loginRun struct {
 	// listenErr is what opening a port of this computer fails with, if it is
 	// to fail.
 	listenErr error
+	// beforeBrowser, if set, is called with the authorize page's address
+	// when the browser is opened, before the browser does anything.
+	beforeBrowser func(address string)
 	// browser is what the person's browser does once it is opened at the
 	// authorize page of a login by redirect: the query it is sent back to
 	// the CLI with. A browser given none never comes back.
@@ -132,6 +135,9 @@ func (r loginRun) do(t *testing.T, ctx context.Context) loginResult {
 		opened = append(opened, address)
 		if r.browser != nil {
 			browsing.Go(func() {
+				if r.beforeBrowser != nil {
+					r.beforeBrowser(address)
+				}
 				page, err := logintest.Return(address, r.browser)
 				if err != nil {
 					return

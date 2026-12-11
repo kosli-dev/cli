@@ -100,12 +100,20 @@ func (f *Flow) authorizePage(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// The page's address is handed to the operating system to open, so it is
-	// held to what a one-time code's page is.
-	if !slices.Contains(metadata.ChallengeMethods, "S256") || !f.isPageAddress(metadata.AuthorizationEndpoint) {
+	// The person signs in on this page, and its address is handed to the
+	// operating system to open, so it is the host's own or it is not opened.
+	page, err := f.ownEndpoint(metadata.AuthorizationEndpoint)
+	var notOffered *NotOfferedError
+	if errors.As(err, &notOffered) && notOffered.Elsewhere == "" {
 		return "", &RedirectNotOfferedError{Host: f.host}
 	}
-	return metadata.AuthorizationEndpoint, nil
+	if err != nil {
+		return "", err
+	}
+	if !slices.Contains(metadata.ChallengeMethods, "S256") {
+		return "", &RedirectNotOfferedError{Host: f.host}
+	}
+	return page, nil
 }
 
 // RedirectNotOfferedError reports a server that has no login by redirect: its
@@ -119,12 +127,14 @@ func (e *RedirectNotOfferedError) Error() string {
 	return fmt.Sprintf("%s does not offer a login by redirect from the browser", e.Host)
 }
 
-// ErrStateMismatch reports that the browser was sent back with a state other
-// than the one this login gave the authorize page.
-var ErrStateMismatch = errors.New("the browser came back with a 'state' that is not this login's, so what it brought was not used")
-
 // ErrNoRedirect reports that the browser was not sent back in the time allowed.
 var ErrNoRedirect = errors.New("the browser did not come back with a login in time")
+
+// ErrStateMismatch is ErrNoRedirect for a wait in which the browser was sent
+// to the port with a state other than the one this login gave the authorize
+// page. Such a request is refused and brings nothing, so it does not end the
+// wait: this is what the wait ends with when no other redirect followed.
+var ErrStateMismatch = fmt.Errorf("%w, and a redirect with a 'state' that is not this login's was refused", ErrNoRedirect)
 
 // received is how a login by redirect ended.
 type received struct {
@@ -139,12 +149,24 @@ func (f *Flow) Receive(ctx context.Context, redirect *Redirect, timeout time.Dur
 	waiting, done := context.WithTimeout(ctx, timeout)
 	defer done()
 	ended := make(chan received, 1)
-	var taken atomic.Bool
+	var taken, wrongState atomic.Bool
 	server := &http.Server{
 		ReadHeaderTimeout: 10 * time.Second,
+		// The redirect is a short address. Any page open in the browser can
+		// send requests here, and none of them needs more.
+		MaxHeaderBytes: 16 << 10,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if status := redirect.strayStatus(r); status != 0 {
 				http.Error(w, http.StatusText(status), status)
+				return
+			}
+			// The state is what ties a redirect to the page this login
+			// opened. A request with another did not come from that page,
+			// so it must not be able to end the login, or to cost more
+			// than this comparison: one flag is all that is kept of it.
+			if !redirect.hasState(r.URL.Query().Get("state")) {
+				wrongState.Store(true)
+				http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 				return
 			}
 			// One redirect is answered. A second, which a reloaded tab
@@ -154,13 +176,10 @@ func (f *Flow) Receive(ctx context.Context, redirect *Redirect, timeout time.Dur
 				return
 			}
 			login, err := f.answer(waiting, redirect, r.URL.Query())
-			switch {
-			case err == nil:
-				showPage(w, http.StatusOK, loggedInPage)
-			case errors.Is(err, ErrStateMismatch):
-				showPage(w, http.StatusBadRequest, notLoggedInPage)
-			default:
-				showPage(w, http.StatusOK, notLoggedInPage)
+			if err != nil {
+				showPage(w, notLoggedInPage)
+			} else {
+				showPage(w, loggedInPage)
 			}
 			ended <- received{login: login, err: err}
 		}),
@@ -176,21 +195,31 @@ func (f *Flow) Receive(ctx context.Context, redirect *Redirect, timeout time.Dur
 		// A swap that was cut short fails with whatever the transport makes
 		// of it: what ended the login is that the wait did.
 		if outcome.err != nil && waiting.Err() != nil {
-			return nil, gaveUp(ctx)
+			return nil, gaveUp(ctx, wrongState.Load())
 		}
 		return outcome.login, outcome.err
 	case <-waiting.Done():
-		return nil, gaveUp(ctx)
+		return nil, gaveUp(ctx, wrongState.Load())
 	}
 }
 
 // gaveUp is why a wait for the browser ended with no redirect answered: ctx,
-// the caller's, was cancelled, or else the time allowed ran out.
-func gaveUp(ctx context.Context) error {
-	if ctx.Err() != nil {
+// the caller's, was cancelled, or else the time allowed ran out, with or
+// without a redirect that was refused for its state.
+func gaveUp(ctx context.Context, wrongState bool) error {
+	switch {
+	case ctx.Err() != nil:
 		return ErrCancelled
+	case wrongState:
+		return ErrStateMismatch
 	}
 	return ErrNoRedirect
+}
+
+// hasState reports whether state is the one this login gave the authorize
+// page, in time that does not depend on how much of it is right.
+func (r *Redirect) hasState(state string) bool {
+	return subtle.ConstantTimeCompare([]byte(state), []byte(r.state)) == 1
 }
 
 // strayStatus is the HTTP status for a request that is not the redirect, or
@@ -213,11 +242,6 @@ func (r *Redirect) strayStatus(request *http.Request) int {
 
 // answer is the login the redirect's query brings, or why it brings none.
 func (f *Flow) answer(ctx context.Context, redirect *Redirect, query url.Values) (*Login, error) {
-	// The state is what ties the redirect to the page this login opened: a
-	// code that comes with another was not issued for it, and is not swapped.
-	if subtle.ConstantTimeCompare([]byte(query.Get("state")), []byte(redirect.state)) != 1 {
-		return nil, ErrStateMismatch
-	}
 	if query.Has("error") {
 		return nil, f.refusal(query)
 	}
@@ -293,13 +317,12 @@ const (
 
 // showPage answers the browser with message. The page is fixed text: nothing
 // the browser sent is put on it.
-func showPage(w http.ResponseWriter, status int, message string) {
+func showPage(w http.ResponseWriter, message string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	// The address that was asked for holds the code.
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Connection", "close")
-	w.WriteHeader(status)
 	_, _ = io.WriteString(w, `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Kosli CLI</title></head>

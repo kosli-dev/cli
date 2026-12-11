@@ -175,7 +175,7 @@ func (o *loginOptions) confirm(ctx context.Context, flow *login.Flow, host strin
 		logger.Debug("%v", err)
 		return withCode("no port of this computer could be opened for your browser to come back to")
 	case err != nil:
-		return nil, err
+		return nil, loginNotStarted(err)
 	}
 	return confirmByRedirect(ctx, flow, host, redirect)
 }
@@ -271,7 +271,7 @@ func openBrowserOnEnter(in io.Reader, code *login.Code) {
 	}
 }
 
-// loginNotStarted words a failure to get a one-time code.
+// loginNotStarted words a failure to start a login.
 func loginNotStarted(err error) error {
 	var notOffered *login.NotOfferedError
 	if errors.As(err, &notOffered) {

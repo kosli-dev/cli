@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -141,29 +142,141 @@ func receive(flow *Flow, redirect *Redirect) <-chan received {
 	return ended
 }
 
-func TestReceiveRefusesARedirectWithAnotherStateAndSwapsNothing(t *testing.T) {
-	for name, answer := range map[string]url.Values{
+// receiveFor waits wait for the browser, in the background.
+func receiveFor(flow *Flow, redirect *Redirect, wait time.Duration) <-chan received {
+	ended := make(chan received, 1)
+	go func() {
+		login, err := flow.Receive(context.Background(), redirect, wait)
+		ended <- received{login: login, err: err}
+	}()
+	return ended
+}
+
+// wrongStates are redirects that some other page, and not the Kosli server,
+// sent the browser to.
+func wrongStates() map[string]url.Values {
+	return map[string]url.Values{
 		"another state":               {"code": {logintest.AuthorizationCode}, "state": {"another-login's-state"}},
 		"an empty state":              {"code": {logintest.AuthorizationCode}, "state": {""}},
 		"another state with an error": {"error": {"access_denied"}, "state": {"another-login's-state"}},
-	} {
+	}
+}
+
+func requireRefusedWithNoDetail(t *testing.T, browser browserReturn) {
+	t.Helper()
+	require.NoError(t, browser.err)
+	require.Equal(t, http.StatusBadRequest, browser.page.Status)
+	require.Equal(t, "Bad Request\n", browser.page.Body)
+}
+
+func TestReceiveRefusesARedirectWithAnotherStateAndGoesOnWaiting(t *testing.T) {
+	for name, answer := range wrongStates() {
 		t.Run(name, func(t *testing.T) {
 			server := logintest.Redirecting()
 			flow, redirect := listen(t, server)
-			returned := returning(redirect, answer)
+			ended := receive(flow, redirect)
 
-			login, err := flow.Receive(context.Background(), redirect, redirectWait)
-
-			require.ErrorIs(t, err, ErrStateMismatch)
-			require.Nil(t, login)
+			requireRefusedWithNoDetail(t, <-returning(redirect, answer))
 			require.Empty(t, server.TokenForms())
-			browser := <-returned
-			require.NoError(t, browser.err)
-			require.Equal(t, http.StatusBadRequest, browser.page.Status)
-			require.Contains(t, browser.page.Body, "The login did not complete")
-			require.NotContains(t, browser.page.Body, "You are logged in")
+			require.Empty(t, ended, "the login ended")
+
+			returned := returning(redirect, authorized())
+			outcome := <-ended
+			require.NoError(t, outcome.err)
+			require.Equal(t, logintest.AccessToken, outcome.login.AccessToken)
+			require.Equal(t, http.StatusOK, (<-returned).page.Status)
+			require.Len(t, server.TokenForms(), 1)
+			require.Equal(t, logintest.AuthorizationCode, server.TokenForms()[0].Get("code"))
 		})
 	}
+}
+
+func TestReceiveThatSawOnlyAnotherStateSaysSoWhenTheWaitEnds(t *testing.T) {
+	for name, answer := range wrongStates() {
+		t.Run(name, func(t *testing.T) {
+			server := logintest.Redirecting()
+			flow, redirect := listen(t, server)
+			ended := receiveFor(flow, redirect, 300*time.Millisecond)
+
+			requireRefusedWithNoDetail(t, <-returning(redirect, answer))
+			outcome := <-ended
+
+			require.ErrorIs(t, outcome.err, ErrStateMismatch)
+			require.ErrorIs(t, outcome.err, ErrNoRedirect)
+			require.EqualError(t, outcome.err,
+				"the browser did not come back with a login in time, and a redirect with a 'state' that is not this login's was refused")
+			require.Nil(t, outcome.login)
+			require.Empty(t, server.TokenForms())
+			requirePortClosed(t, redirect)
+		})
+	}
+}
+
+func TestReceiveThatTimesOutWithNoRedirectAtAllSaysNothingOfAState(t *testing.T) {
+	flow, redirect := listen(t, logintest.Redirecting())
+
+	_, err := flow.Receive(context.Background(), redirect, 50*time.Millisecond)
+
+	require.ErrorIs(t, err, ErrNoRedirect)
+	require.NotErrorIs(t, err, ErrStateMismatch)
+}
+
+func TestReceiveInterruptedAfterAnotherStateIsCancelled(t *testing.T) {
+	flow, redirect := listen(t, logintest.Redirecting())
+	ctx, interrupt := context.WithCancel(context.Background())
+	ended := make(chan error, 1)
+	go func() {
+		_, err := flow.Receive(ctx, redirect, redirectWait)
+		ended <- err
+	}()
+
+	requireRefusedWithNoDetail(t, <-returning(redirect, url.Values{"code": {"x"}, "state": {"another"}}))
+	interrupt()
+
+	require.ErrorIs(t, <-ended, ErrCancelled)
+}
+
+func TestReceiveCompletesAfterAFloodOfRedirectsWithAnotherState(t *testing.T) {
+	server := logintest.Redirecting()
+	flow, redirect := listen(t, server)
+	ended := receive(flow, redirect)
+	forged := url.Values{"code": {logintest.AuthorizationCode}, "state": {"another"}}
+
+	var flood sync.WaitGroup
+	for range 8 {
+		flood.Go(func() {
+			for range 50 {
+				browser := <-returning(redirect, forged)
+				if browser.err != nil || browser.page.Status != http.StatusBadRequest {
+					t.Errorf("a redirect with another state was not refused: %+v", browser)
+				}
+			}
+		})
+	}
+	flood.Wait()
+	require.Empty(t, ended, "the login ended")
+	require.Empty(t, server.TokenForms())
+
+	// The real redirect arrives while more of them are still coming. Once it
+	// is answered the port closes, so those that come later are not answered.
+	for range 8 {
+		flood.Go(func() {
+			for range 50 {
+				if browser := <-returning(redirect, forged); browser.err == nil && browser.page.Status == http.StatusOK {
+					t.Errorf("a redirect with another state was answered as a login")
+				}
+			}
+		})
+	}
+	returned := returning(redirect, authorized())
+
+	outcome := <-ended
+	flood.Wait()
+	require.NoError(t, outcome.err)
+	require.Equal(t, logintest.AccessToken, outcome.login.AccessToken)
+	require.Equal(t, http.StatusOK, (<-returned).page.Status)
+	require.Len(t, server.TokenForms(), 1)
+	require.Equal(t, logintest.AuthorizationCode, server.TokenForms()[0].Get("code"))
 }
 
 func TestReceiveDoesNotTakeAStrayRequestForTheRedirect(t *testing.T) {
@@ -395,7 +508,8 @@ func TestListenOnAServerWithoutTheFlow(t *testing.T) {
 		"an authorize page with no PKCE":    metadataWith(`"authorization_endpoint":"` + logintest.AuthorizePage + `"`),
 		"an authorize page with plain only": metadataWith(`"authorization_endpoint":"` + logintest.AuthorizePage + `","code_challenge_methods_supported":["plain"]`),
 		"an authorize page that is a file":  metadataWith(`"authorization_endpoint":"file:///Applications/Calculator.app","code_challenge_methods_supported":["S256"]`),
-		"an authorize page over plain http": metadataWith(`"authorization_endpoint":"http://kosli.example/settings/authorize","code_challenge_methods_supported":["S256"]`),
+		"an authorize page with no host":    metadataWith(`"authorization_endpoint":"/settings/authorize","code_challenge_methods_supported":["S256"]`),
+		"an empty authorize page":           metadataWith(`"authorization_endpoint":"","code_challenge_methods_supported":["S256"]`),
 		"metadata of another shape":         logintest.JSON(http.StatusOK, `["authorization_endpoint"]`),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -494,4 +608,55 @@ func TestAFlowAsksAgainForMetadataItCouldNotReach(t *testing.T) {
 	_, err = flow.Start(context.Background())
 
 	require.NoError(t, err)
+}
+
+func TestListenNeverSendsTheBrowserToAnotherHost(t *testing.T) {
+	for name, tc := range map[string]struct {
+		metadata, elsewhere string
+	}{
+		"another host": {
+			metadata:  `"authorization_endpoint":"https://other.example/settings/authorize","code_challenge_methods_supported":["S256"]`,
+			elsewhere: "https://other.example",
+		},
+		"plain http": {
+			metadata:  `"authorization_endpoint":"http://kosli.example/settings/authorize","code_challenge_methods_supported":["S256"]`,
+			elsewhere: "http://kosli.example",
+		},
+		"another port": {
+			metadata:  `"authorization_endpoint":"https://kosli.example:8443/settings/authorize","code_challenge_methods_supported":["S256"]`,
+			elsewhere: "https://kosli.example:8443",
+		},
+		"a user's host": {
+			metadata:  `"authorization_endpoint":"https://kosli.example@other.example/settings/authorize","code_challenge_methods_supported":["S256"]`,
+			elsewhere: "https://other.example",
+		},
+		"another host that takes no S256 challenge": {
+			metadata:  `"authorization_endpoint":"https://other.example/settings/authorize"`,
+			elsewhere: "https://other.example",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := &logintest.Server{Metadata: metadataWith(tc.metadata)}
+
+			redirect, err := NewFlow(logintest.Host, server.Client()).Listen(context.Background())
+
+			var notOffered *NotOfferedError
+			require.ErrorAs(t, err, &notOffered)
+			require.EqualError(t, err,
+				"https://kosli.example does not offer 'kosli login' itself: its metadata sends a login to "+tc.elsewhere+", which is another address")
+			var fallBack *RedirectNotOfferedError
+			require.False(t, errors.As(err, &fallBack), "a caller would log in with a one-time code")
+			require.Nil(t, redirect)
+		})
+	}
+}
+
+func TestListenTakesAnAuthorizePageOnTheHostWrittenAnotherWay(t *testing.T) {
+	server := &logintest.Server{Metadata: metadataWith(
+		`"authorization_endpoint":"HTTPS://KOSLI.example:443/settings/authorize","code_challenge_methods_supported":["S256"]`)}
+
+	redirect, err := NewFlow(logintest.Host, server.Client()).Listen(context.Background())
+
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = redirect.Close() })
 }
