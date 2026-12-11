@@ -47,6 +47,25 @@ func (r *Redirect) Close() error {
 	return r.listener.Close()
 }
 
+// listenLocal opens a free port that only this computer can reach. It is a
+// variable so that a test can have it fail.
+var listenLocal = func() (net.Listener, error) {
+	// Not "localhost", which may resolve to an address other machines reach.
+	return net.Listen("tcp4", "127.0.0.1:0")
+}
+
+// ListenError reports that no port of this computer could be opened for the
+// browser to be sent back to. Nothing has been asked of the person yet.
+type ListenError struct {
+	Err error
+}
+
+func (e *ListenError) Error() string {
+	return fmt.Sprintf("could not listen on a port of this computer for the browser to come back to: %v", e.Err)
+}
+
+func (e *ListenError) Unwrap() error { return e.Err }
+
 // Listen finds the server's authorize page and starts listening, on a free
 // port of 127.0.0.1, for the browser to be sent back from it.
 func (f *Flow) Listen(ctx context.Context) (*Redirect, error) {
@@ -54,10 +73,9 @@ func (f *Flow) Listen(ctx context.Context) (*Redirect, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Not "localhost", which may resolve to an address other machines reach.
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	listener, err := listenLocal()
 	if err != nil {
-		return nil, fmt.Errorf("could not listen on a port of this computer for the browser to come back to: %w", err)
+		return nil, &ListenError{Err: err}
 	}
 	config := f.config
 	config.Endpoint.AuthURL = page

@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -452,4 +454,44 @@ func TestListenOnAServerReachedOverHTTPTakesAnAuthorizePageOverHTTP(t *testing.T
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = redirect.Close() })
 	require.Regexp(t, `^http://localhost:8001/settings/authorize\?`, redirect.AuthorizeURL)
+}
+
+func TestListenThatCannotOpenAPortSaysSo(t *testing.T) {
+	original := listenLocal
+	defer func() { listenLocal = original }()
+	listenLocal = func() (net.Listener, error) { return nil, errors.New("bind: operation not permitted") }
+
+	_, err := NewFlow(logintest.Host, logintest.Redirecting().Client()).Listen(context.Background())
+
+	var listenErr *ListenError
+	require.ErrorAs(t, err, &listenErr)
+	require.EqualError(t, err, "could not listen on a port of this computer for the browser to come back to: bind: operation not permitted")
+}
+
+func TestAFlowAsksForTheMetadataOnce(t *testing.T) {
+	server := &logintest.Server{
+		Metadata: logintest.JSON(http.StatusOK, `{"device_authorization_endpoint":"`+logintest.Host+`/oauth/device_authorization"}`),
+		Device:   logintest.DeviceAuthorization,
+	}
+	flow := NewFlow(logintest.Host, server.Client())
+
+	_, err := flow.Listen(context.Background())
+	var notOffered *RedirectNotOfferedError
+	require.ErrorAs(t, err, &notOffered)
+	_, err = flow.Start(context.Background())
+
+	require.NoError(t, err)
+	require.Len(t, server.UserAgents(logintest.MetadataPath), 1)
+}
+
+func TestAFlowAsksAgainForMetadataItCouldNotReach(t *testing.T) {
+	server := &logintest.Server{Metadata: logintest.Unreachable("connection refused"), Device: logintest.DeviceAuthorization}
+	flow := NewFlow(logintest.Host, server.Client())
+
+	_, err := flow.Listen(context.Background())
+	require.Error(t, err)
+	server.Metadata = logintest.Metadata
+	_, err = flow.Start(context.Background())
+
+	require.NoError(t, err)
 }

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -130,6 +131,12 @@ type Flow struct {
 	host   string
 	client *http.Client
 	config oauth2.Config
+
+	discovering sync.Mutex
+	// discovered is the server's metadata once it has been read, and
+	// discoveredNone says that the server answered and has none.
+	discovered     *serverMetadata
+	discoveredNone bool
 }
 
 // NewFlow returns the login flow for the Kosli server at host, a URL such as

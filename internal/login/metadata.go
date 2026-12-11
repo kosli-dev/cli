@@ -31,9 +31,24 @@ type serverMetadata struct {
 	ChallengeMethods []string `json:"code_challenge_methods_supported"`
 }
 
-// metadata asks the server for its metadata. It returns errNoMetadata when
-// the server answers and has none.
+// metadata is the server's metadata, asked for once however many of the
+// flow's logins read it. It returns errNoMetadata when the server answers and
+// has none. A server that gave no answer to read is asked again.
 func (f *Flow) metadata(ctx context.Context) (*serverMetadata, error) {
+	f.discovering.Lock()
+	defer f.discovering.Unlock()
+	switch {
+	case f.discoveredNone:
+		return nil, errNoMetadata
+	case f.discovered != nil:
+		return f.discovered, nil
+	}
+	metadata, err := f.fetchMetadata(ctx)
+	f.discovered, f.discoveredNone = metadata, errors.Is(err, errNoMetadata)
+	return metadata, err
+}
+
+func (f *Flow) fetchMetadata(ctx context.Context) (*serverMetadata, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, f.host+metadataPath, nil)
 	if err != nil {
 		return nil, &UnreachableError{Host: f.host, Err: err}
