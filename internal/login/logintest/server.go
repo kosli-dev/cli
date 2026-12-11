@@ -1,10 +1,11 @@
 // Package logintest is a stand-in for the Kosli server's OAuth endpoints, for
-// tests of the device login. It answers from memory as RFC 8628 says a server
-// does, and opens no socket.
+// tests of the login. It answers from memory as RFC 8628 and RFC 6749 say a
+// server does, and opens no socket.
 package logintest
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -21,8 +22,12 @@ const (
 	PageWithCode = Page + "?user_code=" + UserCode
 	LoginName    = "jane@example.com"
 	DeviceCode   = "device-code-never-shown"
-	AccessToken  = "access-token-never-shown"
-	RefreshToken = "refresh-token-never-shown"
+	// AuthorizePage is where a browser is sent for a login by redirect.
+	AuthorizePage = Host + "/settings/authorize"
+	// AuthorizationCode is the one-time code a redirect carries.
+	AuthorizationCode = "authorization-code-never-shown"
+	AccessToken       = "access-token-never-shown"
+	RefreshToken      = "refresh-token-never-shown"
 	// NewAccessToken and NewRefreshToken are the pair a refresh gives.
 	NewAccessToken  = "new-access-token-never-shown"
 	NewRefreshToken = "new-refresh-token-never-shown"
@@ -37,6 +42,9 @@ const (
 	// LoginLeft is how long a login has left when it is refreshed.
 	LoginLeft = 82800 * time.Second
 )
+
+// MetadataPath is where RFC 8414 puts an authorization server's metadata.
+const MetadataPath = "/.well-known/oauth-authorization-server"
 
 // Answer is one HTTP answer from the server, or with Err set, no answer.
 type Answer struct {
@@ -94,6 +102,11 @@ var (
 		"refresh_token": "`+NewRefreshToken+`",
 		"refresh_token_expires_in": 82800
 	}`)
+	// Metadata is the authorization server metadata (RFC 8414) of a server
+	// that offers a login by redirect.
+	Metadata = metadataOf(Host)
+	// NoMetadata is the answer of a server that has no metadata.
+	NoMetadata = HTML(http.StatusNotFound)
 	// Pending is the answer to a poll before the person has decided.
 	Pending = OAuthError("authorization_pending")
 	// SlowDown is the answer to a poll that came too soon.
@@ -107,6 +120,18 @@ var (
 	Revoked = JSON(http.StatusOK, `{}`)
 )
 
+// metadataOf is the metadata of the Kosli server at host.
+func metadataOf(host string) Answer {
+	return JSON(http.StatusOK, `{
+		"issuer": "`+host+`",
+		"device_authorization_endpoint": "`+host+`/oauth/device_authorization",
+		"token_endpoint": "`+host+`/oauth/token",
+		"authorization_endpoint": "`+host+`/settings/authorize",
+		"response_types_supported": ["code"],
+		"code_challenge_methods_supported": ["S256"]
+	}`)
+}
+
 // Server is the stand-in. It is an http.RoundTripper, so inside a
 // testing/synctest bubble the bubble's clock decides when each poll happens
 // and a test can assert the gaps between them.
@@ -117,8 +142,16 @@ type Server struct {
 	Tokens []Answer
 	// Revocation is the answer to a revocation.
 	Revocation Answer
+	// Metadata is the answer to a request for the server's metadata. A
+	// server given none answers as Metadata does, for the host that was
+	// asked, as every Kosli server that offers a login does.
+	Metadata Answer
+	// DevicePath is the path of the device authorization endpoint. It
+	// defaults to the one Metadata names.
+	DevicePath string
 
 	mu          sync.Mutex
+	metadata    int
 	deviceForms []url.Values
 	tokenForms  []url.Values
 	revokeForms []url.Values
@@ -134,6 +167,12 @@ func Confirming(pendingPolls int) *Server {
 		tokens = append(tokens, Pending)
 	}
 	return &Server{Device: DeviceAuthorization, Tokens: append(tokens, Token)}
+}
+
+// Redirecting is a server that offers a login by redirect, and swaps the
+// redirect's code for a login.
+func Redirecting() *Server {
+	return &Server{Metadata: Metadata, Tokens: []Answer{Token}}
 }
 
 // Refreshing is a server that answers each refresh with answer.
@@ -167,9 +206,13 @@ func (s *Server) RoundTrip(req *http.Request) (*http.Response, error) {
 		s.userAgents = map[string][]string{}
 	}
 	s.userAgents[req.URL.Path] = append(s.userAgents[req.URL.Path], req.Header.Get("User-Agent"))
+	devicePath := s.DevicePath
+	if devicePath == "" {
+		devicePath = "/oauth/device_authorization"
+	}
 	var answer Answer
 	switch req.URL.Path {
-	case "/oauth/device_authorization":
+	case devicePath:
 		s.deviceForms = append(s.deviceForms, req.PostForm)
 		answer = s.Device
 	case "/oauth/token":
@@ -179,6 +222,12 @@ func (s *Server) RoundTrip(req *http.Request) (*http.Response, error) {
 			return nil, errors.New("logintest: no token answer configured")
 		}
 		answer = s.Tokens[min(len(s.tokenForms)-1, len(s.Tokens)-1)]
+	case MetadataPath:
+		s.metadata++
+		answer = s.Metadata
+		if answer.Status == 0 && answer.Err == nil {
+			answer = metadataOf(req.URL.Scheme + "://" + req.URL.Host)
+		}
 	case "/oauth/revoke":
 		s.revokeForms = append(s.revokeForms, req.PostForm)
 		answer = s.Revocation
@@ -230,7 +279,7 @@ func (s *Server) UserAgents(path string) []string {
 func (s *Server) Requests() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.deviceForms) + len(s.tokenForms) + len(s.revokeForms)
+	return len(s.deviceForms) + len(s.tokenForms) + len(s.revokeForms) + s.metadata
 }
 
 // PollGaps is the wait before each poll: from start to the first poll, then
@@ -245,4 +294,47 @@ func (s *Server) PollGaps(start time.Time) []time.Duration {
 		previous = polled
 	}
 	return gaps
+}
+
+// Shown is the page a browser was shown.
+type Shown struct {
+	Status int
+	Body   string
+}
+
+// Return does what a browser does once the person has decided at the
+// authorize page it was opened at: it follows the server's redirect to the
+// redirect address in authorizeURL, with answer as the query. The state of
+// authorizeURL is added unless answer has a state of its own.
+func Return(authorizeURL string, answer url.Values) (*Shown, error) {
+	asked, err := url.Parse(authorizeURL)
+	if err != nil {
+		return nil, err
+	}
+	query := url.Values{}
+	for name, values := range answer {
+		query[name] = values
+	}
+	if !query.Has("state") {
+		query.Set("state", asked.Query().Get("state"))
+	}
+	return Get(asked.Query().Get("redirect_uri") + "?" + query.Encode())
+}
+
+// Get is a browser asking for address.
+func Get(address string) (*Shown, error) {
+	// A transport of its own, so that no proxy named in the environment is
+	// asked for a port of this computer.
+	browser := &http.Client{Transport: &http.Transport{}, Timeout: 10 * time.Second}
+	defer browser.CloseIdleConnections()
+	response, err := browser.Get(address)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		return nil, err
+	}
+	return &Shown{Status: response.StatusCode, Body: string(body)}, nil
 }

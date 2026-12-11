@@ -1,6 +1,7 @@
 // Package login signs a person in to a Kosli server with the OAuth 2.0 device
-// authorization grant (RFC 8628), and keeps the result in the system
-// credentials store.
+// authorization grant (RFC 8628), or with the authorization code grant and a
+// redirect to a port of this computer (RFC 6749 section 4.1, RFC 7636), and
+// keeps the result in the system credentials store.
 package login
 
 import (
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -31,15 +33,22 @@ var (
 	ErrCancelled = errors.New("the login was cancelled")
 )
 
-// NotOfferedError reports a server that has no device login: its answer was
+// NotOfferedError reports a server that has no device login: its metadata
+// names no device authorization endpoint of its own, or its answer there was
 // not a device authorization. Status is the HTTP status of that answer, or
 // zero when the status was a success with a body that is not one.
 type NotOfferedError struct {
 	Host   string
 	Status int
+	// Elsewhere is the address the server's metadata names for a login when
+	// that is not the server's own. Nothing is asked of it.
+	Elsewhere string
 }
 
 func (e *NotOfferedError) Error() string {
+	if e.Elsewhere != "" {
+		return fmt.Sprintf("%s does not offer 'kosli login' itself: its metadata sends a login to %s, which is another address", e.Host, e.Elsewhere)
+	}
 	return fmt.Sprintf("%s does not offer 'kosli login'", e.Host)
 }
 
@@ -116,14 +125,21 @@ type Login struct {
 	EndsAt time.Time `json:"ends_at,omitzero"`
 }
 
-// Flow is one host's device authorization grant.
+// Flow is one host's login grants: the device authorization grant, the
+// authorization code grant, and the refresh of the login either gives.
 type Flow struct {
 	host   string
 	client *http.Client
 	config oauth2.Config
+
+	discovering sync.Mutex
+	// discovered is the server's metadata once it has been read, and
+	// discoveredNone says that the server answered and has none.
+	discovered     *serverMetadata
+	discoveredNone bool
 }
 
-// NewFlow returns the device flow for the Kosli server at host, a URL such as
+// NewFlow returns the login flow for the Kosli server at host, a URL such as
 // https://app.kosli.com. Every request is made with a copy of client that
 // names the CLI and its platform in the User-Agent header.
 func NewFlow(host string, client *http.Client) *Flow {
@@ -134,17 +150,23 @@ func NewFlow(host string, client *http.Client) *Flow {
 		config: oauth2.Config{
 			ClientID: ClientID,
 			Endpoint: oauth2.Endpoint{
-				DeviceAuthURL: base + "/oauth/device_authorization",
-				TokenURL:      base + "/oauth/token",
-				AuthStyle:     oauth2.AuthStyleInParams,
+				TokenURL:  base + "/oauth/token",
+				AuthStyle: oauth2.AuthStyleInParams,
 			},
 		},
 	}
 }
 
-// Start asks the server for a one-time code.
+// Start asks the server for a one-time code, at the device authorization
+// endpoint its metadata names.
 func (f *Flow) Start(ctx context.Context) (*Code, error) {
-	device, err := f.config.DeviceAuth(f.withClient(ctx))
+	endpoint, err := f.deviceEndpoint(ctx)
+	if err != nil {
+		return nil, err
+	}
+	config := f.config
+	config.Endpoint.DeviceAuthURL = endpoint
+	device, err := config.DeviceAuth(f.withClient(ctx))
 	if err != nil {
 		return nil, f.startError(ctx, err)
 	}
@@ -171,13 +193,18 @@ func (f *Flow) Wait(ctx context.Context, code *Code) (*Login, error) {
 	if err != nil {
 		return nil, f.waitError(ctx, err)
 	}
+	return newLogin(token), nil
+}
+
+// newLogin is the login a token response begins.
+func newLogin(token *oauth2.Token) *Login {
 	return &Login{
 		AccessToken:  token.AccessToken,
 		ExpiresAt:    token.Expiry.UTC(),
 		RefreshToken: token.RefreshToken,
 		LoginName:    loginNameOf(token),
 		EndsAt:       loginEnd(token),
-	}, nil
+	}
 }
 
 // loginNameOf is who the server says logged in with token, or empty when it
