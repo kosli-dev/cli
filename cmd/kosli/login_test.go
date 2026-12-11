@@ -48,9 +48,16 @@ type loginRun struct {
 	// host is the value of --host. It defaults to the stand-in's host.
 	host      string
 	noBrowser bool
-	// web is the value of --web: log in by a redirect to a port of this
-	// computer.
-	web bool
+	// deviceCode is the value of --device-code.
+	deviceCode bool
+	// env is the environment the command sees. It defaults to an empty one.
+	env map[string]string
+	// goos is the operating system the command takes itself to run on. It
+	// defaults to macOS, where no display is looked for.
+	goos string
+	// listenErr is what opening a port of this computer fails with, if it is
+	// to fail.
+	listenErr error
 	// browser is what the person's browser does once it is opened at the
 	// authorize page of a login by redirect: the query it is sent back to
 	// the CLI with. A browser given none never comes back.
@@ -86,12 +93,22 @@ func (r loginRun) do(t *testing.T, ctx context.Context) loginResult {
 
 	originalLogger, originalGlobal := logger, global
 	originalClient, originalBrowser, originalTerminal := loginHTTPClient, loginOpenBrowser, loginIsTerminal
-	originalWait := loginRedirectWait
+	originalWait, originalGetenv, originalGOOS, originalListen := loginRedirectWait, loginGetenv, loginGOOS, loginListen
 	defer func() {
 		logger, global = originalLogger, originalGlobal
 		loginHTTPClient, loginOpenBrowser, loginIsTerminal = originalClient, originalBrowser, originalTerminal
-		loginRedirectWait = originalWait
+		loginRedirectWait, loginGetenv, loginGOOS, loginListen = originalWait, originalGetenv, originalGOOS, originalListen
 	}()
+	loginGetenv = func(name string) string { return r.env[name] }
+	loginGOOS = "darwin"
+	if r.goos != "" {
+		loginGOOS = r.goos
+	}
+	if r.listenErr != nil {
+		loginListen = func(context.Context, *login.Flow) (*login.Redirect, error) {
+			return nil, &login.ListenError{Err: r.listenErr}
+		}
+	}
 	loginRedirectWait = 30 * time.Second
 	if r.redirectWait != 0 {
 		loginRedirectWait = r.redirectWait
@@ -127,7 +144,7 @@ func (r loginRun) do(t *testing.T, ctx context.Context) loginResult {
 		return r.browserErr
 	}
 
-	err := (&loginOptions{noBrowser: r.noBrowser, web: r.web}).run(ctx, stdin)
+	err := (&loginOptions{noBrowser: r.noBrowser, deviceCode: r.deviceCode}).run(ctx, stdin)
 
 	browsing.Wait()
 	mu.Lock()
@@ -147,7 +164,7 @@ func TestLoginShowsTheCodeWaitsAndStoresTheLogin(t *testing.T) {
 		start := time.Now()
 		server := logintest.Confirming(2)
 
-		result := loginRun{server: server}.do(t, t.Context())
+		result := loginRun{deviceCode: true, server: server}.do(t, t.Context())
 
 		require.NoError(t, result.err)
 		require.Equal(t, `First copy your one-time code: WDJB-MJHT
@@ -178,7 +195,7 @@ func TestLoginNeverPrintsALoginNameThatHoldsControlCharacters(t *testing.T) {
 			logintest.JSON(http.StatusOK, `{"access_token":"`+logintest.AccessToken+`","token_type":"Bearer","expires_in":900,"refresh_token":"`+logintest.RefreshToken+`","login_name":"jane\u001b]8;;http://evil.example\u0007"}`),
 		}}
 
-		result := loginRun{server: server}.do(t, t.Context())
+		result := loginRun{deviceCode: true, server: server}.do(t, t.Context())
 
 		require.NoError(t, result.err)
 		require.Contains(t, result.output, "Logged in to https://kosli.example.\n")
@@ -195,7 +212,7 @@ func TestLoginWithoutATerminalNeverOpensABrowserOrReadsStdin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stdin := bytes.NewBufferString("\n")
 
-		result := loginRun{server: logintest.Confirming(1), stdin: stdin}.do(t, t.Context())
+		result := loginRun{deviceCode: true, server: logintest.Confirming(1), stdin: stdin}.do(t, t.Context())
 
 		require.NoError(t, result.err)
 		require.Empty(t, result.opened)
@@ -212,7 +229,7 @@ func TestLoginAtATerminalOpensTheBrowserOnEnter(t *testing.T) {
 			_, _ = keyboard.Write([]byte("\n"))
 		}()
 
-		result := loginRun{server: logintest.Confirming(1), terminal: true, stdin: stdin}.do(t, t.Context())
+		result := loginRun{deviceCode: true, server: logintest.Confirming(1), terminal: true, stdin: stdin}.do(t, t.Context())
 		_ = keyboard.Close()
 
 		require.NoError(t, result.err)
@@ -232,7 +249,7 @@ func TestLoginAtATerminalWorksWhenTheBrowserIsOnAnotherMachine(t *testing.T) {
 		stdin, keyboard := io.Pipe()
 
 		// Enter is never pressed: the page was opened somewhere else.
-		result := loginRun{server: logintest.Confirming(3), terminal: true, stdin: stdin}.do(t, t.Context())
+		result := loginRun{deviceCode: true, server: logintest.Confirming(3), terminal: true, stdin: stdin}.do(t, t.Context())
 		_ = keyboard.Close()
 
 		require.NoError(t, result.err)
@@ -244,7 +261,7 @@ func TestLoginAtATerminalWorksWhenTheBrowserIsOnAnotherMachine(t *testing.T) {
 func TestLoginCarriesOnWhenNoBrowserCanBeOpened(t *testing.T) {
 	keyring.MockInit()
 	synctest.Test(t, func(t *testing.T) {
-		result := loginRun{
+		result := loginRun{deviceCode: true,
 			server:     logintest.Confirming(1),
 			terminal:   true,
 			stdin:      bytes.NewBufferString("\n"),
@@ -263,7 +280,7 @@ func TestLoginWithNoBrowserFlagDoesNotOfferToOpenOne(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stdin := bytes.NewBufferString("\n")
 
-		result := loginRun{server: logintest.Confirming(1), terminal: true, noBrowser: true, stdin: stdin}.do(t, t.Context())
+		result := loginRun{deviceCode: true, server: logintest.Confirming(1), terminal: true, noBrowser: true, stdin: stdin}.do(t, t.Context())
 
 		require.NoError(t, result.err)
 		require.Empty(t, result.opened)
@@ -284,7 +301,7 @@ func TestLoginOnlyOpensAWebAddress(t *testing.T) {
 			"interval": 5
 		}`)
 
-		result := loginRun{server: server, terminal: true, stdin: bytes.NewBufferString("\n")}.do(t, t.Context())
+		result := loginRun{deviceCode: true, server: server, terminal: true, stdin: bytes.NewBufferString("\n")}.do(t, t.Context())
 
 		require.Error(t, result.err)
 		require.Contains(t, result.err.Error(), "does not offer 'kosli login'")
@@ -357,7 +374,7 @@ func TestLoginThatDoesNotCompleteStoresNothing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			keyring.MockInit()
 			synctest.Test(t, func(t *testing.T) {
-				result := loginRun{server: tc.server}.do(t, t.Context())
+				result := loginRun{deviceCode: true, server: tc.server}.do(t, t.Context())
 
 				require.EqualError(t, result.err, tc.want)
 				require.NotContains(t, result.output, "Logged in")
@@ -381,7 +398,7 @@ func TestLoginInterruptedWhileWaitingStoresNothing(t *testing.T) {
 		}()
 		server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Pending}}
 
-		result := loginRun{server: server}.do(t, ctx)
+		result := loginRun{deviceCode: true, server: server}.do(t, ctx)
 
 		require.EqualError(t, result.err, "the login was cancelled. Nothing was stored")
 		requireNothingStored(t, logintest.Host)
@@ -397,7 +414,7 @@ func TestLoginThatFailsLeavesAnEarlierLoginAsItWas(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		server := &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Denied}}
 
-		result := loginRun{server: server}.do(t, t.Context())
+		result := loginRun{deviceCode: true, server: server}.do(t, t.Context())
 
 		require.Error(t, result.err)
 		stored, err := login.Load(logintest.Host)
@@ -410,7 +427,7 @@ func TestLoginWithNoCredentialsStoreFailsBeforeAskingAnyone(t *testing.T) {
 	keyring.MockInitWithError(errors.New("The name org.freedesktop.secrets was not provided by any .service files"))
 	server := logintest.Confirming(0)
 
-	result := loginRun{server: server}.do(t, context.Background())
+	result := loginRun{deviceCode: true, server: server}.do(t, context.Background())
 
 	require.EqualError(t, result.err,
 		"the system credentials store cannot be used: The name org.freedesktop.secrets was not provided by any .service files. "+
@@ -423,7 +440,7 @@ func TestLoginRefusesMoreThanOneHost(t *testing.T) {
 	keyring.MockInit()
 	server := logintest.Confirming(0)
 
-	result := loginRun{server: server, host: "https://app.kosli.com,https://app.us.kosli.com"}.do(t, context.Background())
+	result := loginRun{deviceCode: true, server: server, host: "https://app.kosli.com,https://app.us.kosli.com"}.do(t, context.Background())
 
 	require.EqualError(t, result.err,
 		"'kosli login' logs in to one host at a time, and --host names 2. Run it once for each host, with --host")
@@ -434,7 +451,7 @@ func TestLoginInADryRunDoesNothing(t *testing.T) {
 	keyring.MockInit()
 	server := logintest.Confirming(0)
 
-	result := loginRun{server: server, dryRun: true}.do(t, context.Background())
+	result := loginRun{deviceCode: true, server: server, dryRun: true}.do(t, context.Background())
 
 	require.NoError(t, result.err)
 	require.Equal(t, "This is a dry run: not logging in to https://kosli.example\n", result.output)
@@ -453,7 +470,7 @@ func TestLoginNeverPrintsASecretEvenWithDebug(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			keyring.MockInit()
 			synctest.Test(t, func(t *testing.T) {
-				result := loginRun{server: server, debug: true}.do(t, t.Context())
+				result := loginRun{deviceCode: true, server: server, debug: true}.do(t, t.Context())
 
 				shown := result.output
 				if result.err != nil {

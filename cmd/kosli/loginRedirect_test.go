@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
 	"net/url"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kosli-dev/cli/internal/login"
@@ -19,11 +21,25 @@ func authorizing() url.Values {
 	return url.Values{"code": {logintest.AuthorizationCode}}
 }
 
-func TestLoginWebOpensTheBrowserAndStoresTheLoginWithNothingToType(t *testing.T) {
+// atATerminal is a run of kosli login as a person at their own computer
+// makes it: at a terminal, with a browser that does what browser says.
+func atATerminal(server *logintest.Server, browser url.Values) loginRun {
+	return loginRun{server: server, terminal: true, browser: browser}
+}
+
+// redirectAddress is where the authorize page at address sends the browser back to.
+func redirectAddress(t *testing.T, address string) string {
+	t.Helper()
+	asked, err := url.Parse(address)
+	require.NoError(t, err)
+	return asked.Query().Get("redirect_uri")
+}
+
+func TestLoginOpensTheBrowserAndStoresTheLoginWithNothingToType(t *testing.T) {
 	keyring.MockInit()
 	server := logintest.Redirecting()
 
-	result := loginRun{server: server, web: true, browser: authorizing()}.do(t, t.Context())
+	result := atATerminal(server, authorizing()).do(t, t.Context())
 
 	require.NoError(t, result.err)
 	require.Len(t, result.opened, 1)
@@ -31,6 +47,7 @@ func TestLoginWebOpensTheBrowserAndStoresTheLoginWithNothingToType(t *testing.T)
 	require.Equal(t, `Opening this address in your browser, to log in to https://kosli.example:
 `+result.opened[0]+`
 If no browser opens, open the address yourself in a browser on this computer.
+If your browser is on another computer, stop this and run 'kosli login --device-code'.
 
 Waiting for you to confirm...
 Logged in as jane@example.com.
@@ -49,45 +66,243 @@ Logged in as jane@example.com.
 	require.Equal(t, http.StatusOK, result.shown[0].Status)
 }
 
-// redirectAddress is where the authorize page at address sends the browser back to.
-func redirectAddress(t *testing.T, address string) string {
-	t.Helper()
-	asked, err := url.Parse(address)
-	require.NoError(t, err)
-	return asked.Query().Get("redirect_uri")
+func TestRemoteSession(t *testing.T) {
+	for name, tc := range map[string]struct {
+		goos string
+		env  map[string]string
+		want string
+	}{
+		"macOS at the machine":                   {goos: "darwin", want: ""},
+		"Windows at the machine":                 {goos: "windows", want: ""},
+		"macOS has no DISPLAY and is not remote": {goos: "darwin", env: map[string]string{"TERM": "xterm"}, want: ""},
+		"Linux with an X display":                {goos: "linux", env: map[string]string{"DISPLAY": ":0"}, want: ""},
+		"Linux with a Wayland display":           {goos: "linux", env: map[string]string{"WAYLAND_DISPLAY": "wayland-0"}, want: ""},
+		"Linux with no display":                  {goos: "linux", want: "there is no display here to open a browser on"},
+		"another Unix with no display":           {goos: "freebsd", want: ""},
+		"SSH, by its connection":                 {goos: "darwin", env: map[string]string{"SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22"}, want: "this is an SSH session"},
+		"SSH, by its terminal":                   {goos: "darwin", env: map[string]string{"SSH_TTY": "/dev/pts/0"}, want: "this is an SSH session"},
+		"SSH, by its client":                     {goos: "windows", env: map[string]string{"SSH_CLIENT": "10.0.0.1 50000 22"}, want: "this is an SSH session"},
+		"SSH to Linux with a forwarded display":  {goos: "linux", env: map[string]string{"SSH_TTY": "/dev/pts/0", "DISPLAY": "localhost:10.0"}, want: "this is an SSH session"},
+		"SSH to Linux with no display":           {goos: "linux", env: map[string]string{"SSH_TTY": "/dev/pts/0"}, want: "this is an SSH session"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, tc.want, remoteSession(tc.goos, func(name string) string { return tc.env[name] }))
+		})
+	}
 }
 
-func TestLoginWebWithNoBrowserFlagPrintsTheAddressAndOpensNothing(t *testing.T) {
-	keyring.MockInit()
+func TestLoginUsesAOneTimeCodeWhereABrowserHereWouldNotDo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		run  loginRun
+		why  string
+		then string
+	}{
+		"no terminal": {
+			run:  loginRun{},
+			why:  "Logging in with a one-time code, as there is no terminal here.\n",
+			then: "Then open https://kosli.example/settings/device in a browser on any device.",
+		},
+		"an SSH session": {
+			run:  loginRun{terminal: true, env: map[string]string{"SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22"}},
+			why:  "Logging in with a one-time code, as this is an SSH session.\n",
+			then: "Then open https://kosli.example/settings/device in a browser on any device.",
+		},
+		"Linux with no display": {
+			run:  loginRun{terminal: true, goos: "linux"},
+			why:  "Logging in with a one-time code, as there is no display here to open a browser on.\n",
+			then: "Then open https://kosli.example/settings/device in a browser on any device.",
+		},
+		"no port of this computer can be opened": {
+			run:  loginRun{terminal: true, listenErr: errors.New("listen tcp4 127.0.0.1:0: bind: operation not permitted")},
+			why:  "Logging in with a one-time code, as no port of this computer could be opened for your browser to come back to.\n",
+			then: "Press Enter to open https://kosli.example/settings/device in your browser, or open it yourself on any device.",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			keyring.MockInit()
+			synctest.Test(t, func(t *testing.T) {
+				server := logintest.Confirming(1)
+				run := tc.run
+				run.server = server
+				// Enter is typed, and must open nothing where the session is remote.
+				run.stdin = bytes.NewBufferString("\n")
 
-	result := loginRun{server: logintest.Redirecting(), web: true, noBrowser: true, redirectWait: 50 * time.Millisecond}.do(t, t.Context())
+				result := run.do(t, t.Context())
 
-	require.ErrorIs(t, result.err, login.ErrNoRedirect)
-	require.Empty(t, result.opened)
-	require.Regexp(t, `^Open this address in a browser on this computer, to log in to https://kosli\.example:
-https://kosli\.example/settings/authorize\?\S+
+				require.NoError(t, result.err)
+				require.Equal(t, tc.why+`First copy your one-time code: WDJB-MJHT
+`+tc.then+`
 
-Waiting for you to confirm\.\.\.
-$`, result.output)
+Waiting for you to confirm...
+Logged in as jane@example.com.
+`, result.output)
+				for _, opened := range result.opened {
+					require.Equal(t, logintest.PageWithCode, opened)
+				}
+				if name != "no port of this computer can be opened" {
+					require.Empty(t, result.opened)
+				}
+			})
+		})
+	}
 }
 
-func TestLoginWebCarriesOnWhenNoBrowserCanBeOpened(t *testing.T) {
+func TestLoginOnLinuxWithADisplayOpensTheBrowser(t *testing.T) {
 	keyring.MockInit()
+	run := atATerminal(logintest.Redirecting(), authorizing())
+	run.goos, run.env = "linux", map[string]string{"WAYLAND_DISPLAY": "wayland-0"}
 
-	// The person then opens the address by hand, and authorizes the login.
-	result := loginRun{
-		server:     logintest.Redirecting(),
-		web:        true,
-		browserErr: errors.New("exec: \"xdg-open\": executable file not found in $PATH"),
-		browser:    authorizing(),
-	}.do(t, t.Context())
+	result := run.do(t, t.Context())
 
 	require.NoError(t, result.err)
-	require.Contains(t, result.output, "Could not open a browser here. Open the address yourself, in a browser on this computer.\n")
+	require.Len(t, result.opened, 1)
+	require.NotContains(t, result.output, "one-time code")
+}
+
+func TestLoginWithTheDeviceCodeFlagUsesAOneTimeCodeAndSaysNothingOfWhy(t *testing.T) {
+	keyring.MockInit()
+	synctest.Test(t, func(t *testing.T) {
+		server := logintest.Confirming(1)
+
+		result := loginRun{server: server, terminal: true, deviceCode: true}.do(t, t.Context())
+
+		require.NoError(t, result.err)
+		require.Equal(t, `First copy your one-time code: WDJB-MJHT
+Press Enter to open https://kosli.example/settings/device in your browser, or open it yourself on any device.
+
+Waiting for you to confirm...
+Logged in as jane@example.com.
+`, result.output)
+		require.Empty(t, server.UserAgents(logintest.MetadataPath)[1:], "the metadata was asked for more than once")
+	})
+}
+
+func TestLoginWithTheDeviceCodeFlagOverSSHDoesNotOfferToOpenABrowser(t *testing.T) {
+	keyring.MockInit()
+	synctest.Test(t, func(t *testing.T) {
+		run := loginRun{server: logintest.Confirming(1), terminal: true, deviceCode: true, stdin: bytes.NewBufferString("\n")}
+		run.env = map[string]string{"SSH_TTY": "/dev/pts/0"}
+
+		result := run.do(t, t.Context())
+
+		require.NoError(t, result.err)
+		require.Empty(t, result.opened)
+		require.NotContains(t, result.output, "Press Enter")
+		require.NotContains(t, result.output, "Logging in with a one-time code")
+	})
+}
+
+func TestLoginWithNoBrowserFlagUsesAOneTimeCodeAndOpensNothing(t *testing.T) {
+	keyring.MockInit()
+	synctest.Test(t, func(t *testing.T) {
+		server := logintest.Confirming(1)
+
+		result := loginRun{server: server, terminal: true, noBrowser: true, stdin: bytes.NewBufferString("\n")}.do(t, t.Context())
+
+		require.NoError(t, result.err)
+		require.Empty(t, result.opened)
+		require.Equal(t, `First copy your one-time code: WDJB-MJHT
+Then open https://kosli.example/settings/device in a browser on any device.
+
+Waiting for you to confirm...
+Logged in as jane@example.com.
+`, result.output)
+	})
+}
+
+func TestLoginOnAHostWithoutTheRedirectUsesAOneTimeCode(t *testing.T) {
+	const deviceEndpoint = `"device_authorization_endpoint":"https://kosli.example/oauth/device_authorization"`
+	for name, metadata := range map[string]logintest.Answer{
+		"metadata that names no authorize page": logintest.JSON(http.StatusOK, `{`+deviceEndpoint+`}`),
+		"an authorize page that takes no S256 challenge": logintest.JSON(http.StatusOK,
+			`{`+deviceEndpoint+`,"authorization_endpoint":"https://kosli.example/settings/authorize","code_challenge_methods_supported":["plain"]}`),
+		"an authorize page that is not a web address": logintest.JSON(http.StatusOK,
+			`{`+deviceEndpoint+`,"authorization_endpoint":"file:///Applications/Calculator.app","code_challenge_methods_supported":["S256"]}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			keyring.MockInit()
+			synctest.Test(t, func(t *testing.T) {
+				server := logintest.Confirming(1)
+				server.Metadata = metadata
+				run := atATerminal(server, authorizing())
+				run.debug = true
+
+				result := run.do(t, t.Context())
+
+				require.NoError(t, result.err)
+				require.Empty(t, result.opened)
+				require.Contains(t, result.output,
+					"[debug] https://kosli.example does not offer a login by redirect from the browser: logging in with a one-time code\n")
+				require.Contains(t, result.output, "First copy your one-time code: WDJB-MJHT\n")
+				require.Contains(t, result.output, "Logged in as jane@example.com.\n")
+				require.Len(t, server.UserAgents(logintest.MetadataPath), 1, "the metadata was asked for again")
+			})
+		})
+	}
+}
+
+func TestLoginOnAHostWithoutTheRedirectSaysNothingOfItWithoutDebug(t *testing.T) {
+	keyring.MockInit()
+	synctest.Test(t, func(t *testing.T) {
+		server := logintest.Confirming(1)
+		server.Metadata = logintest.JSON(http.StatusOK, `{"device_authorization_endpoint":"https://kosli.example/oauth/device_authorization"}`)
+
+		result := atATerminal(server, nil).do(t, t.Context())
+
+		require.NoError(t, result.err)
+		require.Regexp(t, `^First copy your one-time code: WDJB-MJHT\nPress Enter to open `, result.output)
+	})
+}
+
+func TestLoginOnAHostWhoseMetadataCannotBeReadEndsAsTheOneTimeCodeLoginDoes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		metadata logintest.Answer
+		want     string
+	}{
+		"a server with no metadata": {
+			metadata: logintest.NoMetadata,
+			want:     "https://kosli.example does not offer 'kosli login'. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
+		},
+		"a server that cannot be reached": {
+			metadata: logintest.Unreachable("dial tcp: lookup kosli.example: no such host"),
+			want:     `could not reach https://kosli.example: Get "https://kosli.example/.well-known/oauth-authorization-server": dial tcp: lookup kosli.example: no such host`,
+		},
+		"a server that answers with an error": {
+			metadata: logintest.HTML(http.StatusServiceUnavailable),
+			want:     "https://kosli.example refused the login: HTTP 503 Service Unavailable",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			keyring.MockInit()
+			server := &logintest.Server{Metadata: tc.metadata, Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Token}}
+
+			result := atATerminal(server, authorizing()).do(t, t.Context())
+
+			require.EqualError(t, result.err, tc.want)
+			require.Empty(t, result.opened)
+			require.Empty(t, result.output)
+			require.Empty(t, server.DeviceForms())
+			require.Empty(t, server.TokenForms())
+			requireNothingStored(t, logintest.Host)
+		})
+	}
+}
+
+func TestLoginCarriesOnWhenNoBrowserCanBeOpenedForTheRedirect(t *testing.T) {
+	keyring.MockInit()
+	// The person then opens the address by hand, and authorizes the login.
+	run := atATerminal(logintest.Redirecting(), authorizing())
+	run.browserErr = errors.New("exec: \"xdg-open\": executable file not found in $PATH")
+
+	result := run.do(t, t.Context())
+
+	require.NoError(t, result.err)
+	require.Contains(t, result.output,
+		"Could not open a browser here. Open the address yourself in a browser on this computer, or stop this and run 'kosli login --device-code'.\n")
 	require.Contains(t, result.output, "Logged in as jane@example.com.")
 }
 
-func TestLoginWebNeverPrintsASecretEvenWithDebug(t *testing.T) {
+func TestLoginByRedirectNeverPrintsASecretEvenWithDebug(t *testing.T) {
 	for name, tc := range map[string]struct {
 		server  *logintest.Server
 		browser url.Values
@@ -95,7 +310,7 @@ func TestLoginWebNeverPrintsASecretEvenWithDebug(t *testing.T) {
 		"confirmed": {server: logintest.Redirecting(), browser: authorizing()},
 		"denied":    {server: logintest.Redirecting(), browser: url.Values{"error": {"access_denied"}}},
 		"a code that is refused, in an answer that echoes it": {
-			server: &logintest.Server{Metadata: logintest.Metadata, Tokens: []logintest.Answer{
+			server: &logintest.Server{Tokens: []logintest.Answer{
 				logintest.JSON(http.StatusBadRequest, `{"error":"invalid_grant","code":"`+logintest.AuthorizationCode+`"}`),
 			}},
 			browser: authorizing(),
@@ -103,8 +318,10 @@ func TestLoginWebNeverPrintsASecretEvenWithDebug(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			keyring.MockInit()
+			run := atATerminal(tc.server, tc.browser)
+			run.debug = true
 
-			result := loginRun{server: tc.server, web: true, browser: tc.browser, debug: true}.do(t, t.Context())
+			result := run.do(t, t.Context())
 
 			shown := result.output
 			if result.err != nil {
@@ -124,29 +341,7 @@ func TestLoginWebNeverPrintsASecretEvenWithDebug(t *testing.T) {
 	}
 }
 
-func TestLoginWebCommand(t *testing.T) {
-	keyring.MockInit()
-	server := &logintest.Server{Metadata: logintest.NoMetadata}
-	original := loginHTTPClient
-	loginHTTPClient = func() *http.Client { return server.Client() }
-	defer func() { loginHTTPClient = original }()
-
-	runTestCmd(t, []cmdTestCase{
-		{
-			name:        "is in the help",
-			cmd:         "login --help",
-			goldenRegex: `(?s)kosli login --web.*--web\s+\[optional\] Log in with no code to copy`,
-		},
-		{
-			name:        "runs against the host it is given",
-			wantError:   true,
-			cmd:         "login --web --host https://kosli.example",
-			goldenRegex: `https://kosli.example does not offer a login by redirect from the browser`,
-		},
-	})
-}
-
-func TestLoginWebThatDoesNotCompleteStoresNothing(t *testing.T) {
+func TestLoginByRedirectThatDoesNotCompleteStoresNothing(t *testing.T) {
 	for name, tc := range map[string]struct {
 		server  *logintest.Server
 		browser url.Values
@@ -168,7 +363,7 @@ func TestLoginWebThatDoesNotCompleteStoresNothing(t *testing.T) {
 			want:    "https://kosli.example refused the login: invalid_request (The 'code_challenge_method' must be S256). Nothing was stored",
 		},
 		"the server refuses the code": {
-			server: &logintest.Server{Metadata: logintest.Metadata, Tokens: []logintest.Answer{
+			server: &logintest.Server{Tokens: []logintest.Answer{
 				logintest.JSON(http.StatusBadRequest, `{"error":"invalid_grant","error_description":"The authorization code was refused"}`),
 			}},
 			browser: authorizing(),
@@ -178,75 +373,40 @@ func TestLoginWebThatDoesNotCompleteStoresNothing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			keyring.MockInit()
 
-			result := loginRun{server: tc.server, web: true, browser: tc.browser}.do(t, t.Context())
+			result := atATerminal(tc.server, tc.browser).do(t, t.Context())
 
 			require.EqualError(t, result.err, tc.want)
 			require.NotContains(t, result.output, "Logged in")
+			require.Empty(t, tc.server.DeviceForms(), "a one-time code was asked for after the redirect failed")
 			requireNothingStored(t, logintest.Host)
 		})
 	}
 }
 
-func TestLoginWebOnAServerWithoutTheFlowOpensNoBrowser(t *testing.T) {
-	const useACode = "https://kosli.example does not offer a login by redirect from the browser. " +
-		"Run 'kosli login' without --web to confirm with a one-time code instead"
-	for name, tc := range map[string]struct {
-		metadata logintest.Answer
-		want     string
-	}{
-		"a server with no metadata": {
-			metadata: logintest.HTML(http.StatusNotFound),
-			want:     useACode,
-		},
-		"metadata that names no authorize page": {
-			metadata: logintest.JSON(http.StatusOK, `{"issuer":"https://kosli.example","token_endpoint":"https://kosli.example/oauth/token"}`),
-			want:     useACode,
-		},
-		"an authorize page that is not a web address": {
-			metadata: logintest.JSON(http.StatusOK, `{"authorization_endpoint":"file:///Applications/Calculator.app","code_challenge_methods_supported":["S256"]}`),
-			want:     useACode,
-		},
-		"a server that cannot be reached": {
-			metadata: logintest.Unreachable("dial tcp: lookup kosli.example: no such host"),
-			want:     `could not reach https://kosli.example: Get "https://kosli.example/.well-known/oauth-authorization-server": dial tcp: lookup kosli.example: no such host`,
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			keyring.MockInit()
-			server := &logintest.Server{Metadata: tc.metadata, Tokens: []logintest.Answer{logintest.Token}}
-
-			result := loginRun{server: server, web: true, browser: authorizing()}.do(t, t.Context())
-
-			require.EqualError(t, result.err, tc.want)
-			require.Empty(t, result.opened)
-			require.Empty(t, result.output)
-			require.Empty(t, server.TokenForms())
-			requireNothingStored(t, logintest.Host)
-		})
-	}
-}
-
-func TestLoginWebGivesUpWhenTheBrowserNeverComesBack(t *testing.T) {
+func TestLoginGivesUpWhenTheBrowserNeverComesBack(t *testing.T) {
 	keyring.MockInit()
 	server := logintest.Redirecting()
+	run := atATerminal(server, nil)
+	run.redirectWait = 50 * time.Millisecond
 
-	result := loginRun{server: server, web: true, redirectWait: 50 * time.Millisecond}.do(t, t.Context())
+	result := run.do(t, t.Context())
 
 	require.EqualError(t, result.err,
-		"the browser did not come back with a login in time: 'kosli login --web' waited 50ms. Nothing was stored. "+
-			"Run it again, or run 'kosli login' to confirm with a one-time code instead")
+		"the browser did not come back with a login in time: 'kosli login' waited 50ms. Nothing was stored. "+
+			"Run it again, or run 'kosli login --device-code' to confirm with a one-time code instead")
 	require.Contains(t, result.output, "Waiting for you to confirm...")
 	require.Empty(t, server.TokenForms())
+	require.Empty(t, server.DeviceForms())
 	requireNothingStored(t, logintest.Host)
 }
 
-func TestLoginWebInterruptedWhileWaitingStoresNothing(t *testing.T) {
+func TestLoginByRedirectInterruptedWhileWaitingStoresNothing(t *testing.T) {
 	keyring.MockInit()
 	// Cancelling the context is what Ctrl+C does to the command.
 	ctx, interrupt := context.WithCancel(t.Context())
 	time.AfterFunc(50*time.Millisecond, interrupt)
 
-	result := loginRun{server: logintest.Redirecting(), web: true}.do(t, ctx)
+	result := atATerminal(logintest.Redirecting(), nil).do(t, ctx)
 
 	require.EqualError(t, result.err, "the login was cancelled. Nothing was stored")
 	requireNothingStored(t, logintest.Host)
@@ -254,15 +414,31 @@ func TestLoginWebInterruptedWhileWaitingStoresNothing(t *testing.T) {
 	require.ErrorContains(t, err, "connection refused", "the port was left open")
 }
 
-func TestLoginWebThatFailsLeavesAnEarlierLoginAsItWas(t *testing.T) {
+func TestLoginByRedirectThatFailsLeavesAnEarlierLoginAsItWas(t *testing.T) {
 	keyring.MockInit()
 	earlier := &login.Login{AccessToken: "earlier", RefreshToken: "earlier-refresh", LoginName: "earlier@example.com"}
 	require.NoError(t, login.Save(logintest.Host, earlier))
 
-	result := loginRun{server: logintest.Redirecting(), web: true, browser: url.Values{"error": {"access_denied"}}}.do(t, t.Context())
+	result := atATerminal(logintest.Redirecting(), url.Values{"error": {"access_denied"}}).do(t, t.Context())
 
 	require.Error(t, result.err)
 	stored, err := login.Load(logintest.Host)
 	require.NoError(t, err)
 	require.Equal(t, earlier, stored)
+}
+
+func TestLoginHelpDescribesBothWaysToLogIn(t *testing.T) {
+	runTestCmd(t, []cmdTestCase{
+		{
+			name:        "the default is the browser on this computer",
+			cmd:         "login --help",
+			goldenRegex: `(?s)opens a page on the Kosli host in your browser.*kosli login --device-code.*--device-code\s+\[optional\] Log in with a one-time code.*--no-browser\s+\[optional\] Open no browser`,
+		},
+		{
+			name:        "there is no --web",
+			wantError:   true,
+			cmd:         "login --web",
+			goldenRegex: `unknown flag: --web`,
+		},
+	})
 }
