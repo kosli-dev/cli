@@ -158,6 +158,10 @@ func (o *loginOptions) confirmWithCode(ctx context.Context, flow *login.Flow, ho
 func (o *loginOptions) confirmByRedirect(ctx context.Context, flow *login.Flow, host string, _ io.Reader) (*login.Login, error) {
 	logger.Debug("asking %s where its authorize page is", host)
 	redirect, err := flow.Listen(ctx)
+	var notOffered *login.RedirectNotOfferedError
+	if errors.As(err, &notOffered) {
+		return nil, fmt.Errorf("%w. Run 'kosli login' without --web to confirm with a one-time code instead", err)
+	}
 	if err != nil {
 		return nil, err
 	}

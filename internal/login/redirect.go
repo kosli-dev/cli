@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -80,20 +81,57 @@ func (f *Flow) Listen(ctx context.Context) (*Redirect, error) {
 func (f *Flow) authorizePage(ctx context.Context) (string, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, f.host+metadataPath, nil)
 	if err != nil {
-		return "", err
+		return "", &UnreachableError{Host: f.host, Err: err}
 	}
+	request.Header.Set("Accept", "application/json")
 	response, err := f.client.Do(request)
 	if err != nil {
-		return "", err
+		if ctx.Err() != nil {
+			return "", ErrCancelled
+		}
+		if transport := f.transportError(err); transport != nil {
+			return "", transport
+		}
+		return "", &UnreachableError{Host: f.host, Err: err}
 	}
 	defer func() { _ = response.Body.Close() }()
-	var metadata struct {
-		AuthorizationEndpoint string `json:"authorization_endpoint"`
+	switch {
+	case response.StatusCode == http.StatusNotFound:
+		return "", &RedirectNotOfferedError{Host: f.host}
+	case response.StatusCode < 200 || response.StatusCode > 299:
+		return "", &RefusedError{Host: f.host, Status: response.StatusCode}
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&metadata); err != nil {
-		return "", err
+
+	var metadata struct {
+		AuthorizationEndpoint string   `json:"authorization_endpoint"`
+		ChallengeMethods      []string `json:"code_challenge_methods_supported"`
+	}
+	// A body that is not JSON is a web page, as a server without the
+	// metadata gives after redirecting to its sign-in page.
+	if err := json.NewDecoder(io.LimitReader(response.Body, metadataLimit)).Decode(&metadata); err != nil {
+		return "", &RedirectNotOfferedError{Host: f.host}
+	}
+	// The page's address is handed to the operating system to open, so it is
+	// held to what a one-time code's page is.
+	if !slices.Contains(metadata.ChallengeMethods, "S256") || !f.isPageAddress(metadata.AuthorizationEndpoint) {
+		return "", &RedirectNotOfferedError{Host: f.host}
 	}
 	return metadata.AuthorizationEndpoint, nil
+}
+
+// metadataLimit is the most of a metadata answer that is read. Kosli's is a
+// few hundred bytes.
+const metadataLimit = 1 << 20
+
+// RedirectNotOfferedError reports a server that has no login by redirect: its
+// metadata names no authorize page that takes an S256 challenge, or it has no
+// metadata.
+type RedirectNotOfferedError struct {
+	Host string
+}
+
+func (e *RedirectNotOfferedError) Error() string {
+	return fmt.Sprintf("%s does not offer a login by redirect from the browser", e.Host)
 }
 
 // ErrStateMismatch reports that the browser was sent back with a state other

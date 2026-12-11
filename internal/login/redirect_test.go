@@ -380,3 +380,76 @@ func TestReceiveInterruptedBeforeItStartsSwapsNothing(t *testing.T) {
 	requirePortClosed(t, redirect)
 	require.Empty(t, server.TokenForms())
 }
+
+func metadataWith(fields string) logintest.Answer {
+	return logintest.JSON(http.StatusOK, `{"issuer":"`+logintest.Host+`",`+fields+`}`)
+}
+
+func TestListenOnAServerWithoutTheFlow(t *testing.T) {
+	for name, metadata := range map[string]logintest.Answer{
+		"no metadata":                       logintest.HTML(http.StatusNotFound),
+		"sign-in page after a redirect":     logintest.HTML(http.StatusOK),
+		"metadata with no authorize page":   metadataWith(`"token_endpoint":"` + logintest.Host + `/oauth/token","code_challenge_methods_supported":["S256"]`),
+		"an authorize page with no PKCE":    metadataWith(`"authorization_endpoint":"` + logintest.AuthorizePage + `"`),
+		"an authorize page with plain only": metadataWith(`"authorization_endpoint":"` + logintest.AuthorizePage + `","code_challenge_methods_supported":["plain"]`),
+		"an authorize page that is a file":  metadataWith(`"authorization_endpoint":"file:///Applications/Calculator.app","code_challenge_methods_supported":["S256"]`),
+		"an authorize page over plain http": metadataWith(`"authorization_endpoint":"http://kosli.example/settings/authorize","code_challenge_methods_supported":["S256"]`),
+		"metadata of another shape":         logintest.JSON(http.StatusOK, `["authorization_endpoint"]`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := &logintest.Server{Metadata: metadata}
+
+			redirect, err := NewFlow(logintest.Host, server.Client()).Listen(context.Background())
+
+			var notOffered *RedirectNotOfferedError
+			require.ErrorAs(t, err, &notOffered)
+			require.EqualError(t, err, "https://kosli.example does not offer a login by redirect from the browser")
+			require.Nil(t, redirect)
+		})
+	}
+}
+
+func TestListenWhenTheMetadataCannotBeRead(t *testing.T) {
+	for name, tc := range map[string]struct {
+		metadata logintest.Answer
+		want     string
+	}{
+		"the server cannot be reached": {
+			metadata: logintest.Unreachable("connection refused"),
+			want:     `could not reach https://kosli.example: Get "https://kosli.example/.well-known/oauth-authorization-server": connection refused`,
+		},
+		"the server answers with an error": {
+			metadata: logintest.HTML(http.StatusServiceUnavailable),
+			want:     "https://kosli.example refused the login: HTTP 503 Service Unavailable",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := &logintest.Server{Metadata: tc.metadata}
+
+			_, err := NewFlow(logintest.Host, server.Client()).Listen(context.Background())
+
+			require.EqualError(t, err, tc.want)
+		})
+	}
+}
+
+func TestListenInterruptedAsksNothing(t *testing.T) {
+	server := logintest.Redirecting()
+	ctx, interrupt := context.WithCancel(context.Background())
+	interrupt()
+
+	_, err := NewFlow(logintest.Host, server.Client()).Listen(ctx)
+
+	require.ErrorIs(t, err, ErrCancelled)
+}
+
+func TestListenOnAServerReachedOverHTTPTakesAnAuthorizePageOverHTTP(t *testing.T) {
+	server := &logintest.Server{Metadata: metadataWith(
+		`"authorization_endpoint":"http://localhost:8001/settings/authorize","code_challenge_methods_supported":["S256"]`)}
+
+	redirect, err := NewFlow("http://localhost:8001", server.Client()).Listen(context.Background())
+
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = redirect.Close() })
+	require.Regexp(t, `^http://localhost:8001/settings/authorize\?`, redirect.AuthorizeURL)
+}

@@ -89,6 +89,45 @@ func TestLoginWebThatDoesNotCompleteStoresNothing(t *testing.T) {
 	}
 }
 
+func TestLoginWebOnAServerWithoutTheFlowOpensNoBrowser(t *testing.T) {
+	const useACode = "https://kosli.example does not offer a login by redirect from the browser. " +
+		"Run 'kosli login' without --web to confirm with a one-time code instead"
+	for name, tc := range map[string]struct {
+		metadata logintest.Answer
+		want     string
+	}{
+		"a server with no metadata": {
+			metadata: logintest.HTML(http.StatusNotFound),
+			want:     useACode,
+		},
+		"metadata that names no authorize page": {
+			metadata: logintest.JSON(http.StatusOK, `{"issuer":"https://kosli.example","token_endpoint":"https://kosli.example/oauth/token"}`),
+			want:     useACode,
+		},
+		"an authorize page that is not a web address": {
+			metadata: logintest.JSON(http.StatusOK, `{"authorization_endpoint":"file:///Applications/Calculator.app","code_challenge_methods_supported":["S256"]}`),
+			want:     useACode,
+		},
+		"a server that cannot be reached": {
+			metadata: logintest.Unreachable("dial tcp: lookup kosli.example: no such host"),
+			want:     `could not reach https://kosli.example: Get "https://kosli.example/.well-known/oauth-authorization-server": dial tcp: lookup kosli.example: no such host`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			keyring.MockInit()
+			server := &logintest.Server{Metadata: tc.metadata, Tokens: []logintest.Answer{logintest.Token}}
+
+			result := loginRun{server: server, web: true, browser: authorizing()}.do(t, t.Context())
+
+			require.EqualError(t, result.err, tc.want)
+			require.Empty(t, result.opened)
+			require.Empty(t, result.output)
+			require.Empty(t, server.TokenForms())
+			requireNothingStored(t, logintest.Host)
+		})
+	}
+}
+
 func TestLoginWebGivesUpWhenTheBrowserNeverComesBack(t *testing.T) {
 	keyring.MockInit()
 	server := logintest.Redirecting()
