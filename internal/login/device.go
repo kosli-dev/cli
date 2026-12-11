@@ -32,15 +32,22 @@ var (
 	ErrCancelled = errors.New("the login was cancelled")
 )
 
-// NotOfferedError reports a server that has no device login: its answer was
+// NotOfferedError reports a server that has no device login: its metadata
+// names no device authorization endpoint of its own, or its answer there was
 // not a device authorization. Status is the HTTP status of that answer, or
 // zero when the status was a success with a body that is not one.
 type NotOfferedError struct {
 	Host   string
 	Status int
+	// Elsewhere is the address the server's metadata names for a login when
+	// that is not the server's own. Nothing is asked of it.
+	Elsewhere string
 }
 
 func (e *NotOfferedError) Error() string {
+	if e.Elsewhere != "" {
+		return fmt.Sprintf("%s does not offer 'kosli login' itself: its metadata sends a login to %s, which is another address", e.Host, e.Elsewhere)
+	}
 	return fmt.Sprintf("%s does not offer 'kosli login'", e.Host)
 }
 
@@ -136,17 +143,23 @@ func NewFlow(host string, client *http.Client) *Flow {
 		config: oauth2.Config{
 			ClientID: ClientID,
 			Endpoint: oauth2.Endpoint{
-				DeviceAuthURL: base + "/oauth/device_authorization",
-				TokenURL:      base + "/oauth/token",
-				AuthStyle:     oauth2.AuthStyleInParams,
+				TokenURL:  base + "/oauth/token",
+				AuthStyle: oauth2.AuthStyleInParams,
 			},
 		},
 	}
 }
 
-// Start asks the server for a one-time code.
+// Start asks the server for a one-time code, at the device authorization
+// endpoint its metadata names.
 func (f *Flow) Start(ctx context.Context) (*Code, error) {
-	device, err := f.config.DeviceAuth(f.withClient(ctx))
+	endpoint, err := f.deviceEndpoint(ctx)
+	if err != nil {
+		return nil, err
+	}
+	config := f.config
+	config.Endpoint.DeviceAuthURL = endpoint
+	device, err := config.DeviceAuth(f.withClient(ctx))
 	if err != nil {
 		return nil, f.startError(ctx, err)
 	}

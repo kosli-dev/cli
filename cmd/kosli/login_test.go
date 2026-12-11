@@ -314,6 +314,29 @@ func TestLoginThatDoesNotCompleteStoresNothing(t *testing.T) {
 			server: &logintest.Server{Device: logintest.HTML(http.StatusNotFound)},
 			want:   "https://kosli.example does not offer 'kosli login'. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
 		},
+		"a server with no metadata": {
+			server: &logintest.Server{Metadata: logintest.NoMetadata, Device: logintest.DeviceAuthorization},
+			want:   "https://kosli.example does not offer 'kosli login'. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
+		},
+		"metadata that names no device authorization endpoint": {
+			server: &logintest.Server{
+				Metadata: logintest.JSON(http.StatusOK, `{"issuer":"https://kosli.example","token_endpoint":"https://kosli.example/oauth/token"}`),
+				Device:   logintest.DeviceAuthorization,
+			},
+			want: "https://kosli.example does not offer 'kosli login'. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
+		},
+		"metadata that sends the login to another host": {
+			server: &logintest.Server{
+				Metadata: logintest.JSON(http.StatusOK, `{"device_authorization_endpoint":"https://other.example/oauth/device_authorization"}`),
+				Device:   logintest.DeviceAuthorization,
+			},
+			want: "https://kosli.example does not offer 'kosli login' itself: its metadata sends a login to https://other.example, which is another address. " +
+				"Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
+		},
+		"a server whose metadata cannot be reached": {
+			server: &logintest.Server{Metadata: logintest.Unreachable("dial tcp: lookup kosli.example: no such host"), Device: logintest.DeviceAuthorization},
+			want:   `could not reach https://kosli.example: Get "https://kosli.example/.well-known/oauth-authorization-server": dial tcp: lookup kosli.example: no such host`,
+		},
 		"a server that answers with its sign-in page": {
 			server: &logintest.Server{Device: logintest.HTML(http.StatusOK)},
 			want:   "https://kosli.example does not offer 'kosli login'. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
@@ -339,6 +362,9 @@ func TestLoginThatDoesNotCompleteStoresNothing(t *testing.T) {
 				require.EqualError(t, result.err, tc.want)
 				require.NotContains(t, result.output, "Logged in")
 				requireNothingStored(t, logintest.Host)
+				if tc.server.Metadata.Status != 0 || tc.server.Metadata.Err != nil {
+					require.Empty(t, tc.server.DeviceForms(), "a code was asked for where the metadata did not say")
+				}
 			})
 		})
 	}

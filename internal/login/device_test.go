@@ -390,3 +390,124 @@ func TestPrintableNameDropsANameThatIsNotUTF8(t *testing.T) {
 func tokenNaming(loginName string) logintest.Answer {
 	return logintest.JSON(http.StatusOK, `{"access_token":"`+logintest.AccessToken+`","token_type":"Bearer","expires_in":900,"refresh_token":"`+logintest.RefreshToken+`","login_name":"`+loginName+`"}`)
 }
+
+func deviceMetadata(endpoint string) logintest.Answer {
+	return logintest.JSON(http.StatusOK, `{"issuer":"`+logintest.Host+`","device_authorization_endpoint":"`+endpoint+`"}`)
+}
+
+func TestStartAsksForACodeWhereTheServersMetadataSays(t *testing.T) {
+	for name, endpoint := range map[string]string{
+		"another path":                    logintest.Host + "/oauth/device/code",
+		"the host written another way":    "HTTPS://KOSLI.example:443/oauth/device/code",
+		"a path that already has a query": logintest.Host + "/oauth/device/code?tenant=one",
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := &logintest.Server{
+				Metadata:   deviceMetadata(endpoint),
+				DevicePath: "/oauth/device/code",
+				Device:     logintest.DeviceAuthorization,
+			}
+
+			code, err := NewFlow(logintest.Host, server.Client()).Start(context.Background())
+
+			require.NoError(t, err)
+			require.Equal(t, logintest.UserCode, code.UserCode)
+			require.Len(t, server.DeviceForms(), 1)
+			require.Equal(t, "kosli-cli", server.DeviceForms()[0].Get("client_id"))
+		})
+	}
+}
+
+func TestStartNamesTheCLIWhenItAsksForTheMetadata(t *testing.T) {
+	server := &logintest.Server{Device: logintest.DeviceAuthorization}
+
+	_, err := NewFlow(logintest.Host, server.Client()).Start(context.Background())
+
+	require.NoError(t, err)
+	agents := server.UserAgents(logintest.MetadataPath)
+	require.Len(t, agents, 1)
+	require.Regexp(t, `^Kosli/\S+ \(\S+; \S+\)$`, agents[0])
+}
+
+func TestStartOnAServerWhoseMetadataNamesNoDeviceEndpointAsksNowhereElse(t *testing.T) {
+	for name, metadata := range map[string]logintest.Answer{
+		"no metadata":                    logintest.NoMetadata,
+		"sign-in page after a redirect":  logintest.HTML(http.StatusOK),
+		"metadata with no such endpoint": logintest.JSON(http.StatusOK, `{"issuer":"`+logintest.Host+`","token_endpoint":"`+logintest.Host+`/oauth/token"}`),
+		"an empty endpoint":              deviceMetadata(""),
+		"an endpoint that is a file":     deviceMetadata("file:///etc/passwd"),
+		"an endpoint with no host":       deviceMetadata("/oauth/device_authorization"),
+		"metadata of another shape":      logintest.JSON(http.StatusOK, `["device_authorization_endpoint"]`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := &logintest.Server{Metadata: metadata, Device: logintest.DeviceAuthorization}
+
+			_, err := NewFlow(logintest.Host, server.Client()).Start(context.Background())
+
+			var notOffered *NotOfferedError
+			require.ErrorAs(t, err, &notOffered)
+			require.EqualError(t, err, "https://kosli.example does not offer 'kosli login'")
+			require.Empty(t, server.DeviceForms())
+		})
+	}
+}
+
+func TestStartNeverAsksAnotherHostForACode(t *testing.T) {
+	for name, tc := range map[string]struct {
+		endpoint, elsewhere string
+	}{
+		"another host":  {endpoint: "https://other.example/oauth/device_authorization", elsewhere: "https://other.example"},
+		"plain http":    {endpoint: "http://kosli.example/oauth/device_authorization", elsewhere: "http://kosli.example"},
+		"another port":  {endpoint: "https://kosli.example:8443/oauth/device_authorization", elsewhere: "https://kosli.example:8443"},
+		"a user's host": {endpoint: "https://kosli.example@other.example/oauth/device_authorization", elsewhere: "https://other.example"},
+		"a longer host": {endpoint: "https://kosli.example.other.example/oauth/device_authorization", elsewhere: "https://kosli.example.other.example"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := &logintest.Server{Metadata: deviceMetadata(tc.endpoint), Device: logintest.DeviceAuthorization}
+
+			_, err := NewFlow(logintest.Host, server.Client()).Start(context.Background())
+
+			var notOffered *NotOfferedError
+			require.ErrorAs(t, err, &notOffered)
+			require.EqualError(t, err,
+				"https://kosli.example does not offer 'kosli login' itself: its metadata sends a login to "+tc.elsewhere+", which is another address")
+			require.Empty(t, server.DeviceForms())
+		})
+	}
+}
+
+func TestStartWhenTheMetadataCannotBeRead(t *testing.T) {
+	for name, tc := range map[string]struct {
+		metadata logintest.Answer
+		want     string
+	}{
+		"the server cannot be reached": {
+			metadata: logintest.Unreachable("connection refused"),
+			want:     `could not reach https://kosli.example: Get "https://kosli.example/.well-known/oauth-authorization-server": connection refused`,
+		},
+		"the server answers with an error": {
+			metadata: logintest.HTML(http.StatusServiceUnavailable),
+			want:     "https://kosli.example refused the login: HTTP 503 Service Unavailable",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := &logintest.Server{Metadata: tc.metadata, Device: logintest.DeviceAuthorization}
+
+			_, err := NewFlow(logintest.Host, server.Client()).Start(context.Background())
+
+			require.EqualError(t, err, tc.want)
+			require.Empty(t, server.DeviceForms())
+		})
+	}
+}
+
+func TestStartInterruptedAsksNothing(t *testing.T) {
+	server := &logintest.Server{Device: logintest.DeviceAuthorization}
+	ctx, interrupt := context.WithCancel(context.Background())
+	interrupt()
+
+	_, err := NewFlow(logintest.Host, server.Client()).Start(ctx)
+
+	require.ErrorIs(t, err, ErrCancelled)
+	require.Empty(t, server.DeviceForms())
+}

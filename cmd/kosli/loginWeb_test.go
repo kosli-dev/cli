@@ -126,7 +126,7 @@ func TestLoginWebNeverPrintsASecretEvenWithDebug(t *testing.T) {
 
 func TestLoginWebCommand(t *testing.T) {
 	keyring.MockInit()
-	server := &logintest.Server{}
+	server := &logintest.Server{Metadata: logintest.NoMetadata}
 	original := loginHTTPClient
 	loginHTTPClient = func() *http.Client { return server.Client() }
 	defer func() { loginHTTPClient = original }()

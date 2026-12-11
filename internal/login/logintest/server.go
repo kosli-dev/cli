@@ -104,14 +104,9 @@ var (
 	}`)
 	// Metadata is the authorization server metadata (RFC 8414) of a server
 	// that offers a login by redirect.
-	Metadata = JSON(http.StatusOK, `{
-		"issuer": "`+Host+`",
-		"device_authorization_endpoint": "`+Host+`/oauth/device_authorization",
-		"token_endpoint": "`+Host+`/oauth/token",
-		"authorization_endpoint": "`+AuthorizePage+`",
-		"response_types_supported": ["code"],
-		"code_challenge_methods_supported": ["S256"]
-	}`)
+	Metadata = metadataOf(Host)
+	// NoMetadata is the answer of a server that has no metadata.
+	NoMetadata = HTML(http.StatusNotFound)
 	// Pending is the answer to a poll before the person has decided.
 	Pending = OAuthError("authorization_pending")
 	// SlowDown is the answer to a poll that came too soon.
@@ -125,6 +120,18 @@ var (
 	Revoked = JSON(http.StatusOK, `{}`)
 )
 
+// metadataOf is the metadata of the Kosli server at host.
+func metadataOf(host string) Answer {
+	return JSON(http.StatusOK, `{
+		"issuer": "`+host+`",
+		"device_authorization_endpoint": "`+host+`/oauth/device_authorization",
+		"token_endpoint": "`+host+`/oauth/token",
+		"authorization_endpoint": "`+host+`/settings/authorize",
+		"response_types_supported": ["code"],
+		"code_challenge_methods_supported": ["S256"]
+	}`)
+}
+
 // Server is the stand-in. It is an http.RoundTripper, so inside a
 // testing/synctest bubble the bubble's clock decides when each poll happens
 // and a test can assert the gaps between them.
@@ -136,8 +143,12 @@ type Server struct {
 	// Revocation is the answer to a revocation.
 	Revocation Answer
 	// Metadata is the answer to a request for the server's metadata. A
-	// server given none has no metadata.
+	// server given none answers as Metadata does, for the host that was
+	// asked, as every Kosli server that offers a login does.
 	Metadata Answer
+	// DevicePath is the path of the device authorization endpoint. It
+	// defaults to the one Metadata names.
+	DevicePath string
 
 	mu          sync.Mutex
 	metadata    int
@@ -195,9 +206,13 @@ func (s *Server) RoundTrip(req *http.Request) (*http.Response, error) {
 		s.userAgents = map[string][]string{}
 	}
 	s.userAgents[req.URL.Path] = append(s.userAgents[req.URL.Path], req.Header.Get("User-Agent"))
+	devicePath := s.DevicePath
+	if devicePath == "" {
+		devicePath = "/oauth/device_authorization"
+	}
 	var answer Answer
 	switch req.URL.Path {
-	case "/oauth/device_authorization":
+	case devicePath:
 		s.deviceForms = append(s.deviceForms, req.PostForm)
 		answer = s.Device
 	case "/oauth/token":
@@ -211,7 +226,7 @@ func (s *Server) RoundTrip(req *http.Request) (*http.Response, error) {
 		s.metadata++
 		answer = s.Metadata
 		if answer.Status == 0 && answer.Err == nil {
-			answer = HTML(http.StatusNotFound)
+			answer = metadataOf(req.URL.Scheme + "://" + req.URL.Host)
 		}
 	case "/oauth/revoke":
 		s.revokeForms = append(s.revokeForms, req.PostForm)

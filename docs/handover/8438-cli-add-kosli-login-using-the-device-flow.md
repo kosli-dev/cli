@@ -34,7 +34,7 @@ a login that has ended (#8441). No command reads a stored login yet.
 | | |
 |---|---|
 | Client | `kosli-cli`, public, no secret, no scope |
-| Device authorization | `POST <host>/oauth/device_authorization` |
+| Device authorization | `POST` to the `device_authorization_endpoint` in `<host>/.well-known/oauth-authorization-server` (today `<host>/oauth/device_authorization`). It must be on `<host>` itself; there is no fallback to a fixed path (kosli-dev/server#8442) |
 | Token | `POST <host>/oauth/token` |
 | Page | `<host>/settings/device`, and `verification_uri_complete` with the code filled in |
 | Requests | form-encoded |
