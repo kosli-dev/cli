@@ -171,6 +171,13 @@ func (o *loginOptions) confirmByRedirect(ctx context.Context, flow *login.Flow, 
 	logger.Info("\nWaiting for you to confirm...")
 
 	confirmed, err := flow.Receive(ctx, redirect, loginRedirectWait)
+	if errors.Is(err, login.ErrNoRedirect) {
+		// A request the server will not redirect, for an address or a client
+		// it does not accept, is answered in the browser alone and ends here
+		// too, so the other way to log in is named.
+		return nil, fmt.Errorf("%w: 'kosli login --web' waited %s. Nothing was stored. "+
+			"Run it again, or run 'kosli login' to confirm with a one-time code instead", err, loginRedirectWait)
+	}
 	if err != nil {
 		return nil, loginNotCompleted(err)
 	}

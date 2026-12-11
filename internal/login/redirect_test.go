@@ -335,3 +335,48 @@ func TestReceiveReportsASwapThatDidNotGiveALogin(t *testing.T) {
 		})
 	}
 }
+
+func requirePortClosed(t *testing.T, redirect *Redirect) {
+	t.Helper()
+	_, err := logintest.Return(redirect.AuthorizeURL, authorized())
+	require.ErrorContains(t, err, "connection refused")
+}
+
+func TestReceiveGivesUpWhenTheBrowserDoesNotComeBackInTime(t *testing.T) {
+	server := logintest.Redirecting()
+	flow, redirect := listen(t, server)
+
+	login, err := flow.Receive(context.Background(), redirect, 50*time.Millisecond)
+
+	require.ErrorIs(t, err, ErrNoRedirect)
+	require.Nil(t, login)
+	requirePortClosed(t, redirect)
+	require.Empty(t, server.TokenForms())
+}
+
+func TestReceiveStopsWhenInterrupted(t *testing.T) {
+	server := logintest.Redirecting()
+	flow, redirect := listen(t, server)
+	ctx, interrupt := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, interrupt)
+
+	login, err := flow.Receive(ctx, redirect, redirectWait)
+
+	require.ErrorIs(t, err, ErrCancelled)
+	require.Nil(t, login)
+	requirePortClosed(t, redirect)
+	require.Empty(t, server.TokenForms())
+}
+
+func TestReceiveInterruptedBeforeItStartsSwapsNothing(t *testing.T) {
+	server := logintest.Redirecting()
+	flow, redirect := listen(t, server)
+	ctx, interrupt := context.WithCancel(context.Background())
+	interrupt()
+
+	_, err := flow.Receive(ctx, redirect, redirectWait)
+
+	require.ErrorIs(t, err, ErrCancelled)
+	requirePortClosed(t, redirect)
+	require.Empty(t, server.TokenForms())
+}

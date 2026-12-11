@@ -100,6 +100,9 @@ func (f *Flow) authorizePage(ctx context.Context) (string, error) {
 // than the one this login gave the authorize page.
 var ErrStateMismatch = errors.New("the browser came back with a 'state' that is not this login's, so what it brought was not used")
 
+// ErrNoRedirect reports that the browser was not sent back in the time allowed.
+var ErrNoRedirect = errors.New("the browser did not come back with a login in time")
+
 // received is how a login by redirect ended.
 type received struct {
 	login *Login
@@ -110,6 +113,8 @@ type received struct {
 // code it brings for the login. It gives up when timeout has passed or ctx is
 // cancelled. However it ends, the port is closed when it returns.
 func (f *Flow) Receive(ctx context.Context, redirect *Redirect, timeout time.Duration) (*Login, error) {
+	waiting, done := context.WithTimeout(ctx, timeout)
+	defer done()
 	ended := make(chan received, 1)
 	var taken atomic.Bool
 	server := &http.Server{
@@ -125,7 +130,7 @@ func (f *Flow) Receive(ctx context.Context, redirect *Redirect, timeout time.Dur
 				http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
 				return
 			}
-			login, err := f.answer(ctx, redirect, r.URL.Query())
+			login, err := f.answer(waiting, redirect, r.URL.Query())
 			switch {
 			case err == nil:
 				showPage(w, http.StatusOK, loggedInPage)
@@ -137,11 +142,32 @@ func (f *Flow) Receive(ctx context.Context, redirect *Redirect, timeout time.Dur
 			ended <- received{login: login, err: err}
 		}),
 	}
+	// The server closes the port only once it is serving, which it may not
+	// yet be when the wait ends at once.
+	defer func() { _ = redirect.Close() }()
 	defer stop(server)
 	go func() { _ = server.Serve(redirect.listener) }()
 
-	outcome := <-ended
-	return outcome.login, outcome.err
+	select {
+	case outcome := <-ended:
+		// A swap that was cut short fails with whatever the transport makes
+		// of it: what ended the login is that the wait did.
+		if outcome.err != nil && waiting.Err() != nil {
+			return nil, gaveUp(ctx)
+		}
+		return outcome.login, outcome.err
+	case <-waiting.Done():
+		return nil, gaveUp(ctx)
+	}
+}
+
+// gaveUp is why a wait for the browser ended with no redirect answered: ctx,
+// the caller's, was cancelled, or else the time allowed ran out.
+func gaveUp(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return ErrCancelled
+	}
+	return ErrNoRedirect
 }
 
 // strayStatus is the HTTP status for a request that is not the redirect, or

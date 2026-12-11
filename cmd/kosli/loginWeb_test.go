@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"testing"
@@ -86,6 +87,34 @@ func TestLoginWebThatDoesNotCompleteStoresNothing(t *testing.T) {
 			requireNothingStored(t, logintest.Host)
 		})
 	}
+}
+
+func TestLoginWebGivesUpWhenTheBrowserNeverComesBack(t *testing.T) {
+	keyring.MockInit()
+	server := logintest.Redirecting()
+
+	result := loginRun{server: server, web: true, redirectWait: 50 * time.Millisecond}.do(t, t.Context())
+
+	require.EqualError(t, result.err,
+		"the browser did not come back with a login in time: 'kosli login --web' waited 50ms. Nothing was stored. "+
+			"Run it again, or run 'kosli login' to confirm with a one-time code instead")
+	require.Contains(t, result.output, "Waiting for you to confirm...")
+	require.Empty(t, server.TokenForms())
+	requireNothingStored(t, logintest.Host)
+}
+
+func TestLoginWebInterruptedWhileWaitingStoresNothing(t *testing.T) {
+	keyring.MockInit()
+	// Cancelling the context is what Ctrl+C does to the command.
+	ctx, interrupt := context.WithCancel(t.Context())
+	time.AfterFunc(50*time.Millisecond, interrupt)
+
+	result := loginRun{server: logintest.Redirecting(), web: true}.do(t, ctx)
+
+	require.EqualError(t, result.err, "the login was cancelled. Nothing was stored")
+	requireNothingStored(t, logintest.Host)
+	_, err := logintest.Return(result.opened[0], authorizing())
+	require.ErrorContains(t, err, "connection refused", "the port was left open")
 }
 
 func TestLoginWebThatFailsLeavesAnEarlierLoginAsItWas(t *testing.T) {
