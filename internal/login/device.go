@@ -1,6 +1,7 @@
 // Package login signs a person in to a Kosli server with the OAuth 2.0 device
-// authorization grant (RFC 8628), and keeps the result in the system
-// credentials store.
+// authorization grant (RFC 8628), or with the authorization code grant and a
+// redirect to a port of this computer (RFC 6749 section 4.1, RFC 7636), and
+// keeps the result in the system credentials store.
 package login
 
 import (
@@ -116,14 +117,15 @@ type Login struct {
 	EndsAt time.Time `json:"ends_at,omitzero"`
 }
 
-// Flow is one host's device authorization grant.
+// Flow is one host's login grants: the device authorization grant, the
+// authorization code grant, and the refresh of the login either gives.
 type Flow struct {
 	host   string
 	client *http.Client
 	config oauth2.Config
 }
 
-// NewFlow returns the device flow for the Kosli server at host, a URL such as
+// NewFlow returns the login flow for the Kosli server at host, a URL such as
 // https://app.kosli.com. Every request is made with a copy of client that
 // names the CLI and its platform in the User-Agent header.
 func NewFlow(host string, client *http.Client) *Flow {

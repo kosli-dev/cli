@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"testing"
@@ -46,6 +47,103 @@ Logged in as jane@example.com.
 	require.Empty(t, server.DeviceForms(), "a one-time code was asked for")
 	require.Len(t, result.shown, 1)
 	require.Equal(t, http.StatusOK, result.shown[0].Status)
+}
+
+// redirectAddress is where the authorize page at address sends the browser back to.
+func redirectAddress(t *testing.T, address string) string {
+	t.Helper()
+	asked, err := url.Parse(address)
+	require.NoError(t, err)
+	return asked.Query().Get("redirect_uri")
+}
+
+func TestLoginWebWithNoBrowserFlagPrintsTheAddressAndOpensNothing(t *testing.T) {
+	keyring.MockInit()
+
+	result := loginRun{server: logintest.Redirecting(), web: true, noBrowser: true, redirectWait: 50 * time.Millisecond}.do(t, t.Context())
+
+	require.ErrorIs(t, result.err, login.ErrNoRedirect)
+	require.Empty(t, result.opened)
+	require.Regexp(t, `^Open this address in a browser on this computer, to log in to https://kosli\.example:
+https://kosli\.example/settings/authorize\?\S+
+
+Waiting for you to confirm\.\.\.
+$`, result.output)
+}
+
+func TestLoginWebCarriesOnWhenNoBrowserCanBeOpened(t *testing.T) {
+	keyring.MockInit()
+
+	// The person then opens the address by hand, and authorizes the login.
+	result := loginRun{
+		server:     logintest.Redirecting(),
+		web:        true,
+		browserErr: errors.New("exec: \"xdg-open\": executable file not found in $PATH"),
+		browser:    authorizing(),
+	}.do(t, t.Context())
+
+	require.NoError(t, result.err)
+	require.Contains(t, result.output, "Could not open a browser here. Open the address yourself, in a browser on this computer.\n")
+	require.Contains(t, result.output, "Logged in as jane@example.com.")
+}
+
+func TestLoginWebNeverPrintsASecretEvenWithDebug(t *testing.T) {
+	for name, tc := range map[string]struct {
+		server  *logintest.Server
+		browser url.Values
+	}{
+		"confirmed": {server: logintest.Redirecting(), browser: authorizing()},
+		"denied":    {server: logintest.Redirecting(), browser: url.Values{"error": {"access_denied"}}},
+		"a code that is refused, in an answer that echoes it": {
+			server: &logintest.Server{Metadata: logintest.Metadata, Tokens: []logintest.Answer{
+				logintest.JSON(http.StatusBadRequest, `{"error":"invalid_grant","code":"`+logintest.AuthorizationCode+`"}`),
+			}},
+			browser: authorizing(),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			keyring.MockInit()
+
+			result := loginRun{server: tc.server, web: true, browser: tc.browser, debug: true}.do(t, t.Context())
+
+			shown := result.output
+			if result.err != nil {
+				shown += result.err.Error()
+			}
+			require.Contains(t, shown, "[debug]")
+			secrets := []string{logintest.AuthorizationCode, logintest.AccessToken, logintest.RefreshToken}
+			for _, form := range tc.server.TokenForms() {
+				require.NotEmpty(t, form.Get("code_verifier"))
+				secrets = append(secrets, form.Get("code_verifier"))
+			}
+			for _, secret := range secrets {
+				require.NotContains(t, shown, secret)
+			}
+			require.Contains(t, shown, redirectAddress(t, result.opened[0]))
+		})
+	}
+}
+
+func TestLoginWebCommand(t *testing.T) {
+	keyring.MockInit()
+	server := &logintest.Server{}
+	original := loginHTTPClient
+	loginHTTPClient = func() *http.Client { return server.Client() }
+	defer func() { loginHTTPClient = original }()
+
+	runTestCmd(t, []cmdTestCase{
+		{
+			name:        "is in the help",
+			cmd:         "login --help",
+			goldenRegex: `(?s)kosli login --web.*--web\s+\[optional\] Log in with no code to copy`,
+		},
+		{
+			name:        "runs against the host it is given",
+			wantError:   true,
+			cmd:         "login --web --host https://kosli.example",
+			goldenRegex: `https://kosli.example does not offer a login by redirect from the browser`,
+		},
+	})
 }
 
 func TestLoginWebThatDoesNotCompleteStoresNothing(t *testing.T) {

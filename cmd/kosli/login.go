@@ -28,6 +28,13 @@ and approve the login. Only type a code that ^kosli login^ showed you yourself. 
 browser can be on any device: use ^--no-browser^, or run the command where there is no
 terminal, and it only prints the address.
 
+With ^--web^ there is no code to copy. The command opens a page on the Kosli host in your
+browser, and once you approve the login there, the browser is sent back to a port of this
+computer (^127.0.0.1^) that the command listens on until then. The browser must be on the
+computer the command runs on, so it does not work over SSH. With ^--no-browser^ as well,
+the command prints the page's address and leaves opening it to you. It gives up if you
+have not approved within five minutes.
+
 The command waits until you approve, and then keeps your login in the system credentials
 store (Keychain on macOS, Credential Manager on Windows, the Secret Service on Linux) for
 the host you logged in to. Nothing is kept if you refuse the login in the browser, the
@@ -42,6 +49,9 @@ kosli login
 
 # log in to another Kosli host
 kosli login --host https://app.us.kosli.com
+
+# log in with no code to copy, when your browser is on this computer
+kosli login --web
 
 # log in from a machine with no browser, such as one reached over SSH
 kosli login --no-browser
@@ -167,10 +177,15 @@ func (o *loginOptions) confirmByRedirect(ctx context.Context, flow *login.Flow, 
 	}
 	logger.Debug("listening for the %s", redirect)
 
-	logger.Info("Opening this address in your browser, to log in to %s:\n%s", host, redirect.AuthorizeURL)
-	logger.Info("If no browser opens, open the address yourself in a browser on this computer.")
-	if err := loginOpenBrowser(redirect.AuthorizeURL); err != nil {
-		logger.Debug("opening a browser failed: %v", err)
+	if o.noBrowser {
+		logger.Info("Open this address in a browser on this computer, to log in to %s:\n%s", host, redirect.AuthorizeURL)
+	} else {
+		logger.Info("Opening this address in your browser, to log in to %s:\n%s", host, redirect.AuthorizeURL)
+		logger.Info("If no browser opens, open the address yourself in a browser on this computer.")
+		if err := loginOpenBrowser(redirect.AuthorizeURL); err != nil {
+			logger.Debug("opening a browser failed: %v", err)
+			logger.Info("Could not open a browser here. Open the address yourself, in a browser on this computer.")
+		}
 	}
 	logger.Info("\nWaiting for you to confirm...")
 

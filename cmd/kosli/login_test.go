@@ -113,7 +113,7 @@ func (r loginRun) do(t *testing.T, ctx context.Context) loginResult {
 		mu.Lock()
 		defer mu.Unlock()
 		opened = append(opened, address)
-		if r.browser != nil && r.browserErr == nil {
+		if r.browser != nil {
 			browsing.Go(func() {
 				page, err := logintest.Return(address, r.browser)
 				if err != nil {
