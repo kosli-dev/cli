@@ -20,6 +20,28 @@ debug_print() {
     fi
 }
 
+# --- Zip extraction (Windows) ---
+# Git Bash does not always ship unzip. Windows 10 1803 and later ship tar.exe
+# (bsdtar), which reads zip files; Git Bash's own tar does not.
+extract_zip() {
+    if command -v unzip >/dev/null 2>&1; then
+        debug_print "Extracting $1 with unzip"
+        unzip -o "$1"
+        return
+    fi
+    if [ -n "${SYSTEMROOT:-}" ] && command -v cygpath >/dev/null 2>&1; then
+        WINDOWS_TAR="$(cygpath -u "$SYSTEMROOT")/System32/tar.exe"
+        if [ -x "$WINDOWS_TAR" ]; then
+            debug_print "unzip not found, extracting $1 with $WINDOWS_TAR"
+            "$WINDOWS_TAR" -xf "$1"
+            return
+        fi
+    fi
+    echo "Error: could not extract $1: unzip is not installed and Windows' tar.exe was not found."
+    echo "Install unzip, or extract $1 by hand and move kosli.exe to a directory in your PATH."
+    exit 1
+}
+
 # --- Parse arguments ---
 while [ $# -gt 0 ]; do
     case $1 in
@@ -177,7 +199,7 @@ if [ "$CLI_OS" = "windows" ]; then
         exit 1
     fi
     debug_print "Download completed, extracting zip file"
-    unzip -o kosli.zip
+    extract_zip kosli.zip
     debug_print "Extraction completed"
 else
     URL="https://github.com/kosli-dev/cli/releases/download/${VERSION}/kosli_${VERSION_FILENAME}_${CLI_OS}_${ARCH}.tar.gz"
