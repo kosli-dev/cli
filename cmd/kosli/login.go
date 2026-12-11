@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"time"
 
 	"github.com/kosli-dev/cli/internal/login"
 	"github.com/pkg/browser"
@@ -55,10 +56,14 @@ var (
 	loginHTTPClient  = func() *http.Client { return kosliClient.HttpClient }
 	loginOpenBrowser = openInBrowser
 	loginIsTerminal  = isTerminal
+	// loginRedirectWait is how long a login by redirect waits for the browser
+	// to come back. The person may have to sign in to Kosli first.
+	loginRedirectWait = 5 * time.Minute
 )
 
 type loginOptions struct {
 	noBrowser bool
+	web       bool
 }
 
 func newLoginCmd(out io.Writer) *cobra.Command {
@@ -80,6 +85,7 @@ func newLoginCmd(out io.Writer) *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&o.noBrowser, "no-browser", false, loginNoBrowserFlag)
+	cmd.Flags().BoolVar(&o.web, "web", false, loginWebFlag)
 
 	return cmd
 }
@@ -99,10 +105,34 @@ func (o *loginOptions) run(ctx context.Context, in io.Reader) error {
 	}
 
 	flow := login.NewFlow(host, loginHTTPClient())
+	confirm := o.confirmWithCode
+	if o.web {
+		confirm = o.confirmByRedirect
+	}
+	confirmed, err := confirm(ctx, flow, host, in)
+	if err != nil {
+		return err
+	}
+	if err := login.Replace(host, confirmed); err != nil {
+		return fmt.Errorf("you confirmed the login, but it could not be kept: %w", err)
+	}
+	logger.Debug("the login for %s is in the system credentials store", host)
+
+	if confirmed.LoginName == "" {
+		logger.Info("Logged in to %s.", host)
+	} else {
+		logger.Info("Logged in as %s.", confirmed.LoginName)
+	}
+	return nil
+}
+
+// confirmWithCode has the person confirm the login by a one-time code, on a
+// page that can be opened on any device.
+func (o *loginOptions) confirmWithCode(ctx context.Context, flow *login.Flow, host string, in io.Reader) (*login.Login, error) {
 	logger.Debug("asking %s for a one-time code", host)
 	code, err := flow.Start(ctx)
 	if err != nil {
-		return loginNotStarted(err)
+		return nil, loginNotStarted(err)
 	}
 
 	logger.Info("First copy your one-time code: %s", code.UserCode)
@@ -118,19 +148,29 @@ func (o *loginOptions) run(ctx context.Context, in io.Reader) error {
 
 	confirmed, err := flow.Wait(ctx, code)
 	if err != nil {
-		return loginNotCompleted(err)
+		return nil, loginNotCompleted(err)
 	}
-	if err := login.Replace(host, confirmed); err != nil {
-		return fmt.Errorf("you confirmed the login, but it could not be kept: %w", err)
-	}
-	logger.Debug("the login for %s is in the system credentials store", host)
+	return confirmed, nil
+}
 
-	if confirmed.LoginName == "" {
-		logger.Info("Logged in to %s.", host)
-	} else {
-		logger.Info("Logged in as %s.", confirmed.LoginName)
+// confirmByRedirect has the person confirm the login on a page that sends
+// their browser back to a port of this computer, so there is no code to copy.
+func (o *loginOptions) confirmByRedirect(ctx context.Context, flow *login.Flow, host string, _ io.Reader) (*login.Login, error) {
+	logger.Debug("asking %s where its authorize page is", host)
+	redirect, err := flow.Listen(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	logger.Debug("listening for the %s", redirect)
+
+	logger.Info("Opening this address in your browser, to log in to %s:\n%s", host, redirect.AuthorizeURL)
+	logger.Info("If no browser opens, open the address yourself in a browser on this computer.")
+	if err := loginOpenBrowser(redirect.AuthorizeURL); err != nil {
+		logger.Debug("opening a browser failed: %v", err)
+	}
+	logger.Info("\nWaiting for you to confirm...")
+
+	return flow.Receive(ctx, redirect, loginRedirectWait)
 }
 
 // openBrowserOnEnter opens the login page once Enter is pressed. It returns

@@ -171,13 +171,18 @@ func (f *Flow) Wait(ctx context.Context, code *Code) (*Login, error) {
 	if err != nil {
 		return nil, f.waitError(ctx, err)
 	}
+	return newLogin(token), nil
+}
+
+// newLogin is the login a token response begins.
+func newLogin(token *oauth2.Token) *Login {
 	return &Login{
 		AccessToken:  token.AccessToken,
 		ExpiresAt:    token.Expiry.UTC(),
 		RefreshToken: token.RefreshToken,
 		LoginName:    loginNameOf(token),
 		EndsAt:       loginEnd(token),
-	}, nil
+	}
 }
 
 // loginNameOf is who the server says logged in with token, or empty when it

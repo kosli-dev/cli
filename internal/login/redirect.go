@@ -1,0 +1,159 @@
+package login
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"time"
+
+	"golang.org/x/oauth2"
+)
+
+// metadataPath is where RFC 8414 puts an authorization server's metadata.
+const metadataPath = "/.well-known/oauth-authorization-server"
+
+// redirectPath is the path of the redirect address. The Kosli server takes a
+// path of unreserved characters, and no query.
+const redirectPath = "/callback"
+
+// Redirect is a login by redirect that is waiting for the browser: the OAuth
+// 2.0 authorization code grant with PKCE (RFC 6749 section 4.1, RFC 7636),
+// with a port of this computer as the address the browser is sent back to.
+type Redirect struct {
+	// AuthorizeURL is the page to open in a browser on this computer.
+	AuthorizeURL string
+
+	listener net.Listener
+	config   oauth2.Config
+	state    string
+	// verifier proves at the swap that the code was issued to this login. It
+	// is unexported so that nothing outside the flow can print it.
+	verifier string
+}
+
+// String leaves the verifier out, so a Redirect is safe to log.
+func (r *Redirect) String() string {
+	return "redirect to " + r.config.RedirectURL
+}
+
+// Close stops listening for the browser. Receive closes the Redirect itself:
+// Close is for a login that is given up before Receive is called.
+func (r *Redirect) Close() error {
+	return r.listener.Close()
+}
+
+// Listen finds the server's authorize page and starts listening, on a free
+// port of 127.0.0.1, for the browser to be sent back from it.
+func (f *Flow) Listen(ctx context.Context) (*Redirect, error) {
+	page, err := f.authorizePage(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Not "localhost", which may resolve to an address other machines reach.
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return nil, fmt.Errorf("could not listen on a port of this computer for the browser to come back to: %w", err)
+	}
+	config := f.config
+	config.Endpoint.AuthURL = page
+	config.RedirectURL = "http://" + listener.Addr().String() + redirectPath
+	redirect := &Redirect{
+		listener: listener,
+		config:   config,
+		state:    rand.Text(),
+		verifier: oauth2.GenerateVerifier(),
+	}
+	redirect.AuthorizeURL = config.AuthCodeURL(redirect.state, oauth2.S256ChallengeOption(redirect.verifier))
+	return redirect, nil
+}
+
+// authorizePage is the address of the server's authorize page, as its
+// metadata gives it.
+func (f *Flow) authorizePage(ctx context.Context) (string, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, f.host+metadataPath, nil)
+	if err != nil {
+		return "", err
+	}
+	response, err := f.client.Do(request)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = response.Body.Close() }()
+	var metadata struct {
+		AuthorizationEndpoint string `json:"authorization_endpoint"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&metadata); err != nil {
+		return "", err
+	}
+	return metadata.AuthorizationEndpoint, nil
+}
+
+// received is how a login by redirect ended.
+type received struct {
+	login *Login
+	err   error
+}
+
+// Receive waits for the browser to be sent back to redirect, and swaps the
+// code it brings for the login. It gives up when timeout has passed or ctx is
+// cancelled. However it ends, the port is closed when it returns.
+func (f *Flow) Receive(ctx context.Context, redirect *Redirect, timeout time.Duration) (*Login, error) {
+	ended := make(chan received, 1)
+	server := &http.Server{
+		ReadHeaderTimeout: 10 * time.Second,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			login, err := f.swap(ctx, redirect, r.URL.Query().Get("code"))
+			showPage(w, loggedInPage)
+			ended <- received{login: login, err: err}
+		}),
+	}
+	defer stop(server)
+	go func() { _ = server.Serve(redirect.listener) }()
+
+	outcome := <-ended
+	return outcome.login, outcome.err
+}
+
+// swap exchanges the code a redirect brought, with the verifier, for the login.
+func (f *Flow) swap(ctx context.Context, redirect *Redirect, code string) (*Login, error) {
+	token, err := redirect.config.Exchange(f.withClient(ctx), code, oauth2.VerifierOption(redirect.verifier))
+	if err != nil {
+		return nil, err
+	}
+	return newLogin(token), nil
+}
+
+// stop closes the port once the browser has its answer, without waiting long
+// for a browser that does not read it.
+func stop(server *http.Server) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := server.Shutdown(ctx); err != nil {
+		_ = server.Close()
+	}
+}
+
+const loggedInPage = "You are logged in to the Kosli CLI. You can close this tab and go back to your terminal."
+
+// showPage answers the browser with message. The page is fixed text: nothing
+// the browser sent is put on it.
+func showPage(w http.ResponseWriter, message string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	// The address that was asked for holds the code.
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Connection", "close")
+	_, _ = io.WriteString(w, `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Kosli CLI</title></head>
+<body style="font-family: sans-serif; margin: 4em auto; max-width: 30em; text-align: center">
+<h1>Kosli CLI</h1>
+<p>`+message+`</p>
+</body>
+</html>
+`)
+}

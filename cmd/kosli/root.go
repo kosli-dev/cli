@@ -194,6 +194,7 @@ Paths the list already matches stay excluded whatever is later added there, so k
 	apiKeyGracePeriodHoursFlag      = "[optional] How many hours the old API key remains valid after rotation, to allow time to update dependent systems. Defaults to the standard grace period when not set."
 	apiKeyAssumeYesFlag             = "[optional] Skip the confirmation prompt and delete the API key without asking. (alias: --yes)"
 	loginNoBrowserFlag              = "[optional] Do not offer to open a browser. Only print the one-time code and the address to open."
+	loginWebFlag                    = "[optional] Log in with no code to copy: your browser is sent back to a port of this computer (127.0.0.1) once you confirm. The browser must be on this computer."
 	environmentNameFlag             = "The environment name."
 	pageNumberFlag                  = "[defaulted] The page number of a response."
 	pageLimitFlag                   = "[defaulted] The number of elements per page."

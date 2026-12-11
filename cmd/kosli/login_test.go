@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"sync"
 	"testing"
@@ -47,8 +48,18 @@ type loginRun struct {
 	// host is the value of --host. It defaults to the stand-in's host.
 	host      string
 	noBrowser bool
-	dryRun    bool
-	debug     bool
+	// web is the value of --web: log in by a redirect to a port of this
+	// computer.
+	web bool
+	// browser is what the person's browser does once it is opened at the
+	// authorize page of a login by redirect: the query it is sent back to
+	// the CLI with. A browser given none never comes back.
+	browser url.Values
+	// redirectWait is how long a login by redirect waits for the browser. It
+	// defaults to longer than any test takes.
+	redirectWait time.Duration
+	dryRun       bool
+	debug        bool
 	// terminal says whether stdin is to be taken for a terminal.
 	terminal bool
 	stdin    io.Reader
@@ -61,6 +72,8 @@ type loginResult struct {
 	err    error
 	// opened are the addresses a browser was opened at.
 	opened []string
+	// shown are the pages the browser was shown when it came back.
+	shown []*logintest.Shown
 }
 
 func (r loginRun) do(t *testing.T, ctx context.Context) loginResult {
@@ -68,13 +81,21 @@ func (r loginRun) do(t *testing.T, ctx context.Context) loginResult {
 	output := new(lockedBuffer)
 	var mu sync.Mutex
 	opened := []string{}
+	shown := []*logintest.Shown{}
+	var browsing sync.WaitGroup
 
 	originalLogger, originalGlobal := logger, global
 	originalClient, originalBrowser, originalTerminal := loginHTTPClient, loginOpenBrowser, loginIsTerminal
+	originalWait := loginRedirectWait
 	defer func() {
 		logger, global = originalLogger, originalGlobal
 		loginHTTPClient, loginOpenBrowser, loginIsTerminal = originalClient, originalBrowser, originalTerminal
+		loginRedirectWait = originalWait
 	}()
+	loginRedirectWait = 30 * time.Second
+	if r.redirectWait != 0 {
+		loginRedirectWait = r.redirectWait
+	}
 
 	host := r.host
 	if host == "" {
@@ -92,14 +113,26 @@ func (r loginRun) do(t *testing.T, ctx context.Context) loginResult {
 		mu.Lock()
 		defer mu.Unlock()
 		opened = append(opened, address)
+		if r.browser != nil && r.browserErr == nil {
+			browsing.Go(func() {
+				page, err := logintest.Return(address, r.browser)
+				if err != nil {
+					return
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				shown = append(shown, page)
+			})
+		}
 		return r.browserErr
 	}
 
-	err := (&loginOptions{noBrowser: r.noBrowser}).run(ctx, stdin)
+	err := (&loginOptions{noBrowser: r.noBrowser, web: r.web}).run(ctx, stdin)
 
+	browsing.Wait()
 	mu.Lock()
 	defer mu.Unlock()
-	return loginResult{output: output.String(), err: err, opened: opened}
+	return loginResult{output: output.String(), err: err, opened: opened, shown: shown}
 }
 
 func requireNothingStored(t *testing.T, host string) {
