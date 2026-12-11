@@ -46,3 +46,27 @@ Logged in as jane@example.com.
 	require.Len(t, result.shown, 1)
 	require.Equal(t, http.StatusOK, result.shown[0].Status)
 }
+
+func TestLoginWebThatDoesNotCompleteStoresNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		server  *logintest.Server
+		browser url.Values
+		want    string
+	}{
+		"the browser comes back with another state": {
+			server:  logintest.Redirecting(),
+			browser: url.Values{"code": {logintest.AuthorizationCode}, "state": {"another"}},
+			want:    "the browser came back with a 'state' that is not this login's, so what it brought was not used. Nothing was stored",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			keyring.MockInit()
+
+			result := loginRun{server: tc.server, web: true, browser: tc.browser}.do(t, t.Context())
+
+			require.EqualError(t, result.err, tc.want)
+			require.NotContains(t, result.output, "Logged in")
+			requireNothingStored(t, logintest.Host)
+		})
+	}
+}

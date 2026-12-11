@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -126,4 +127,108 @@ func TestALoginByRedirectNamesTheCLIInEveryRequest(t *testing.T) {
 		require.Len(t, agents, 1, path)
 		require.Regexp(t, `^Kosli/\S+ \(\S+; \S+\)$`, agents[0], path)
 	}
+}
+
+// receive waits for the browser in the background.
+func receive(flow *Flow, redirect *Redirect) <-chan received {
+	ended := make(chan received, 1)
+	go func() {
+		login, err := flow.Receive(context.Background(), redirect, redirectWait)
+		ended <- received{login: login, err: err}
+	}()
+	return ended
+}
+
+func TestReceiveRefusesARedirectWithAnotherStateAndSwapsNothing(t *testing.T) {
+	for name, answer := range map[string]url.Values{
+		"another state":               {"code": {logintest.AuthorizationCode}, "state": {"another-login's-state"}},
+		"an empty state":              {"code": {logintest.AuthorizationCode}, "state": {""}},
+		"another state with an error": {"error": {"access_denied"}, "state": {"another-login's-state"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := logintest.Redirecting()
+			flow, redirect := listen(t, server)
+			returned := returning(redirect, answer)
+
+			login, err := flow.Receive(context.Background(), redirect, redirectWait)
+
+			require.ErrorIs(t, err, ErrStateMismatch)
+			require.Nil(t, login)
+			require.Empty(t, server.TokenForms())
+			browser := <-returned
+			require.NoError(t, browser.err)
+			require.Equal(t, http.StatusBadRequest, browser.page.Status)
+			require.Contains(t, browser.page.Body, "The login did not complete")
+			require.NotContains(t, browser.page.Body, "You are logged in")
+		})
+	}
+}
+
+func TestReceiveDoesNotTakeAStrayRequestForTheRedirect(t *testing.T) {
+	server := logintest.Redirecting()
+	flow, redirect := listen(t, server)
+	address := authorizeQuery(t, redirect).Get("redirect_uri")
+	origin := strings.TrimSuffix(address, "/callback")
+	withCode := "?code=x&state=" + redirect.state
+	ended := receive(flow, redirect)
+
+	for _, stray := range []struct {
+		name, method, address, host string
+		status                      int
+	}{
+		{name: "the browser's favicon", method: http.MethodGet, address: origin + "/favicon.ico", status: http.StatusNotFound},
+		{name: "another path with a code", method: http.MethodGet, address: origin + "/" + withCode, status: http.StatusNotFound},
+		{name: "a path below the redirect address", method: http.MethodGet, address: address + "/more" + withCode, status: http.StatusNotFound},
+		{name: "neither a code nor an error", method: http.MethodGet, address: address, status: http.StatusBadRequest},
+		{name: "a form posted by another page", method: http.MethodPost, address: address + withCode, status: http.StatusMethodNotAllowed},
+		{name: "a name made to resolve to this computer", method: http.MethodGet, address: address + withCode, host: "rebound.example", status: http.StatusNotFound},
+	} {
+		request, err := http.NewRequest(stray.method, stray.address, nil)
+		require.NoError(t, err, stray.name)
+		request.Host = stray.host
+		response, err := http.DefaultClient.Do(request)
+		require.NoError(t, err, stray.name)
+		_ = response.Body.Close()
+		require.Equal(t, stray.status, response.StatusCode, stray.name)
+	}
+	require.Empty(t, server.TokenForms())
+
+	returned := returning(redirect, authorized())
+	outcome := <-ended
+	require.NoError(t, outcome.err)
+	require.Equal(t, logintest.AccessToken, outcome.login.AccessToken)
+	require.Equal(t, http.StatusOK, (<-returned).page.Status)
+}
+
+func TestReceiveClosesThePortAfterOneRedirect(t *testing.T) {
+	server := logintest.Redirecting()
+	flow, redirect := listen(t, server)
+	returned := returning(redirect, authorized())
+
+	_, err := flow.Receive(context.Background(), redirect, redirectWait)
+	require.NoError(t, err)
+	<-returned
+
+	_, err = logintest.Return(redirect.AuthorizeURL, authorized())
+	require.ErrorContains(t, err, "connection refused")
+	require.Len(t, server.TokenForms(), 1)
+}
+
+func TestReceiveSwapsOnlyTheFirstOfTwoRedirects(t *testing.T) {
+	server := logintest.Redirecting()
+	flow, redirect := listen(t, server)
+	first := returning(redirect, authorized())
+	second := returning(redirect, authorized())
+
+	_, err := flow.Receive(context.Background(), redirect, redirectWait)
+	require.NoError(t, err)
+
+	loggedIn := 0
+	for _, returned := range []<-chan browserReturn{first, second} {
+		if browser := <-returned; browser.err == nil && browser.page.Status == http.StatusOK {
+			loggedIn++
+		}
+	}
+	require.Equal(t, 1, loggedIn)
+	require.Len(t, server.TokenForms(), 1)
 }

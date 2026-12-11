@@ -170,7 +170,11 @@ func (o *loginOptions) confirmByRedirect(ctx context.Context, flow *login.Flow, 
 	}
 	logger.Info("\nWaiting for you to confirm...")
 
-	return flow.Receive(ctx, redirect, loginRedirectWait)
+	confirmed, err := flow.Receive(ctx, redirect, loginRedirectWait)
+	if err != nil {
+		return nil, loginNotCompleted(err)
+	}
+	return confirmed, nil
 }
 
 // openBrowserOnEnter opens the login page once Enter is pressed. It returns

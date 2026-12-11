@@ -3,11 +3,15 @@ package login
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -92,6 +96,10 @@ func (f *Flow) authorizePage(ctx context.Context) (string, error) {
 	return metadata.AuthorizationEndpoint, nil
 }
 
+// ErrStateMismatch reports that the browser was sent back with a state other
+// than the one this login gave the authorize page.
+var ErrStateMismatch = errors.New("the browser came back with a 'state' that is not this login's, so what it brought was not used")
+
 // received is how a login by redirect ended.
 type received struct {
 	login *Login
@@ -103,11 +111,26 @@ type received struct {
 // cancelled. However it ends, the port is closed when it returns.
 func (f *Flow) Receive(ctx context.Context, redirect *Redirect, timeout time.Duration) (*Login, error) {
 	ended := make(chan received, 1)
+	var taken atomic.Bool
 	server := &http.Server{
 		ReadHeaderTimeout: 10 * time.Second,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			login, err := f.swap(ctx, redirect, r.URL.Query().Get("code"))
-			showPage(w, loggedInPage)
+			if status := redirect.strayStatus(r); status != 0 {
+				http.Error(w, http.StatusText(status), status)
+				return
+			}
+			// One redirect is answered. A second, which a reloaded tab
+			// sends, would find its code already spent.
+			if !taken.CompareAndSwap(false, true) {
+				http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
+				return
+			}
+			login, err := f.answer(ctx, redirect, r.URL.Query())
+			if err != nil {
+				showPage(w, http.StatusBadRequest, notLoggedInPage)
+			} else {
+				showPage(w, http.StatusOK, loggedInPage)
+			}
 			ended <- received{login: login, err: err}
 		}),
 	}
@@ -116,6 +139,34 @@ func (f *Flow) Receive(ctx context.Context, redirect *Redirect, timeout time.Dur
 
 	outcome := <-ended
 	return outcome.login, outcome.err
+}
+
+// strayStatus is the HTTP status for a request that is not the redirect, or
+// zero for one that is. A stray request does not end the login: a browser
+// asks for a favicon of its own accord, and any page open in it can send a
+// request to a port of this computer.
+func (r *Redirect) strayStatus(request *http.Request) int {
+	query := request.URL.Query()
+	switch {
+	// A name that another site made resolve to 127.0.0.1 is not this address.
+	case request.Host != r.listener.Addr().String(), request.URL.Path != redirectPath:
+		return http.StatusNotFound
+	case request.Method != http.MethodGet:
+		return http.StatusMethodNotAllowed
+	case !query.Has("code") && !query.Has("error"):
+		return http.StatusBadRequest
+	}
+	return 0
+}
+
+// answer is the login the redirect's query brings, or why it brings none.
+func (f *Flow) answer(ctx context.Context, redirect *Redirect, query url.Values) (*Login, error) {
+	// The state is what ties the redirect to the page this login opened: a
+	// code that comes with another was not issued for it, and is not swapped.
+	if subtle.ConstantTimeCompare([]byte(query.Get("state")), []byte(redirect.state)) != 1 {
+		return nil, ErrStateMismatch
+	}
+	return f.swap(ctx, redirect, query.Get("code"))
 }
 
 // swap exchanges the code a redirect brought, with the verifier, for the login.
@@ -137,16 +188,20 @@ func stop(server *http.Server) {
 	}
 }
 
-const loggedInPage = "You are logged in to the Kosli CLI. You can close this tab and go back to your terminal."
+const (
+	loggedInPage    = "You are logged in to the Kosli CLI. You can close this tab and go back to your terminal."
+	notLoggedInPage = "The login did not complete. You can close this tab: your terminal says why."
+)
 
 // showPage answers the browser with message. The page is fixed text: nothing
 // the browser sent is put on it.
-func showPage(w http.ResponseWriter, message string) {
+func showPage(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	// The address that was asked for holds the code.
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Connection", "close")
+	w.WriteHeader(status)
 	_, _ = io.WriteString(w, `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Kosli CLI</title></head>
