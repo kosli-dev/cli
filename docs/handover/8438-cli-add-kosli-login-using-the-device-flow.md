@@ -1,10 +1,17 @@
 # Issue #8438: CLI: add `kosli login`, using the device flow
 
-> **Last updated:** 2026-12-07
+> **Last updated:** 2026-12-11
 > **Issue:** https://github.com/kosli-dev/server/issues/8438
 > **Collaborators:** Graham Savage (engineer), Sami Alajrami (engineer), Claude (claude-fable-5-2, claude-opus-5-5)
 
 ---
+
+> **Changed on 11 December 2026:** the device flow described here is no longer what a bare
+> `kosli login` does. The default is now the redirect to a local port
+> ([8442](8442-cli-add-a-browser-redirect-option-to-kosli-login.md)); the device flow is
+> `kosli login --device-code`, and is also what `--no-browser`, a run with no terminal, an SSH
+> session, Linux with no display, and a host without the redirect get. Read "`kosli login`" below
+> as "`kosli login --device-code`".
 
 ## Problem Definition
 
@@ -151,6 +158,9 @@ completes against.
   never pressed. At a terminal, Enter opens the page here; without a terminal, or with
   `--no-browser`, the command only prints the address and never reads stdin. This differs from the
   issue's sketch only in that "Waiting for you to confirm..." is printed straight away.
+  (Since 11 December 2026, #8442: `--no-browser` and a run with no terminal also select the
+  device flow, which is no longer the default, and Enter is not offered in an SSH session or on
+  Linux with no display.)
 - **A browser that cannot be opened is not an error.** The address has already been printed.
 - **Ctrl+C cancels the wait** through `signal.NotifyContext`, so the command ends with a message
   and a non-zero exit. Nothing is written until the server has confirmed the login, so every other
