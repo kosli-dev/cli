@@ -58,6 +58,23 @@ func TestLoginWebThatDoesNotCompleteStoresNothing(t *testing.T) {
 			browser: url.Values{"code": {logintest.AuthorizationCode}, "state": {"another"}},
 			want:    "the browser came back with a 'state' that is not this login's, so what it brought was not used. Nothing was stored",
 		},
+		"denied in the browser": {
+			server:  logintest.Redirecting(),
+			browser: url.Values{"error": {"access_denied"}},
+			want:    "the login was denied in the browser. Nothing was stored",
+		},
+		"the server refuses the request and says why": {
+			server:  logintest.Redirecting(),
+			browser: url.Values{"error": {"invalid_request"}, "error_description": {"The 'code_challenge_method' must be S256"}},
+			want:    "https://kosli.example refused the login: invalid_request (The 'code_challenge_method' must be S256). Nothing was stored",
+		},
+		"the server refuses the code": {
+			server: &logintest.Server{Metadata: logintest.Metadata, Tokens: []logintest.Answer{
+				logintest.JSON(http.StatusBadRequest, `{"error":"invalid_grant","error_description":"The authorization code was refused"}`),
+			}},
+			browser: authorizing(),
+			want:    "https://kosli.example refused the login: invalid_grant (The authorization code was refused). Nothing was stored",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			keyring.MockInit()
@@ -69,4 +86,17 @@ func TestLoginWebThatDoesNotCompleteStoresNothing(t *testing.T) {
 			requireNothingStored(t, logintest.Host)
 		})
 	}
+}
+
+func TestLoginWebThatFailsLeavesAnEarlierLoginAsItWas(t *testing.T) {
+	keyring.MockInit()
+	earlier := &login.Login{AccessToken: "earlier", RefreshToken: "earlier-refresh", LoginName: "earlier@example.com"}
+	require.NoError(t, login.Save(logintest.Host, earlier))
+
+	result := loginRun{server: logintest.Redirecting(), web: true, browser: url.Values{"error": {"access_denied"}}}.do(t, t.Context())
+
+	require.Error(t, result.err)
+	stored, err := login.Load(logintest.Host)
+	require.NoError(t, err)
+	require.Equal(t, earlier, stored)
 }

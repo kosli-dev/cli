@@ -126,10 +126,13 @@ func (f *Flow) Receive(ctx context.Context, redirect *Redirect, timeout time.Dur
 				return
 			}
 			login, err := f.answer(ctx, redirect, r.URL.Query())
-			if err != nil {
-				showPage(w, http.StatusBadRequest, notLoggedInPage)
-			} else {
+			switch {
+			case err == nil:
 				showPage(w, http.StatusOK, loggedInPage)
+			case errors.Is(err, ErrStateMismatch):
+				showPage(w, http.StatusBadRequest, notLoggedInPage)
+			default:
+				showPage(w, http.StatusOK, notLoggedInPage)
 			}
 			ended <- received{login: login, err: err}
 		}),
@@ -166,16 +169,62 @@ func (f *Flow) answer(ctx context.Context, redirect *Redirect, query url.Values)
 	if subtle.ConstantTimeCompare([]byte(query.Get("state")), []byte(redirect.state)) != 1 {
 		return nil, ErrStateMismatch
 	}
+	if query.Has("error") {
+		return nil, f.refusal(query)
+	}
+	if query.Get("code") == "" {
+		return nil, &RefusedError{Host: f.host}
+	}
 	return f.swap(ctx, redirect, query.Get("code"))
+}
+
+// refusal is the error for a redirect that brings an error in place of a
+// code, as RFC 6749 section 4.1.2.1 has a server send one.
+func (f *Flow) refusal(query url.Values) error {
+	code := query.Get("error")
+	if code == "access_denied" {
+		return ErrDenied
+	}
+	// The query comes through the browser and is printed, so the code and the
+	// description are kept only when they are what a server would send.
+	if !isErrorCode(code) {
+		return &RefusedError{Host: f.host}
+	}
+	return &RefusedError{Host: f.host, Code: code, Description: printableName(query.Get("error_description"))}
+}
+
+// isErrorCode reports whether code has the form of an OAuth error code, such
+// as invalid_request.
+func isErrorCode(code string) bool {
+	if code == "" || len(code) > 64 {
+		return false
+	}
+	for _, char := range code {
+		if (char < 'a' || char > 'z') && (char < '0' || char > '9') && char != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 // swap exchanges the code a redirect brought, with the verifier, for the login.
 func (f *Flow) swap(ctx context.Context, redirect *Redirect, code string) (*Login, error) {
 	token, err := redirect.config.Exchange(f.withClient(ctx), code, oauth2.VerifierOption(redirect.verifier))
 	if err != nil {
-		return nil, err
+		return nil, f.swapError(err)
 	}
 	return newLogin(token), nil
+}
+
+func (f *Flow) swapError(err error) error {
+	var retrieve *oauth2.RetrieveError
+	if errors.As(err, &retrieve) {
+		return f.refused(retrieve)
+	}
+	if transport := f.transportError(err); transport != nil {
+		return transport
+	}
+	return &RefusedError{Host: f.host}
 }
 
 // stop closes the port once the browser has its answer, without waiting long
