@@ -77,10 +77,11 @@ func useStoredLogin(global *GlobalOpts) error {
 func storedLoginTokenError(host string, err error) error {
 	var unreachable *login.UnreachableError
 	var refused *login.RefusedError
+	var sentElsewhere *login.SentElsewhereError
 	switch {
 	case errors.Is(err, login.ErrLoginEnded), errors.Is(err, login.ErrNotLoggedIn):
 		return loginExpiredError(host)
-	case errors.As(err, &unreachable), errors.As(err, &refused):
+	case errors.As(err, &unreachable), errors.As(err, &refused), errors.As(err, &sentElsewhere):
 		// Only invalid_grant ends a login: after any other failure the next
 		// command can refresh it, so logging in again is not the remedy.
 		return fmt.Errorf("your Kosli login could not be refreshed, and is kept: %w", err)

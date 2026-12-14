@@ -150,7 +150,7 @@ func NewFlow(host string, client *http.Client) *Flow {
 	base := strings.TrimRight(host, "/")
 	return &Flow{
 		host:   base,
-		client: withUserAgent(client),
+		client: heldToOrigin(withUserAgent(client)),
 		config: oauth2.Config{
 			ClientID: ClientID,
 			Endpoint: oauth2.Endpoint{
@@ -294,9 +294,13 @@ func (f *Flow) waitError(ctx context.Context, err error) error {
 }
 
 // transportError is the error for a request that got no answer to read, or
-// nil when err is not one. A server that kept answering with an error until
+// whose answer was to go to another address, or nil when err is neither. A server that kept answering with an error until
 // the client gave up was reached, so it is reported as refusing.
 func (f *Flow) transportError(err error) error {
+	var elsewhere *requests.CrossOriginRedirectError
+	if errors.As(err, &elsewhere) {
+		return &SentElsewhereError{Host: f.host, Elsewhere: printableName(elsewhere.To)}
+	}
 	var gaveUp *requests.GaveUpError
 	if errors.As(err, &gaveUp) && gaveUp.Status != 0 {
 		return &RefusedError{Host: f.host, Status: gaveUp.Status}

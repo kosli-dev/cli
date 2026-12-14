@@ -236,6 +236,17 @@ func TestACommandWhoseRefreshIsRefusedForAnotherReasonSaysTheLoginIsKept(t *test
 	require.Equal(t, expired, stored, "the login is kept")
 }
 
+// The refresh token was not sent on, so it still works at the host itself.
+func TestARefreshTheHostSentElsewhereSaysTheLoginIsKept(t *testing.T) {
+	sent := &login.SentElsewhereError{Host: "https://app.kosli.com", Elsewhere: "https://elsewhere.example"}
+
+	err := storedLoginTokenError("https://app.kosli.com", sent)
+
+	require.ErrorIs(t, err, sent)
+	require.ErrorContains(t, err, "your Kosli login could not be refreshed, and is kept: "+
+		"https://app.kosli.com sent the login on to https://elsewhere.example")
+}
+
 // newKosliAccepting is a kosliStandIn that answers 401 to any bearer token but
 // accepted, and an empty list to that one.
 func newKosliAccepting(t *testing.T, accepted string) *kosliStandIn {

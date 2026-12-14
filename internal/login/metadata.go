@@ -7,7 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
+
+	"github.com/kosli-dev/cli/internal/requests"
 )
 
 // metadataPath is where RFC 8414 puts an authorization server's metadata.
@@ -107,19 +108,8 @@ func (f *Flow) ownEndpoint(address string) (string, error) {
 		return "", &NotOfferedError{Host: f.host}
 	}
 	host, err := url.Parse(f.host)
-	if err != nil || origin(endpoint) != origin(host) {
+	if err != nil || requests.Origin(endpoint) != requests.Origin(host) {
 		return "", &NotOfferedError{Host: f.host, Elsewhere: printableName(endpoint.Scheme + "://" + endpoint.Host)}
 	}
 	return address, nil
-}
-
-// origin is the scheme, host name and port of address, in one form however
-// they were written: lower case, and with the scheme's port when none is given.
-func origin(address *url.URL) string {
-	scheme := strings.ToLower(address.Scheme)
-	port := address.Port()
-	if port == "" {
-		port = map[string]string{"http": "80", "https": "443"}[scheme]
-	}
-	return scheme + "://" + strings.ToLower(address.Hostname()) + ":" + port
 }
