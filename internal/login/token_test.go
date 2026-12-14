@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kosli-dev/cli/internal/login/logintest"
+	"github.com/kosli-dev/cli/internal/requests"
 	"github.com/stretchr/testify/require"
 	keyring "github.com/zalando/go-keyring"
 )
@@ -184,6 +185,31 @@ func TestARefreshThatReachesNoServerKeepsTheLogin(t *testing.T) {
 	stored, err := Load(logintest.Host)
 	require.NoError(t, err)
 	require.Equal(t, before, stored)
+}
+
+// The retrying client gives up on a server that keeps answering 500, and
+// passes on no answer to read.
+func TestARefreshAnsweredWithAServerErrorKeepsTheLogin(t *testing.T) {
+	gaveUp := logintest.Unreachable("")
+	gaveUp.Err = &requests.GaveUpError{Attempts: 4, Status: http.StatusInternalServerError}
+	answers := map[string]logintest.Answer{
+		"answered once":         logintest.HTML(http.StatusInternalServerError),
+		"after retries ran out": gaveUp,
+	}
+	for name, answer := range answers {
+		t.Run(name, func(t *testing.T) {
+			before := storedLogin(t, -time.Minute)
+
+			_, err := Token(context.Background(), logintest.Host, logintest.Refreshing(answer).Client())
+			var refused *RefusedError
+			require.ErrorAs(t, err, &refused)
+			require.Equal(t, http.StatusInternalServerError, refused.Status)
+
+			stored, err := Load(logintest.Host)
+			require.NoError(t, err)
+			require.Equal(t, before, stored)
+		})
+	}
 }
 
 func TestARefreshRefusedForAnotherReasonSaysWhyAndQuotesNoBody(t *testing.T) {
