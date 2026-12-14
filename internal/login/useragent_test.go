@@ -80,7 +80,11 @@ func TestTheGivenClientIsKeptAsItIs(t *testing.T) {
 	require.Same(t, server, client.Transport)
 	require.Equal(t, time.Minute, flow.client.Timeout)
 	require.Same(t, jar, flow.client.Jar)
-	require.ErrorIs(t, flow.client.CheckRedirect(nil, nil), http.ErrUseLastResponse)
+	first, err := http.NewRequest(http.MethodPost, logintest.Host+"/oauth/token", nil)
+	require.NoError(t, err)
+	next, err := http.NewRequest(http.MethodGet, logintest.Host+"/login", nil)
+	require.NoError(t, err)
+	require.ErrorIs(t, flow.client.CheckRedirect(next, []*http.Request{first}), http.ErrUseLastResponse)
 }
 
 func TestTheCallersRequestIsNotChanged(t *testing.T) {
