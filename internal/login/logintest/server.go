@@ -38,9 +38,9 @@ const (
 	// TokenLifetime is how long the access token lasts.
 	TokenLifetime = 900 * time.Second
 	// LoginLifetime is how long a login lasts from when it is confirmed.
-	LoginLifetime = 86400 * time.Second
+	LoginLifetime = 28800 * time.Second
 	// LoginLeft is how long a login has left when it is refreshed.
-	LoginLeft = 82800 * time.Second
+	LoginLeft = 25200 * time.Second
 )
 
 // MetadataPath is where RFC 8414 puts an authorization server's metadata.
@@ -90,7 +90,7 @@ var (
 		"token_type": "Bearer",
 		"expires_in": 900,
 		"refresh_token": "`+RefreshToken+`",
-		"refresh_token_expires_in": 86400,
+		"refresh_token_expires_in": 28800,
 		"login_name": "`+LoginName+`"
 	}`)
 	// Refreshed is the token response to a refresh. Like Authlib's, it does
@@ -100,7 +100,7 @@ var (
 		"token_type": "Bearer",
 		"expires_in": 900,
 		"refresh_token": "`+NewRefreshToken+`",
-		"refresh_token_expires_in": 82800
+		"refresh_token_expires_in": 25200
 	}`)
 	// Metadata is the authorization server metadata (RFC 8414) of a server
 	// that offers a login by redirect.

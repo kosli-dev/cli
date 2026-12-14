@@ -66,6 +66,30 @@ Logged in as jane@example.com.
 	require.Equal(t, http.StatusOK, result.shown[0].Status)
 }
 
+func TestLoginInTheBrowserAsksForEightHoursUnlessGivenADuration(t *testing.T) {
+	for name, tc := range map[string]struct {
+		duration time.Duration
+		asked    string
+	}{
+		"no --duration":      {asked: "28800"},
+		"an hour and a half": {duration: 90 * time.Minute, asked: "5400"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			keyring.MockInit()
+			run := atATerminal(logintest.Redirecting(), authorizing())
+			run.duration = tc.duration
+
+			result := run.do(t, t.Context())
+
+			require.NoError(t, result.err)
+			require.Len(t, result.opened, 1)
+			asked, err := url.Parse(result.opened[0])
+			require.NoError(t, err)
+			require.Equal(t, []string{tc.asked}, asked.Query()["duration_seconds"])
+		})
+	}
+}
+
 func TestRemoteSession(t *testing.T) {
 	for name, tc := range map[string]struct {
 		goos string

@@ -27,6 +27,24 @@ func TestStartAsksTheHostForACodeAsTheKosliCLI(t *testing.T) {
 	require.Empty(t, server.DeviceForms()[0].Get("scope"))
 }
 
+func TestStartAsksForALoginOfTheLengthTheFlowWasGiven(t *testing.T) {
+	server := &logintest.Server{Device: logintest.DeviceAuthorization}
+
+	_, err := NewFlow(logintest.Host, server.Client()).Lasting(90 * time.Minute).Start(context.Background())
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"5400"}, server.DeviceForms()[0]["duration_seconds"])
+}
+
+func TestStartLeavesTheLengthToTheServerWhenTheFlowWasGivenNone(t *testing.T) {
+	server := &logintest.Server{Device: logintest.DeviceAuthorization}
+
+	_, err := NewFlow(logintest.Host, server.Client()).Start(context.Background())
+
+	require.NoError(t, err)
+	require.NotContains(t, server.DeviceForms()[0], "duration_seconds")
+}
+
 func TestStartOnAServerWithoutTheFlow(t *testing.T) {
 	for name, device := range map[string]logintest.Answer{
 		"not found":                               logintest.HTML(http.StatusNotFound),

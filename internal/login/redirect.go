@@ -86,7 +86,8 @@ func (f *Flow) Listen(ctx context.Context) (*Redirect, error) {
 		state:    rand.Text(),
 		verifier: oauth2.GenerateVerifier(),
 	}
-	redirect.AuthorizeURL = config.AuthCodeURL(redirect.state, oauth2.S256ChallengeOption(redirect.verifier))
+	asked := append(f.lengthAsked(), oauth2.S256ChallengeOption(redirect.verifier))
+	redirect.AuthorizeURL = config.AuthCodeURL(redirect.state, asked...)
 	return redirect, nil
 }
 
