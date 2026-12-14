@@ -950,13 +950,17 @@ func bindFlags(cmd *cobra.Command, v *viper.Viper) error {
 				// api token is coming from a config file (it may or may not be encrypted)
 				// we try decrypting it first, if that fails, we use it as it is
 				// get encryption key
-				key, err := security.GetSecretFromCredentialsStore(credentialsStoreKeySecretName)
+				var key []byte
+				stored, err := security.GetSecretFromCredentialsStore(credentialsStoreKeySecretName)
+				if err == nil {
+					key, err = security.DecodeAESKey(stored)
+				}
 				if err != nil {
 					logger.Warn("failed to decrypt api token from [%s]. Failed to get api token encryption key from credentials store: %s", global.ConfigFile, err)
 					logger.Warn("using api token from [%s] as plain text. It is recommended to encrypt your api token by setting it with: kosli config --api-token <token>", global.ConfigFile)
 				} else {
 					// decrypt token
-					decryptedBytes, err := security.AESDecrypt([]byte(val.(string)), []byte(key))
+					decryptedBytes, err := security.AESDecrypt([]byte(val.(string)), key)
 					if err != nil {
 						logger.Warn("failed to decrypt api token from [%s]: %s", global.ConfigFile, err)
 						logger.Warn("using api token from [%s] as plain text. It is recommended to encrypt your api token by setting it with: kosli config --api-token <token>", global.ConfigFile)
