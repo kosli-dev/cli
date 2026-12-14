@@ -60,6 +60,12 @@ func (f *Flow) fetchMetadata(ctx context.Context) (*serverMetadata, error) {
 		if ctx.Err() != nil {
 			return nil, ErrCancelled
 		}
+		// The metadata carries no secret, and a server behind a sign-in at
+		// another address sends every path there: it has no metadata to read.
+		var elsewhere *requests.CrossOriginRedirectError
+		if errors.As(err, &elsewhere) {
+			return nil, errNoMetadata
+		}
 		if transport := f.transportError(err); transport != nil {
 			return nil, transport
 		}

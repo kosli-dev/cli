@@ -36,7 +36,11 @@ func heldToOrigin(client *http.Client) *http.Client {
 	}
 	// For the CLI's own client, whose redirects are followed inside its
 	// transport, where CheckRedirect above is never asked.
-	held.Transport = &sameOriginTransport{next: client.Transport}
+	next := client.Transport
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	held.Transport = &sameOriginTransport{next: next}
 	return &held
 }
 

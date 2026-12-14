@@ -89,10 +89,6 @@ func TestNoLoginRequestIsFollowedToAnotherAddress(t *testing.T) {
 		path string
 		make func(f *Flow) error
 	}{
-		{"the metadata", metadataPath, func(f *Flow) error {
-			_, err := f.Start(ctx)
-			return err
-		}},
 		{"the request for a one-time code", "/oauth/device_authorization", func(f *Flow) error {
 			_, err := f.Start(ctx)
 			return err
@@ -131,6 +127,44 @@ func TestNoLoginRequestIsFollowedToAnotherAddress(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A server with no login, behind a sign-in at another address, sends every
+// path there. Its metadata carries no secret, so that is a server that does
+// not offer the login, and not one that tried to pass a login on.
+func TestMetadataSentToAnotherAddressIsAServerWithNoLogin(t *testing.T) {
+	for clientName, client := range map[string]func(*testing.T) *http.Client{
+		"the CLI's client": kosliClient,
+		"a plain client":   func(*testing.T) *http.Client { return &http.Client{} },
+	} {
+		t.Run(clientName, func(t *testing.T) {
+			other := newElsewhere(t)
+			host := hostSending(t, other.URL, metadataPath)
+
+			_, err := NewFlow(host.URL, client(t)).Start(context.Background())
+
+			var notOffered *NotOfferedError
+			require.ErrorAs(t, err, &notOffered)
+			require.Equal(t, host.URL, notOffered.Host)
+			require.Empty(t, notOffered.Elsewhere)
+			require.Empty(t, other.wasSent(), "the metadata is not asked for at the other address")
+		})
+	}
+}
+
+// A client with no transport of its own uses the default one.
+func TestAClientWithNoTransportIsHeldToItsOrigin(t *testing.T) {
+	other := newElsewhere(t)
+	host := hostSending(t, other.URL, "/oauth/token")
+
+	response, err := heldToOrigin(&http.Client{}).Post(host.URL+"/oauth/token", "text/plain", strings.NewReader("secret"))
+	if response != nil {
+		_ = response.Body.Close()
+	}
+
+	var refused *requests.CrossOriginRedirectError
+	require.ErrorAs(t, err, &refused)
+	require.Empty(t, other.wasSent())
 }
 
 func TestSentElsewhereErrorNamesBothAddresses(t *testing.T) {

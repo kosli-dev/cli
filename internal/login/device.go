@@ -294,8 +294,9 @@ func (f *Flow) waitError(ctx context.Context, err error) error {
 }
 
 // transportError is the error for a request that got no answer to read, or
-// whose answer was to go to another address, or nil when err is neither. A server that kept answering with an error until
-// the client gave up was reached, so it is reported as refusing.
+// whose answer was to go to another address, or nil when err is neither. A
+// server that kept answering with an error until the client gave up was
+// reached, so it is reported as refusing.
 func (f *Flow) transportError(err error) error {
 	var elsewhere *requests.CrossOriginRedirectError
 	if errors.As(err, &elsewhere) {
