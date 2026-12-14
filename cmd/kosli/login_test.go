@@ -580,7 +580,7 @@ func TestLoginCommand(t *testing.T) {
 		{
 			name:        "describes --duration in its help",
 			cmd:         "login --help",
-			goldenRegex: `(?s)kosli login --duration 2h.*-d, --duration duration\s+\[defaulted\] How long the login lasts.*\(default 8h0m0s\)`,
+			goldenRegex: `(?s)KOSLI_DURATION.*kosli login --duration 2h.*-d, --duration duration\s+\[defaulted\] How long the login lasts.*\(default 8h0m0s\)`,
 		},
 		{
 			name:        "refuses a list of hosts",

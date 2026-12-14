@@ -45,7 +45,8 @@ the host you logged in to. Nothing is kept if you refuse the login in the browse
 wait or the code runs out, or you interrupt the command.
 
 The login lasts 8 hours, or as long as ^--duration^ says, from 1 hour to 12 hours.
-After that, log in again.
+After that, log in again. Like any flag, ^--duration^ can also be set with an environment
+variable, ^KOSLI_DURATION^, or as ^duration^ in the Kosli config file.
 
 You log in to one host at a time: the one set with ^--host^, ^KOSLI_HOST^ or
 ^kosli config --host^.`
