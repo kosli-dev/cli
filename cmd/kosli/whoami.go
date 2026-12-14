@@ -14,9 +14,9 @@ const whoamiShortDesc = `Show who you are logged in to Kosli as.`
 
 const whoamiLongDesc = whoamiShortDesc + `
 
-The command shows the login that ^kosli login^ stored for the host: who it acts as, and when
+The command shows the login that ^kosli auth login^ stored for the host: who it acts as, and when
 it ends. A login lasts a fixed time from when you logged in, however often it is refreshed;
-after it ends, run ^kosli login^ again.
+after it ends, run ^kosli auth login^ again.
 
 It reads the login from the system credentials store and asks the host nothing. It never
 shows a token.
@@ -29,10 +29,10 @@ It shows the login to one host at a time: the one set with ^--host^, ^KOSLI_HOST
 
 const whoamiExample = `
 # show who you are logged in to Kosli as
-kosli whoami
+kosli auth whoami
 
 # show who you are logged in to another Kosli host as
-kosli whoami --host https://app.us.kosli.com
+kosli auth whoami --host https://app.us.kosli.com
 `
 
 const whoamiTimeLayout = "2006-01-02 15:04 MST"
@@ -48,7 +48,7 @@ func newWhoamiCmd() *cobra.Command {
 		Short:   whoamiShortDesc,
 		Long:    whoamiLongDesc,
 		Example: whoamiExample,
-		// Hidden for as long as kosli login is.
+		// Hidden for as long as kosli auth login is.
 		Hidden: true,
 		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -59,7 +59,7 @@ func newWhoamiCmd() *cobra.Command {
 
 func (o *whoamiOptions) run() error {
 	if hosts := strings.Split(global.Host, ","); len(hosts) > 1 {
-		return fmt.Errorf("'kosli whoami' shows the login to one host at a time, and --host names %d. Run it once for each host, with --host", len(hosts))
+		return fmt.Errorf("'kosli auth whoami' shows the login to one host at a time, and --host names %d. Run it once for each host, with --host", len(hosts))
 	}
 	host := login.HostKey(global.Host)
 

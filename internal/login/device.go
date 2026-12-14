@@ -48,9 +48,9 @@ type NotOfferedError struct {
 
 func (e *NotOfferedError) Error() string {
 	if e.Elsewhere != "" {
-		return fmt.Sprintf("%s does not offer 'kosli login' itself: its metadata sends a login to %s, which is another address", e.Host, e.Elsewhere)
+		return fmt.Sprintf("%s does not offer 'kosli auth login' itself: its metadata sends a login to %s, which is another address", e.Host, e.Elsewhere)
 	}
-	return fmt.Sprintf("%s does not offer 'kosli login'", e.Host)
+	return fmt.Sprintf("%s does not offer 'kosli auth login'", e.Host)
 }
 
 // UnreachableError reports that no answer came back from the server.

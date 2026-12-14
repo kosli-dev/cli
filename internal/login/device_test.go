@@ -464,7 +464,7 @@ func TestStartOnAServerWhoseMetadataNamesNoDeviceEndpointAsksNowhereElse(t *test
 
 			var notOffered *NotOfferedError
 			require.ErrorAs(t, err, &notOffered)
-			require.EqualError(t, err, "https://kosli.example does not offer 'kosli login'")
+			require.EqualError(t, err, "https://kosli.example does not offer 'kosli auth login'")
 			require.Empty(t, server.DeviceForms())
 		})
 	}
@@ -488,7 +488,7 @@ func TestStartNeverAsksAnotherHostForACode(t *testing.T) {
 			var notOffered *NotOfferedError
 			require.ErrorAs(t, err, &notOffered)
 			require.EqualError(t, err,
-				"https://kosli.example does not offer 'kosli login' itself: its metadata sends a login to "+tc.elsewhere+", which is another address")
+				"https://kosli.example does not offer 'kosli auth login' itself: its metadata sends a login to "+tc.elsewhere+", which is another address")
 			require.Empty(t, server.DeviceForms())
 		})
 	}

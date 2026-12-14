@@ -661,7 +661,7 @@ func TestListenNeverSendsTheBrowserToAnotherHost(t *testing.T) {
 			var notOffered *NotOfferedError
 			require.ErrorAs(t, err, &notOffered)
 			require.EqualError(t, err,
-				"https://kosli.example does not offer 'kosli login' itself: its metadata sends a login to "+tc.elsewhere+", which is another address")
+				"https://kosli.example does not offer 'kosli auth login' itself: its metadata sends a login to "+tc.elsewhere+", which is another address")
 			var fallBack *RedirectNotOfferedError
 			require.False(t, errors.As(err, &fallBack), "a caller would log in with a one-time code")
 			require.Nil(t, redirect)
