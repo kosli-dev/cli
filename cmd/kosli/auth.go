@@ -15,7 +15,6 @@ func newAuthCmd(out io.Writer) *cobra.Command {
 		Long:  authDesc,
 	}
 
-	// Add subcommands
 	cmd.AddCommand(
 		newLoginCmd(out),
 		newLogoutCmd(),
