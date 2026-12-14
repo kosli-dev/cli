@@ -13,8 +13,6 @@ func newAuthCmd(out io.Writer) *cobra.Command {
 		Use:   "auth",
 		Short: authDesc,
 		Long:  authDesc,
-		// Hidden until short-lived tokens are announced, as its commands are.
-		Hidden: true,
 	}
 
 	// Add subcommands
