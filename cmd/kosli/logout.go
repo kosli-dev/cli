@@ -44,9 +44,7 @@ func newLogoutCmd() *cobra.Command {
 		Short:   logoutShortDesc,
 		Long:    logoutLongDesc,
 		Example: logoutExample,
-		// Hidden for as long as kosli auth login is.
-		Hidden: true,
-		Args:   cobra.NoArgs,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer stop()

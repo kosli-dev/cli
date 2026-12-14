@@ -198,10 +198,10 @@ func TestLogoutCommand(t *testing.T) {
 	})
 }
 
-func TestLogoutIsHiddenWhileLoginIsUnannounced(t *testing.T) {
+func TestLogoutIsListedUnderAuth(t *testing.T) {
 	_, help, _, _, err := executeCommandC("auth --help")
 
 	require.NoError(t, err)
 	require.Contains(t, help, authDesc)
-	require.NotRegexp(t, `(?m)^\s+logout\s`, help)
+	require.Regexp(t, `(?m)^\s+logout\s`, help)
 }

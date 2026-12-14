@@ -591,12 +591,15 @@ func TestLoginCommand(t *testing.T) {
 	})
 }
 
-func TestLoginIsHiddenWhileItIsUnannounced(t *testing.T) {
+func TestLoginIsListedUnderAuth(t *testing.T) {
 	_, help, _, _, err := executeCommandC("--help")
-
 	require.NoError(t, err)
-	require.Contains(t, help, "\n  config ")
-	require.NotRegexp(t, `(?m)^\s+(auth|login)\s`, help)
+	require.Regexp(t, `(?m)^\s+auth\s`, help)
+	require.NotRegexp(t, `(?m)^\s+login\s`, help)
+
+	_, help, _, _, err = executeCommandC("auth --help")
+	require.NoError(t, err)
+	require.Regexp(t, `(?m)^\s+login\s`, help)
 }
 
 // With a list of hosts and a matching list of API tokens, main runs a command

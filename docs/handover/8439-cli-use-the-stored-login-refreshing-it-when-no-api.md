@@ -113,8 +113,8 @@ the race uses the newer stored login and never writes its own stale copy over it
 - **The expired-login error is followed by the command's usage line**, because the 116 call sites
   of the token check turn the error into a string and append usage. Worth changing in #8441,
   which owns the message.
-- **`--api-token`'s help says nothing about `kosli auth login`.** Left alone while `kosli auth login` is
-  hidden.
+- **`--api-token`'s help says nothing about `kosli auth login`.** Left alone while `kosli auth login` was
+  hidden; it is shown from #1512 on, so this is now worth doing.
 
 ---
 

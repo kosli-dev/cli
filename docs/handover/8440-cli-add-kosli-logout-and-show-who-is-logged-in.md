@@ -60,7 +60,7 @@ and stand-in server it uses.
 
 Claude's, while building slices 1–3. Not yet confirmed.
 
-- **`kosli auth logout` is hidden while `kosli auth login` is**, and like it logs out of one host at a time.
+- **`kosli auth logout` was hidden while `kosli auth login` was** (both are shown from #1512 on), and like it logs out of one host at a time.
   It is not excluded from per-host runs: unlike `auth login`, it waits for nobody.
 - **With nothing stored it says "Not logged in to <host>." and succeeds**, asking the host
   nothing, so logging out twice is harmless.

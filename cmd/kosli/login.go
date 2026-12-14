@@ -106,10 +106,7 @@ func newLoginCmd(out io.Writer) *cobra.Command {
 		Short:   loginShortDesc,
 		Long:    loginLongDesc,
 		Example: loginExample,
-		// Hidden until short-lived tokens are announced. It has no
-		// docgen.DocHiddenAnnotation, so no docs page is generated for it either.
-		Hidden: true,
-		Args:   cobra.NoArgs,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer stop()

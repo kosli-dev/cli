@@ -93,7 +93,7 @@ yet; #8440 needs one, and `internal/security` has no function for it.
 - [x] Try it against a server that has the real endpoints: on 2026-12-07, against `make demo`
       built from kosli-dev/server#8642, a login completed and both tokens were stored, and a
       cancelled login stored nothing
-- [ ] Decide when the command stops being hidden, and write its docs page then
+- [x] The command is no longer hidden, as of 14 December 2026 (#1512); its docs page is generated from its help
 - [ ] Use the stored login, and refresh it (kosli-dev/server#8439) (out of scope)
 - [ ] `kosli auth logout` and a login status (kosli-dev/server#8440) (out of scope)
 - [ ] The message for a login that has ended (kosli-dev/server#8441) (out of scope)
@@ -168,8 +168,9 @@ completes against.
 - **Requests go through `kosliClient.HttpClient`**, so `--http-proxy`, the refusal of plain http to
   anything but this machine, usage headers and `--max-api-retries` apply. With `--debug` that
   client logs each request's method and URL and never a body.
-- **Hidden, with no docs page.** `Hidden: true` and no `docgen.DocHiddenAnnotation`: that
-  annotation is for a hidden command that should still be documented.
+- **No longer hidden, as of 14 December 2026** (the user's decision, #1512). `kosli auth login`,
+  `kosli auth logout` and `kosli auth whoami` are listed under `kosli auth`, and each gets a
+  generated docs page. Until then they had `Hidden: true` and no `docgen.DocHiddenAnnotation`.
 - **One host at a time.** A list in `--host` is refused. `kosli auth login` is also excluded from the
   run-once-per-host path in `main` (`MultiOpts.runsPerHost`), because that path holds back a
   command's output until it has finished.
@@ -184,8 +185,8 @@ completes against.
 
 ## Open Questions
 
-- **When does the command stop being hidden?** It is hidden because the feature is unannounced and
-  no released server has the endpoints.
+- ~~**When does the command stop being hidden?**~~ Answered on 14 December 2026: it is shown
+  from #1512 on.
 - **Is there to be a fallback where there is no credentials store?** For example a file readable
   only by its owner, as `gh` and `docker` do. Without one, `kosli auth login` does not work on most
   headless Linux machines.

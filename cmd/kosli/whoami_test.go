@@ -162,9 +162,9 @@ func TestWhoamiRefusesMoreThanOneHost(t *testing.T) {
 		"Run it once for each host, with --host")
 }
 
-func TestWhoamiIsHiddenAndTakesNoArguments(t *testing.T) {
+func TestWhoamiIsListedAndTakesNoArguments(t *testing.T) {
 	cmd := newWhoamiCmd()
 
-	require.True(t, cmd.Hidden)
+	require.False(t, cmd.Hidden)
 	require.Error(t, cmd.Args(cmd, []string{"extra"}))
 }

@@ -48,9 +48,7 @@ func newWhoamiCmd() *cobra.Command {
 		Short:   whoamiShortDesc,
 		Long:    whoamiLongDesc,
 		Example: whoamiExample,
-		// Hidden for as long as kosli auth login is.
-		Hidden: true,
-		Args:   cobra.NoArgs,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.run()
 		},
