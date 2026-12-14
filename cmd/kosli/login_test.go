@@ -50,6 +50,8 @@ type loginRun struct {
 	noBrowser bool
 	// deviceCode is the value of --device-code.
 	deviceCode bool
+	// duration is the value of --duration. It defaults to the flag's default.
+	duration time.Duration
 	// env is the environment the command sees. It defaults to an empty one.
 	env map[string]string
 	// goos is the operating system the command takes itself to run on. It
@@ -150,7 +152,11 @@ func (r loginRun) do(t *testing.T, ctx context.Context) loginResult {
 		return r.browserErr
 	}
 
-	err := (&loginOptions{noBrowser: r.noBrowser, deviceCode: r.deviceCode}).run(ctx, stdin)
+	duration := r.duration
+	if duration == 0 {
+		duration = loginDefaultDuration
+	}
+	err := (&loginOptions{noBrowser: r.noBrowser, deviceCode: r.deviceCode, duration: duration}).run(ctx, stdin)
 
 	browsing.Wait()
 	mu.Lock()
@@ -192,6 +198,55 @@ Logged in as jane@example.com.
 			[]time.Duration{logintest.Interval, logintest.Interval, logintest.Interval},
 			server.PollGaps(start))
 	})
+}
+
+func TestLoginWithACodeAsksForEightHoursUnlessGivenADuration(t *testing.T) {
+	for name, tc := range map[string]struct {
+		duration time.Duration
+		asked    string
+	}{
+		"no --duration":      {asked: "28800"},
+		"the shortest":       {duration: 5 * time.Minute, asked: "300"},
+		"an hour and a half": {duration: 90 * time.Minute, asked: "5400"},
+		"the longest, a day": {duration: 24 * time.Hour, asked: "86400"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			keyring.MockInit()
+			synctest.Test(t, func(t *testing.T) {
+				server := logintest.Confirming(0)
+
+				result := loginRun{deviceCode: true, server: server, duration: tc.duration}.do(t, t.Context())
+
+				require.NoError(t, result.err)
+				require.Equal(t, []string{tc.asked}, server.DeviceForms()[0]["duration_seconds"])
+			})
+		})
+	}
+}
+
+func TestLoginRefusesADurationNoLoginMayHaveBeforeAskingAnyone(t *testing.T) {
+	for name, tc := range map[string]struct {
+		duration time.Duration
+		given    string
+	}{
+		"under five minutes":   {duration: 5*time.Minute - time.Second, given: "4m59s"},
+		"over a day":           {duration: 24*time.Hour + time.Second, given: "24h0m1s"},
+		"negative":             {duration: -time.Hour, given: "-1h0m0s"},
+		"not in whole seconds": {duration: 10*time.Minute + 500*time.Millisecond, given: "10m0.5s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			keyring.MockInit()
+			server := logintest.Confirming(0)
+
+			result := loginRun{deviceCode: true, server: server, duration: tc.duration}.do(t, context.Background())
+
+			require.EqualError(t, result.err,
+				"--duration must be from 5m to 24h, in whole seconds: "+tc.given+" is not")
+			require.Zero(t, server.Requests())
+			require.Empty(t, result.output)
+			requireNothingStored(t, logintest.Host)
+		})
+	}
 }
 
 func TestLoginNeverPrintsALoginNameThatHoldsControlCharacters(t *testing.T) {
@@ -515,6 +570,17 @@ func TestLoginCommand(t *testing.T) {
 			wantError:   true,
 			cmd:         "login --host https://kosli.example",
 			goldenRegex: `https://kosli.example does not offer 'kosli login'`,
+		},
+		{
+			name:        "takes how long the login should last, as -d",
+			wantError:   true,
+			cmd:         "login -d 2m --host https://kosli.example",
+			goldenRegex: `--duration must be from 5m to 24h, in whole seconds: 2m0s is not`,
+		},
+		{
+			name:        "describes --duration in its help",
+			cmd:         "login --help",
+			goldenRegex: `(?s)kosli login --duration 30m.*-d, --duration duration\s+\[defaulted\] How long the login lasts.*\(default 8h0m0s\)`,
 		},
 		{
 			name:        "refuses a list of hosts",

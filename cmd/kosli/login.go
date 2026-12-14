@@ -44,6 +44,9 @@ store (Keychain on macOS, Credential Manager on Windows, the Secret Service on L
 the host you logged in to. Nothing is kept if you refuse the login in the browser, the
 wait or the code runs out, or you interrupt the command.
 
+The login lasts 8 hours, or as long as ^--duration^ says, from 5 minutes to 24 hours.
+After that, log in again.
+
 You log in to one host at a time: the one set with ^--host^, ^KOSLI_HOST^ or
 ^kosli config --host^.`
 
@@ -59,6 +62,9 @@ kosli login --device-code
 
 # log in from a machine with no browser, such as one reached over SSH
 kosli login --no-browser
+
+# log in for half an hour only
+kosli login --duration 30m
 `
 
 const loginUseAnAPIToken = "use an API token instead (--api-token or KOSLI_API_TOKEN)"
@@ -78,9 +84,18 @@ var (
 	loginRedirectWait = 5 * time.Minute
 )
 
+// A login lasts loginDefaultDuration unless --duration says otherwise, within
+// the limits the Kosli server holds a login to.
+const (
+	loginDefaultDuration  = 8 * time.Hour
+	loginShortestDuration = 5 * time.Minute
+	loginLongestDuration  = 24 * time.Hour
+)
+
 type loginOptions struct {
 	noBrowser  bool
 	deviceCode bool
+	duration   time.Duration
 }
 
 func newLoginCmd(out io.Writer) *cobra.Command {
@@ -103,6 +118,7 @@ func newLoginCmd(out io.Writer) *cobra.Command {
 
 	cmd.Flags().BoolVar(&o.deviceCode, "device-code", false, loginDeviceCodeFlag)
 	cmd.Flags().BoolVar(&o.noBrowser, "no-browser", false, loginNoBrowserFlag)
+	cmd.Flags().DurationVarP(&o.duration, "duration", "d", loginDefaultDuration, loginDurationFlag)
 
 	return cmd
 }
@@ -110,6 +126,11 @@ func newLoginCmd(out io.Writer) *cobra.Command {
 func (o *loginOptions) run(ctx context.Context, in io.Reader) error {
 	if hosts := strings.Split(global.Host, ","); len(hosts) > 1 {
 		return fmt.Errorf("'kosli login' logs in to one host at a time, and --host names %d. Run it once for each host, with --host", len(hosts))
+	}
+	// Checked here, as the server tells a login by redirect of a length it
+	// refuses only in the browser.
+	if o.duration < loginShortestDuration || o.duration > loginLongestDuration || o.duration%time.Second != 0 {
+		return fmt.Errorf("--duration must be from 5m to 24h, in whole seconds: %s is not", o.duration)
 	}
 	host := login.HostKey(global.Host)
 	if global.DryRun {
@@ -121,7 +142,7 @@ func (o *loginOptions) run(ctx context.Context, in io.Reader) error {
 		return fmt.Errorf("%w. 'kosli login' keeps the login there; %s", err, loginUseAnAPIToken)
 	}
 
-	confirmed, err := o.confirm(ctx, login.NewFlow(host, loginHTTPClient()), host, in)
+	confirmed, err := o.confirm(ctx, login.NewFlow(host, loginHTTPClient()).Lasting(o.duration), host, in)
 	if err != nil {
 		return err
 	}

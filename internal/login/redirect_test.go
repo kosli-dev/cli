@@ -75,6 +75,24 @@ func TestListenSendsTheBrowserToTheAuthorizePageInTheServersMetadata(t *testing.
 	require.Empty(t, query.Get("scope"))
 }
 
+func TestListenAsksForALoginOfTheLengthTheFlowWasGiven(t *testing.T) {
+	flow := NewFlow(logintest.Host, logintest.Redirecting().Client()).Lasting(90 * time.Minute)
+
+	redirect, err := flow.Listen(context.Background())
+
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = redirect.Close() })
+	query := authorizeQuery(t, redirect)
+	require.Equal(t, []string{"5400"}, query["duration_seconds"])
+	require.Len(t, query.Get("code_challenge"), 43)
+}
+
+func TestListenLeavesTheLengthToTheServerWhenTheFlowWasGivenNone(t *testing.T) {
+	_, redirect := listen(t, logintest.Redirecting())
+
+	require.NotContains(t, authorizeQuery(t, redirect), "duration_seconds")
+}
+
 func TestListenMakesANewStateAndChallengeEachTime(t *testing.T) {
 	_, first := listen(t, logintest.Redirecting())
 	_, second := listen(t, logintest.Redirecting())

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -131,6 +132,9 @@ type Flow struct {
 	host   string
 	client *http.Client
 	config oauth2.Config
+	// lasting is how long the login is asked to last. Zero asks for no
+	// length, and the server then gives the login its usual one.
+	lasting time.Duration
 
 	discovering sync.Mutex
 	// discovered is the server's metadata once it has been read, and
@@ -157,6 +161,23 @@ func NewFlow(host string, client *http.Client) *Flow {
 	}
 }
 
+// Lasting has the flow ask the server for a login that lasts d, where the
+// server would otherwise give it the usual length. It returns the flow.
+func (f *Flow) Lasting(d time.Duration) *Flow {
+	f.lasting = d
+	return f
+}
+
+// lengthAsked is the request parameter that asks the server how long the
+// login should last, in whole seconds, or nothing when no length is asked for.
+func (f *Flow) lengthAsked() []oauth2.AuthCodeOption {
+	if f.lasting <= 0 {
+		return nil
+	}
+	seconds := strconv.FormatInt(int64(f.lasting/time.Second), 10)
+	return []oauth2.AuthCodeOption{oauth2.SetAuthURLParam("duration_seconds", seconds)}
+}
+
 // Start asks the server for a one-time code, at the device authorization
 // endpoint its metadata names.
 func (f *Flow) Start(ctx context.Context) (*Code, error) {
@@ -166,7 +187,7 @@ func (f *Flow) Start(ctx context.Context) (*Code, error) {
 	}
 	config := f.config
 	config.Endpoint.DeviceAuthURL = endpoint
-	device, err := config.DeviceAuth(f.withClient(ctx))
+	device, err := config.DeviceAuth(f.withClient(ctx), f.lengthAsked()...)
 	if err != nil {
 		return nil, f.startError(ctx, err)
 	}
