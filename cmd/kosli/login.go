@@ -44,7 +44,7 @@ store (Keychain on macOS, Credential Manager on Windows, the Secret Service on L
 the host you logged in to. Nothing is kept if you refuse the login in the browser, the
 wait or the code runs out, or you interrupt the command.
 
-The login lasts 8 hours, or as long as ^--duration^ says, from 5 minutes to 24 hours.
+The login lasts 8 hours, or as long as ^--duration^ says, from 1 hour to 12 hours.
 After that, log in again.
 
 You log in to one host at a time: the one set with ^--host^, ^KOSLI_HOST^ or
@@ -63,8 +63,8 @@ kosli login --device-code
 # log in from a machine with no browser, such as one reached over SSH
 kosli login --no-browser
 
-# log in for half an hour only
-kosli login --duration 30m
+# log in for two hours only
+kosli login --duration 2h
 `
 
 const loginUseAnAPIToken = "use an API token instead (--api-token or KOSLI_API_TOKEN)"
@@ -88,8 +88,8 @@ var (
 // the limits the Kosli server holds a login to.
 const (
 	loginDefaultDuration  = 8 * time.Hour
-	loginShortestDuration = 5 * time.Minute
-	loginLongestDuration  = 24 * time.Hour
+	loginShortestDuration = time.Hour
+	loginLongestDuration  = 12 * time.Hour
 )
 
 type loginOptions struct {
@@ -130,7 +130,7 @@ func (o *loginOptions) run(ctx context.Context, in io.Reader) error {
 	// Checked here, as the server tells a login by redirect of a length it
 	// refuses only in the browser.
 	if o.duration < loginShortestDuration || o.duration > loginLongestDuration || o.duration%time.Second != 0 {
-		return fmt.Errorf("--duration must be from 5m to 24h, in whole seconds: %s is not", o.duration)
+		return fmt.Errorf("--duration must be from 1h to 12h, in whole seconds: %s is not", o.duration)
 	}
 	host := login.HostKey(global.Host)
 	if global.DryRun {

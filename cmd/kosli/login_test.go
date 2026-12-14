@@ -206,9 +206,9 @@ func TestLoginWithACodeAsksForEightHoursUnlessGivenADuration(t *testing.T) {
 		asked    string
 	}{
 		"no --duration":      {asked: "28800"},
-		"the shortest":       {duration: 5 * time.Minute, asked: "300"},
+		"the shortest":       {duration: time.Hour, asked: "3600"},
 		"an hour and a half": {duration: 90 * time.Minute, asked: "5400"},
-		"the longest, a day": {duration: 24 * time.Hour, asked: "86400"},
+		"the longest":        {duration: 12 * time.Hour, asked: "43200"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			keyring.MockInit()
@@ -229,10 +229,10 @@ func TestLoginRefusesADurationNoLoginMayHaveBeforeAskingAnyone(t *testing.T) {
 		duration time.Duration
 		given    string
 	}{
-		"under five minutes":   {duration: 5*time.Minute - time.Second, given: "4m59s"},
-		"over a day":           {duration: 24*time.Hour + time.Second, given: "24h0m1s"},
+		"under an hour":        {duration: time.Hour - time.Second, given: "59m59s"},
+		"over twelve hours":    {duration: 12*time.Hour + time.Second, given: "12h0m1s"},
 		"negative":             {duration: -time.Hour, given: "-1h0m0s"},
-		"not in whole seconds": {duration: 10*time.Minute + 500*time.Millisecond, given: "10m0.5s"},
+		"not in whole seconds": {duration: time.Hour + 500*time.Millisecond, given: "1h0m0.5s"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			keyring.MockInit()
@@ -241,7 +241,7 @@ func TestLoginRefusesADurationNoLoginMayHaveBeforeAskingAnyone(t *testing.T) {
 			result := loginRun{deviceCode: true, server: server, duration: tc.duration}.do(t, context.Background())
 
 			require.EqualError(t, result.err,
-				"--duration must be from 5m to 24h, in whole seconds: "+tc.given+" is not")
+				"--duration must be from 1h to 12h, in whole seconds: "+tc.given+" is not")
 			require.Zero(t, server.Requests())
 			require.Empty(t, result.output)
 			requireNothingStored(t, logintest.Host)
@@ -575,12 +575,12 @@ func TestLoginCommand(t *testing.T) {
 			name:        "takes how long the login should last, as -d",
 			wantError:   true,
 			cmd:         "login -d 2m --host https://kosli.example",
-			goldenRegex: `--duration must be from 5m to 24h, in whole seconds: 2m0s is not`,
+			goldenRegex: `--duration must be from 1h to 12h, in whole seconds: 2m0s is not`,
 		},
 		{
 			name:        "describes --duration in its help",
 			cmd:         "login --help",
-			goldenRegex: `(?s)kosli login --duration 30m.*-d, --duration duration\s+\[defaulted\] How long the login lasts.*\(default 8h0m0s\)`,
+			goldenRegex: `(?s)kosli login --duration 2h.*-d, --duration duration\s+\[defaulted\] How long the login lasts.*\(default 8h0m0s\)`,
 		},
 		{
 			name:        "refuses a list of hosts",

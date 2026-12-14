@@ -71,8 +71,8 @@ func TestLoginInTheBrowserAsksForEightHoursUnlessGivenADuration(t *testing.T) {
 		duration time.Duration
 		asked    string
 	}{
-		"no --duration": {asked: "28800"},
-		"half an hour":  {duration: 30 * time.Minute, asked: "1800"},
+		"no --duration":      {asked: "28800"},
+		"an hour and a half": {duration: 90 * time.Minute, asked: "5400"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			keyring.MockInit()
