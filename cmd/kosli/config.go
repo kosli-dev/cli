@@ -138,25 +138,12 @@ func (o *configOptions) run() error {
 	viper.Set("dry-run", global.DryRun)
 
 	if global.ApiToken != "" {
-		// get encryption key
-		key, err := security.GetSecretFromCredentialsStore(credentialsStoreKeySecretName)
-		if err == keyring.ErrNotFound {
-			// create and save key
-			keyBytes, err := security.GenerateRandomAESKey()
-			if err != nil {
-				return fmt.Errorf("failed to generate a new AES encryption key: %s", err)
-			}
-			key = string(keyBytes)
-			err = security.SetSecretInCredentialsStore(credentialsStoreKeySecretName, key)
-			if err != nil {
-				return fmt.Errorf("failed to save AES encryption key in credentials store: %s", err)
-			}
-		} else if err != nil {
-			return fmt.Errorf("failed to get AES encryption key: %s", err)
+		key, err := apiTokenEncryptionKey()
+		if err != nil {
+			return err
 		}
 
-		// encrypt the token
-		encryptedTokenBytes, err := security.AESEncrypt(global.ApiToken, []byte(key))
+		encryptedTokenBytes, err := security.AESEncrypt(global.ApiToken, key)
 		if err != nil {
 			return err
 		}
@@ -177,4 +164,29 @@ func (o *configOptions) run() error {
 
 	logger.Info("default config file [%s] updated successfully.", path)
 	return nil
+}
+
+// apiTokenEncryptionKey returns the key that encrypts the API token in the
+// config file, making and storing one when the credentials store has none.
+func apiTokenEncryptionKey() ([]byte, error) {
+	stored, err := security.GetSecretFromCredentialsStore(credentialsStoreKeySecretName)
+	if err == keyring.ErrNotFound {
+		key, err := security.GenerateRandomAESKey()
+		if err != nil {
+			return nil, fmt.Errorf("failed to generate a new AES encryption key: %s", err)
+		}
+		err = security.SetSecretInCredentialsStore(credentialsStoreKeySecretName, security.EncodeAESKey(key))
+		if err != nil {
+			return nil, fmt.Errorf("failed to save AES encryption key in credentials store: %s", err)
+		}
+		return key, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get AES encryption key: %s", err)
+	}
+	key, err := security.DecodeAESKey(stored)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get AES encryption key: %s", err)
+	}
+	return key, nil
 }
