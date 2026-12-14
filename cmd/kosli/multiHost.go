@@ -189,7 +189,7 @@ type MultiOpts struct {
 	debug     bool
 	// buildCommand is set for attest artifact with a build command; see runsPerHost.
 	buildCommand bool
-	// login is set for kosli login; see runsPerHost.
+	// login is set for kosli auth login; see runsPerHost.
 	login bool
 }
 
@@ -243,7 +243,7 @@ func getMultiOpts() MultiOpts {
 			_, buildCmd, _ := splitArtifactAndBuildArgs(cmd.ArgsLenAtDash(), args)
 			buildCommand = len(buildCmd) > 0
 		}
-		loginCommand = cmd.CommandPath() == "kosli login"
+		loginCommand = cmd.CommandPath() == "kosli auth login"
 		return fakeError
 	}
 

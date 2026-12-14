@@ -39,7 +39,7 @@ func (b *lockedBuffer) String() string {
 	return b.buffer.String()
 }
 
-// loginRun is one run of kosli login against a stand-in server. The command's
+// loginRun is one run of kosli auth login against a stand-in server. The command's
 // run method is called directly, rather than through the root command, so
 // that a test can run it inside a synctest bubble: the polling interval then
 // passes on the bubble's clock, and no test waits for it.
@@ -365,7 +365,7 @@ func TestLoginOnlyOpensAWebAddress(t *testing.T) {
 		result := loginRun{deviceCode: true, server: server, terminal: true, stdin: bytes.NewBufferString("\n")}.do(t, t.Context())
 
 		require.Error(t, result.err)
-		require.Contains(t, result.err.Error(), "does not offer 'kosli login'")
+		require.Contains(t, result.err.Error(), "does not offer 'kosli auth login'")
 		require.Empty(t, result.opened)
 		require.Zero(t, len(server.TokenForms()))
 	})
@@ -382,33 +382,33 @@ func TestLoginThatDoesNotCompleteStoresNothing(t *testing.T) {
 		},
 		"the server says the code expired": {
 			server: &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Pending, logintest.Expired}},
-			want:   "the one-time code expired before the login was confirmed. Run 'kosli login' again for a new code",
+			want:   "the one-time code expired before the login was confirmed. Run 'kosli auth login' again for a new code",
 		},
 		"nobody confirms before the code runs out": {
 			server: &logintest.Server{Device: logintest.DeviceAuthorization, Tokens: []logintest.Answer{logintest.Pending}},
-			want:   "the one-time code expired before the login was confirmed. Run 'kosli login' again for a new code",
+			want:   "the one-time code expired before the login was confirmed. Run 'kosli auth login' again for a new code",
 		},
 		"a server without the endpoint": {
 			server: &logintest.Server{Device: logintest.HTML(http.StatusNotFound)},
-			want:   "https://kosli.example does not offer 'kosli login'. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
+			want:   "https://kosli.example does not offer 'kosli auth login'. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
 		},
 		"a server with no metadata": {
 			server: &logintest.Server{Metadata: logintest.NoMetadata, Device: logintest.DeviceAuthorization},
-			want:   "https://kosli.example does not offer 'kosli login'. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
+			want:   "https://kosli.example does not offer 'kosli auth login'. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
 		},
 		"metadata that names no device authorization endpoint": {
 			server: &logintest.Server{
 				Metadata: logintest.JSON(http.StatusOK, `{"issuer":"https://kosli.example","token_endpoint":"https://kosli.example/oauth/token"}`),
 				Device:   logintest.DeviceAuthorization,
 			},
-			want: "https://kosli.example does not offer 'kosli login'. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
+			want: "https://kosli.example does not offer 'kosli auth login'. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
 		},
 		"metadata that sends the login to another host": {
 			server: &logintest.Server{
 				Metadata: logintest.JSON(http.StatusOK, `{"device_authorization_endpoint":"https://other.example/oauth/device_authorization"}`),
 				Device:   logintest.DeviceAuthorization,
 			},
-			want: "https://kosli.example does not offer 'kosli login' itself: its metadata sends a login to https://other.example, which is another address. " +
+			want: "https://kosli.example does not offer 'kosli auth login' itself: its metadata sends a login to https://other.example, which is another address. " +
 				"Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
 		},
 		"a server whose metadata cannot be reached": {
@@ -417,7 +417,7 @@ func TestLoginThatDoesNotCompleteStoresNothing(t *testing.T) {
 		},
 		"a server that answers with its sign-in page": {
 			server: &logintest.Server{Device: logintest.HTML(http.StatusOK)},
-			want:   "https://kosli.example does not offer 'kosli login'. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
+			want:   "https://kosli.example does not offer 'kosli auth login'. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
 		},
 		"a server that cannot be reached": {
 			server: &logintest.Server{Device: logintest.Unreachable("dial tcp: lookup kosli.example: no such host")},
@@ -492,7 +492,7 @@ func TestLoginWithNoCredentialsStoreFailsBeforeAskingAnyone(t *testing.T) {
 
 	require.EqualError(t, result.err,
 		"the system credentials store cannot be used: The name org.freedesktop.secrets was not provided by any .service files. "+
-			"'kosli login' keeps the login there; use an API token instead (--api-token or KOSLI_API_TOKEN)")
+			"'kosli auth login' keeps the login there; use an API token instead (--api-token or KOSLI_API_TOKEN)")
 	require.Zero(t, server.Requests())
 	require.Empty(t, result.output)
 }
@@ -504,7 +504,7 @@ func TestLoginRefusesMoreThanOneHost(t *testing.T) {
 	result := loginRun{deviceCode: true, server: server, host: "https://app.kosli.com,https://app.us.kosli.com"}.do(t, context.Background())
 
 	require.EqualError(t, result.err,
-		"'kosli login' logs in to one host at a time, and --host names 2. Run it once for each host, with --host")
+		"'kosli auth login' logs in to one host at a time, and --host names 2. Run it once for each host, with --host")
 	require.Zero(t, server.Requests())
 }
 
@@ -556,47 +556,50 @@ func TestLoginCommand(t *testing.T) {
 	runTestCmd(t, []cmdTestCase{
 		{
 			name:        "has help of its own",
-			cmd:         "login --help",
+			cmd:         "auth login --help",
 			goldenRegex: `(?s)Log in to Kosli.*--no-browser`,
 		},
 		{
 			name:        "takes no arguments",
 			wantError:   true,
-			cmd:         "login now",
-			goldenRegex: `unknown command "now" for "kosli login"`,
+			cmd:         "auth login now",
+			goldenRegex: `unknown command "now" for "kosli auth login"`,
 		},
 		{
 			name:        "runs against the host it is given",
 			wantError:   true,
-			cmd:         "login --host https://kosli.example",
-			goldenRegex: `https://kosli.example does not offer 'kosli login'`,
+			cmd:         "auth login --host https://kosli.example",
+			goldenRegex: `https://kosli.example does not offer 'kosli auth login'`,
 		},
 		{
 			name:        "takes how long the login should last, as -d",
 			wantError:   true,
-			cmd:         "login -d 2m --host https://kosli.example",
+			cmd:         "auth login -d 2m --host https://kosli.example",
 			goldenRegex: `--duration must be from 1h to 12h, in whole seconds: 2m0s is not`,
 		},
 		{
 			name:        "describes --duration in its help",
-			cmd:         "login --help",
-			goldenRegex: `(?s)KOSLI_DURATION.*kosli login --duration 2h.*-d, --duration duration\s+\[defaulted\] How long the login lasts.*\(default 8h0m0s\)`,
+			cmd:         "auth login --help",
+			goldenRegex: `(?s)KOSLI_DURATION.*kosli auth login --duration 2h.*-d, --duration duration\s+\[defaulted\] How long the login lasts.*\(default 8h0m0s\)`,
 		},
 		{
 			name:        "refuses a list of hosts",
 			wantError:   true,
-			cmd:         "login --host https://kosli.example,https://other.example",
+			cmd:         "auth login --host https://kosli.example,https://other.example",
 			goldenRegex: `logs in to one host at a time`,
 		},
 	})
 }
 
-func TestLoginIsHiddenWhileItIsUnannounced(t *testing.T) {
+func TestLoginIsListedUnderAuth(t *testing.T) {
 	_, help, _, _, err := executeCommandC("--help")
-
 	require.NoError(t, err)
-	require.Contains(t, help, "\n  config ")
+	require.Regexp(t, `(?m)^\s+auth\s`, help)
 	require.NotRegexp(t, `(?m)^\s+login\s`, help)
+
+	_, help, _, _, err = executeCommandC("auth --help")
+	require.NoError(t, err)
+	require.Regexp(t, `(?m)^\s+login\s`, help)
 }
 
 // With a list of hosts and a matching list of API tokens, main runs a command
@@ -604,7 +607,7 @@ func TestLoginIsHiddenWhileItIsUnannounced(t *testing.T) {
 // would wait for a code nobody had been shown.
 func TestLoginIsNotRunOncePerHost(t *testing.T) {
 	defer func(original []string) { os.Args = original }(os.Args)
-	os.Args = []string{"kosli", "login", "--host=https://a.example,https://b.example", "--api-token=one,two"}
+	os.Args = []string{"kosli", "auth", "login", "--host=https://a.example,https://b.example", "--api-token=one,two"}
 
 	opts := getMultiOpts()
 

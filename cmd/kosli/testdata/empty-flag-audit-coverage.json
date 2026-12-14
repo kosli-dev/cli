@@ -551,6 +551,8 @@
   "trail": "string",
   "user-data": "string"
  },
+ "auth logout": {},
+ "auth whoami": {},
  "begin trail": {
   "commit": "string",
   "description": "string",
@@ -891,7 +893,6 @@
   "start": "string",
   "start-ts": "float64"
  },
- "logout": {},
  "publish rego-policy": {
   "comment": "string",
   "description": "string",
@@ -1081,6 +1082,5 @@
  },
  "version": {
   "short": "bool"
- },
- "whoami": {}
+ }
 }

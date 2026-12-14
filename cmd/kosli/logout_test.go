@@ -15,7 +15,7 @@ import (
 	keyring "github.com/zalando/go-keyring"
 )
 
-// logoutRun is one run of kosli logout against a stand-in server.
+// logoutRun is one run of kosli auth logout against a stand-in server.
 type logoutRun struct {
 	server *logintest.Server
 	// host is the value of --host. It defaults to the stand-in's host.
@@ -158,7 +158,7 @@ func TestLogoutRefusesMoreThanOneHost(t *testing.T) {
 	_, err := logoutRun{server: server, host: "https://app.kosli.com,https://app.us.kosli.com"}.do(t)
 
 	require.EqualError(t, err,
-		"'kosli logout' logs out of one host at a time, and --host names 2. Run it once for each host, with --host")
+		"'kosli auth logout' logs out of one host at a time, and --host names 2. Run it once for each host, with --host")
 	require.Zero(t, server.Requests())
 }
 
@@ -181,26 +181,27 @@ func TestLogoutCommand(t *testing.T) {
 	runTestCmd(t, []cmdTestCase{
 		{
 			name:        "has help of its own, which says an access token outlives it",
-			cmd:         "logout --help",
+			cmd:         "auth logout --help",
 			goldenRegex: `(?s)Log out of Kosli.*until it expires`,
 		},
 		{
 			name:        "takes no arguments",
 			wantError:   true,
-			cmd:         "logout now",
-			goldenRegex: `unknown command "now" for "kosli logout"`,
+			cmd:         "auth logout now",
+			goldenRegex: `unknown command "now" for "kosli auth logout"`,
 		},
 		{
 			name:        "runs against the host it is given",
-			cmd:         "logout --host https://kosli.example",
+			cmd:         "auth logout --host https://kosli.example",
 			goldenRegex: `Not logged in to https://kosli.example`,
 		},
 	})
 }
 
-func TestLogoutIsHiddenWhileLoginIsUnannounced(t *testing.T) {
-	_, help, _, _, err := executeCommandC("--help")
+func TestLogoutIsListedUnderAuth(t *testing.T) {
+	_, help, _, _, err := executeCommandC("auth --help")
 
 	require.NoError(t, err)
-	require.NotRegexp(t, `(?m)^\s+logout\s`, help)
+	require.Contains(t, help, authDesc)
+	require.Regexp(t, `(?m)^\s+logout\s`, help)
 }

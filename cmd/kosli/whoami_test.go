@@ -15,7 +15,7 @@ import (
 
 var whoamiNow = time.Date(2026, 12, 4, 9, 30, 0, 0, time.UTC)
 
-// whoamiRun is one run of kosli whoami at whoamiNow.
+// whoamiRun is one run of kosli auth whoami at whoamiNow.
 type whoamiRun struct {
 	// host is the value of --host. It defaults to the stand-in's host.
 	host     string
@@ -112,7 +112,7 @@ func TestWhoamiOfALoginThatHasEnded(t *testing.T) {
 
 	_, err := whoamiRun{}.do(t)
 
-	require.EqualError(t, err, "your Kosli login has expired. Run `kosli login --host https://kosli.example`")
+	require.EqualError(t, err, "your Kosli login has expired. Run `kosli auth login --host https://kosli.example`")
 }
 
 func TestWhoamiWhenNotLoggedIn(t *testing.T) {
@@ -120,7 +120,7 @@ func TestWhoamiWhenNotLoggedIn(t *testing.T) {
 
 	_, err := whoamiRun{}.do(t)
 
-	require.EqualError(t, err, "not logged in to https://kosli.example. Run `kosli login --host https://kosli.example`")
+	require.EqualError(t, err, "not logged in to https://kosli.example. Run `kosli auth login --host https://kosli.example`")
 }
 
 func TestWhoamiOfAnEntryThatIsNotALogin(t *testing.T) {
@@ -158,13 +158,13 @@ func TestWhoamiRefusesMoreThanOneHost(t *testing.T) {
 
 	_, err := whoamiRun{host: "https://a.example,https://b.example"}.do(t)
 
-	require.EqualError(t, err, "'kosli whoami' shows the login to one host at a time, and --host names 2. "+
+	require.EqualError(t, err, "'kosli auth whoami' shows the login to one host at a time, and --host names 2. "+
 		"Run it once for each host, with --host")
 }
 
-func TestWhoamiIsHiddenAndTakesNoArguments(t *testing.T) {
+func TestWhoamiIsListedAndTakesNoArguments(t *testing.T) {
 	cmd := newWhoamiCmd()
 
-	require.True(t, cmd.Hidden)
+	require.False(t, cmd.Hidden)
 	require.Error(t, cmd.Args(cmd, []string{"extra"}))
 }

@@ -16,7 +16,7 @@ const logoutShortDesc = `Log out of Kosli from the command line.`
 
 const logoutLongDesc = logoutShortDesc + `
 
-The command ends the login that ^kosli login^ made for the host: it asks the host to revoke
+The command ends the login that ^kosli auth login^ made for the host: it asks the host to revoke
 the login, so that it can no longer be refreshed from anywhere, and then removes it from the
 system credentials store.
 
@@ -29,10 +29,10 @@ You log out of one host at a time: the one set with ^--host^, ^KOSLI_HOST^ or
 
 const logoutExample = `
 # log out of Kosli
-kosli logout
+kosli auth logout
 
 # log out of another Kosli host
-kosli logout --host https://app.us.kosli.com
+kosli auth logout --host https://app.us.kosli.com
 `
 
 type logoutOptions struct{}
@@ -44,9 +44,7 @@ func newLogoutCmd() *cobra.Command {
 		Short:   logoutShortDesc,
 		Long:    logoutLongDesc,
 		Example: logoutExample,
-		// Hidden for as long as kosli login is.
-		Hidden: true,
-		Args:   cobra.NoArgs,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer stop()
@@ -57,7 +55,7 @@ func newLogoutCmd() *cobra.Command {
 
 func (o *logoutOptions) run(ctx context.Context) error {
 	if hosts := strings.Split(global.Host, ","); len(hosts) > 1 {
-		return fmt.Errorf("'kosli logout' logs out of one host at a time, and --host names %d. Run it once for each host, with --host", len(hosts))
+		return fmt.Errorf("'kosli auth logout' logs out of one host at a time, and --host names %d. Run it once for each host, with --host", len(hosts))
 	}
 	host := login.HostKey(global.Host)
 	if global.DryRun {

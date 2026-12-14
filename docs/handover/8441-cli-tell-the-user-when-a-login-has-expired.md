@@ -9,7 +9,7 @@
 ## Problem Definition
 
 A stored login lasts a working day at most, so it will end often. When it has, the first command
-of the morning should fail with "Your Kosli login has expired. Run `kosli login`.", not with an
+of the morning should fail with "Your Kosli login has expired. Run `kosli auth login`.", not with an
 error that looks like a permissions problem.
 
 An expired access token is not the end of a login: the CLI refreshes it unseen (#8439). A login
@@ -22,11 +22,11 @@ the person's session at their identity provider is no longer valid (#8434).
 - A server that cannot be reached during a refresh is reported as that, and the stored login is
   kept.
 - A 403 from an org that refuses personal credentials (#8483) passes the server's message on. It
-  is not reported as an expired login, since `kosli login` would not help.
+  is not reported as an expired login, since `kosli auth login` would not help.
 - A rejected `--api-token` or `KOSLI_API_TOKEN` keeps its current message, for the same reason.
 
 **Already in place from #8439** (kosli-dev/cli#1467): a refused refresh stops the command with
-the message, worded "your Kosli login has expired. Run `kosli login`" (lower case, no full stop,
+the message, worded "your Kosli login has expired. Run `kosli auth login`" (lower case, no full stop,
 for the linter), naming `--host` for a host other than the default. See
 [8439's handover](8439-cli-use-the-stored-login-refreshing-it-when-no-api.md).
 
@@ -76,13 +76,13 @@ for the linter), naming `--host` for a host other than the default. See
 - **A 401 to a command that sent the stored login gives the expired-login message, but keeps the
   login stored.** Only a refused refresh shows that a login has ended; a 401 to a fresh access
   token could have other causes, such as the server changing its signing key, after which a refresh
-  would still work. `kosli login` replaces the stored login either way (superseded by: the
+  would still work. `kosli auth login` replaces the stored login either way (superseded by: the
   refresh-and-retry decision below, for the 401 that follows a renewal).
 - **The 401 is recognised where every command's error is reported, not in each command**, so no
   command can forget it. An error a command turns into text before returning it is not recognised.
 - **A 401 to the stored login's access token refreshes the login and sends the request once more.**
   A token rejected before its expiry may be put right by a refresh, and the person should not be
-  sent to `kosli login` for something the CLI can fix. Only when the refresh is refused, or the new
+  sent to `kosli auth login` for something the CLI can fix. Only when the refresh is refused, or the new
   token is rejected too, does the command say the login has expired; the login is removed only in
   the first case, since only a refused refresh shows it has ended.
 - **A rejected token is renewed only when it is the stored login's.** Kosli's HTTP client also sends

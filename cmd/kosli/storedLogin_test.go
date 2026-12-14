@@ -158,7 +158,7 @@ func TestACommandWhoseRefreshIsRefusedSaysTheLoginHasExpired(t *testing.T) {
 	withTokenEndpoint(t, logintest.Refreshing(logintest.OAuthError("invalid_grant")))
 
 	_, err := listEnvironments(t, server.URL, "")
-	require.ErrorContains(t, err, "your Kosli login has expired. Run `kosli login --host "+server.URL+"`")
+	require.ErrorContains(t, err, "your Kosli login has expired. Run `kosli auth login --host "+server.URL+"`")
 	require.Empty(t, server.Authorizations())
 
 	require.NotContains(t, err.Error(), "Usage:", "logging in again is the remedy, not the command's flags")
@@ -168,8 +168,8 @@ func TestACommandWhoseRefreshIsRefusedSaysTheLoginHasExpired(t *testing.T) {
 }
 
 func TestTheExpiredLoginMessageNamesOnlyAHostThatIsNotTheDefault(t *testing.T) {
-	require.EqualError(t, loginExpiredError(defaultHost), "your Kosli login has expired. Run `kosli login`")
-	require.EqualError(t, loginExpiredError("https://app.us.kosli.com/"), "your Kosli login has expired. Run `kosli login --host https://app.us.kosli.com`")
+	require.EqualError(t, loginExpiredError(defaultHost), "your Kosli login has expired. Run `kosli auth login`")
+	require.EqualError(t, loginExpiredError("https://app.us.kosli.com/"), "your Kosli login has expired. Run `kosli auth login --host https://app.us.kosli.com`")
 }
 
 func TestADryRunNeitherReadsNorRefreshesTheStoredLogin(t *testing.T) {
@@ -291,12 +291,12 @@ func TestACommandWhoseRenewedLoginIsAlsoRejectedSaysTheLoginHasExpired(t *testin
 	withTokenEndpoint(t, logintest.Refreshing(logintest.Refreshed))
 
 	err := runListEnvironments(t, server.URL, "")
-	require.ErrorContains(t, err, "your Kosli login has expired. Run `kosli login --host "+server.URL+"`")
+	require.ErrorContains(t, err, "your Kosli login has expired. Run `kosli auth login --host "+server.URL+"`")
 	require.NotContains(t, err.Error(), "Invalid token")
 	require.Len(t, server.Authorizations(), 2, "the request is sent again once only")
 
 	_, err = login.Load(server.URL)
-	require.NoError(t, err, "only a refused refresh shows the login has ended; `kosli login` replaces it")
+	require.NoError(t, err, "only a refused refresh shows the login has ended; `kosli auth login` replaces it")
 }
 
 func TestACommandWhoseRejectedLoginCannotBeRenewedSaysTheLoginHasExpiredAndRemovesIt(t *testing.T) {
@@ -306,7 +306,7 @@ func TestACommandWhoseRejectedLoginCannotBeRenewedSaysTheLoginHasExpiredAndRemov
 	withTokenEndpoint(t, logintest.Refreshing(logintest.OAuthError("invalid_grant")))
 
 	err := runListEnvironments(t, server.URL, "")
-	require.ErrorContains(t, err, "your Kosli login has expired. Run `kosli login --host "+server.URL+"`")
+	require.ErrorContains(t, err, "your Kosli login has expired. Run `kosli auth login --host "+server.URL+"`")
 	require.Len(t, server.Authorizations(), 1)
 
 	_, err = login.Load(server.URL)
@@ -445,7 +445,7 @@ func TestALoginThatEndsPartWayThroughACommandSaysTheLoginHasExpired(t *testing.T
 		time.Sleep(time.Hour)
 		err := getEnvironments(g)
 
-		require.EqualError(t, err, "your Kosli login has expired. Run `kosli login --host "+logintest.Host+"`")
+		require.EqualError(t, err, "your Kosli login has expired. Run `kosli auth login --host "+logintest.Host+"`")
 		require.Len(t, kosli.Authorizations(), 1)
 	})
 }

@@ -7,11 +7,11 @@
 ---
 
 > **Changed on 11 December 2026:** the device flow described here is no longer what a bare
-> `kosli login` does. The default is now the redirect to a local port
+> `kosli auth login` does. The default is now the redirect to a local port
 > ([8442](8442-cli-add-a-browser-redirect-option-to-kosli-login.md)); the device flow is
-> `kosli login --device-code`, and is also what `--no-browser`, a run with no terminal, an SSH
-> session, Linux with no display, and a host without the redirect get. Read "`kosli login`" below
-> as "`kosli login --device-code`".
+> `kosli auth login --device-code`, and is also what `--no-browser`, a run with no terminal, an SSH
+> session, Linux with no display, and a host without the redirect get. Read "`kosli auth login`" below
+> as "`kosli auth login --device-code`".
 
 ## Problem Definition
 
@@ -25,7 +25,7 @@ and the page, waits, and keeps the result in the system credentials store for th
 
 **Acceptance criteria**, from the issue:
 
-- `kosli login` against a local server ends with both tokens stored.
+- `kosli auth login` against a local server ends with both tokens stored.
 - It works when the browser is on a different machine.
 - A cancelled login, an expired code and an unreachable server each end with a clear message.
 - The CLI never polls faster than it was asked to, and slows down when it is told to.
@@ -33,7 +33,7 @@ and the page, waits, and keeps the result in the system credentials store for th
 - Neither token is ever printed or logged.
 
 **Out of scope**, each with an issue of its own in kosli-dev/server: sending the stored token on
-requests and refreshing it (#8439), `kosli logout` and a login status (#8440), and the message for
+requests and refreshing it (#8439), `kosli auth logout` and a login status (#8440), and the message for
 a login that has ended (#8441). No command reads a stored login yet.
 
 **The contract with the server** (kosli-dev/server#8437):
@@ -89,13 +89,13 @@ yet; #8440 needs one, and `internal/security` has no function for it.
 
 - [x] The device flow, over `golang.org/x/oauth2` (`internal/login/device.go`)
 - [x] The per-host store (`internal/login/store.go`)
-- [x] The hidden `kosli login` command (`cmd/kosli/login.go`)
+- [x] The hidden `kosli auth login` command (`cmd/kosli/login.go`)
 - [x] Try it against a server that has the real endpoints: on 2026-12-07, against `make demo`
       built from kosli-dev/server#8642, a login completed and both tokens were stored, and a
       cancelled login stored nothing
-- [ ] Decide when the command stops being hidden, and write its docs page then
+- [x] The command is no longer hidden, as of 14 December 2026 (#1512); its docs page is generated from its help
 - [ ] Use the stored login, and refresh it (kosli-dev/server#8439) (out of scope)
-- [ ] `kosli logout` and a login status (kosli-dev/server#8440) (out of scope)
+- [ ] `kosli auth logout` and a login status (kosli-dev/server#8440) (out of scope)
 - [ ] The message for a login that has ended (kosli-dev/server#8441) (out of scope)
 
 ---
@@ -125,7 +125,7 @@ The CLI cannot complete a login against any Kosli server yet. On kosli-dev/serve
 | Removing expired logins and device codes | Not started: #8480. Not needed for a login to work. |
 | A page to see and revoke CLI logins | Not started: #8435. Not needed for a login to work. |
 
-Until #8437 lands, `kosli login` against a real server ends with "does not offer 'kosli login'"
+Until #8437 lands, `kosli auth login` against a real server ends with "does not offer 'kosli auth login'"
 (the server redirects the POST to its sign-in page). The prototype in #8492 is the only server it
 completes against.
 
@@ -168,9 +168,10 @@ completes against.
 - **Requests go through `kosliClient.HttpClient`**, so `--http-proxy`, the refusal of plain http to
   anything but this machine, usage headers and `--max-api-retries` apply. With `--debug` that
   client logs each request's method and URL and never a body.
-- **Hidden, with no docs page.** `Hidden: true` and no `docgen.DocHiddenAnnotation`: that
-  annotation is for a hidden command that should still be documented.
-- **One host at a time.** A list in `--host` is refused. `kosli login` is also excluded from the
+- **No longer hidden, as of 14 December 2026** (the user's decision, #1512). `kosli auth login`,
+  `kosli auth logout` and `kosli auth whoami` are listed under `kosli auth`, and each gets a
+  generated docs page. Until then they had `Hidden: true` and no `docgen.DocHiddenAnnotation`.
+- **One host at a time.** A list in `--host` is refused. `kosli auth login` is also excluded from the
   run-once-per-host path in `main` (`MultiOpts.runsPerHost`), because that path holds back a
   command's output until it has finished.
 - **A dry run does nothing.** With `KOSLI_API_TOKEN=DRY_RUN` the command says so and stops.
@@ -184,10 +185,10 @@ completes against.
 
 ## Open Questions
 
-- **When does the command stop being hidden?** It is hidden because the feature is unannounced and
-  no released server has the endpoints.
+- ~~**When does the command stop being hidden?**~~ Answered on 14 December 2026: it is shown
+  from #1512 on.
 - **Is there to be a fallback where there is no credentials store?** For example a file readable
-  only by its owner, as `gh` and `docker` do. Without one, `kosli login` does not work on most
+  only by its owner, as `gh` and `docker` do. Without one, `kosli auth login` does not work on most
   headless Linux machines.
 - **How large can the access token grow?** go-keyring refuses about 3000 bytes on macOS and 2560 on
   Windows for the whole entry. The prototype server's token was 663 characters, so there is room,
@@ -202,7 +203,7 @@ completes against.
 
 - [ ] Review the commits on `8438-kosli-login`
 - [ ] Answer the open questions above
-- [ ] Try `kosli login` against a server with kosli-dev/server#8534 and #8437 merged
+- [ ] Try `kosli auth login` against a server with kosli-dev/server#8534 and #8437 merged
 - [ ] When #8437 lands, check the server's answers against the contract: `login_name` in the
       token answer, `verification_uri_complete`, and the paths and `client_id` above
 
@@ -218,7 +219,7 @@ Then, from this repository:
 
 ```bash
 go build -o /tmp/kosli ./cmd/kosli
-/tmp/kosli login --host http://127.0.0.1:5064 --no-browser
+/tmp/kosli auth login --host http://127.0.0.1:5064 --no-browser
 # in another terminal, play the part of the person confirming in the browser:
 curl -X POST http://127.0.0.1:5064/spike/approve -d user_code=<the code shown>
 ```

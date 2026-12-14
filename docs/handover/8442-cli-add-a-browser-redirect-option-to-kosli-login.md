@@ -8,7 +8,7 @@
 
 ## Problem Definition
 
-`kosli login` (#8438) logs a person in with OAuth's device flow: a one-time code to copy, a page to
+`kosli auth login` (#8438) logs a person in with OAuth's device flow: a one-time code to copy, a page to
 type it into, and polling. When the browser and the CLI are on the same computer, a redirect is one
 step shorter: the CLI listens on a port of `127.0.0.1`, opens the browser at the server's authorize
 page with a PKCE challenge and a `state`, and the server sends the browser back to that port with a
@@ -66,9 +66,9 @@ see the first decision below.
 
   | Command | Flow |
   |---|---|
-  | `kosli login` | redirect |
-  | `kosli login --device-code` | device flow |
-  | `kosli login --no-browser` | device flow, printing the code and address and opening nothing |
+  | `kosli auth login` | redirect |
+  | `kosli auth login --device-code` | device flow |
+  | `kosli auth login --no-browser` | device flow, printing the code and address and opening nothing |
 
 - **`--no-browser` selects the device flow.** Someone who cannot have a browser opened is usually
   not at that machine, and a printed redirect address only works on the same computer.
@@ -91,7 +91,7 @@ see the first decision below.
   has been asked of the person at that point.
 - **A redirect login that has started never falls back.** A timeout or a refusal ends the
   command; the timeout and the "could not open a browser" messages name
-  `kosli login --device-code`, as does a hint printed with the address every time.
+  `kosli auth login --device-code`, as does a hint printed with the address every time.
 - **The redirect address is `http://127.0.0.1:<port>/callback`**, on a free port, bound to
   `127.0.0.1` only (not `localhost`, which may resolve elsewhere). The same string goes in the swap.
 - **Endpoints are discovered** from `<host>/.well-known/oauth-authorization-server`, fetched once
@@ -109,7 +109,7 @@ see the first decision below.
   - A missing or unusable `authorization_endpoint`, or no `S256` in
     `code_challenge_methods_supported`, is the temporary fall back to the device flow above. A
     missing `device_authorization_endpoint` has no fallback to a fixed path: the host "does not
-    offer 'kosli login'".
+    offer 'kosli auth login'".
 - **The token and revocation endpoints are still fixed** (`/oauth/token`, `/oauth/revoke`). Refresh
   runs inside ordinary commands, so discovering them needs a caching decision: open question below.
 - **`golang.org/x/oauth2` does the client side** (`AuthCodeURL` with `S256ChallengeOption`,
@@ -142,7 +142,7 @@ see the first decision below.
   once per access token's lifetime, about 15 minutes) would need either a fetch each time, which
   adds a way for an ordinary command to fail, or the two addresses kept in the stored login, which
   needs a rule for logins stored before the change and for an address that has moved. Revocation is
-  one request per `kosli logout`. Both carry the refresh token, so the same-origin rule should
+  one request per `kosli auth logout`. Both carry the refresh token, so the same-origin rule should
   apply.
 - **What else is a remote session?** Not detected today: a container or dev container, WSL (where
   `DISPLAY` may be unset but a Windows browser can be opened), GitHub Codespaces and other remote
@@ -156,7 +156,7 @@ see the first decision below.
 
 ## Next Steps
 
-- [ ] Run `kosli login` against `make demo` of the server branch `8431-authorization-code-pkce`
+- [ ] Run `kosli auth login` against `make demo` of the server branch `8431-authorization-code-pkce`
       (the server handover's slice 7) in a real browser: authorize, Cancel, a reloaded tab, a
       sign-in on the way, and the real keychain
 - [ ] Run `make test_integration`; only the login package and the login command tests have been

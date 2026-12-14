@@ -8,7 +8,7 @@
 
 ## Problem Definition
 
-`kosli login` (#8438, merged in kosli-dev/cli#1461) stores a login per host in the system
+`kosli auth login` (#8438, merged in kosli-dev/cli#1461) stores a login per host in the system
 credentials store, but nothing uses it yet. When a command needs to authenticate and no API token
 has been supplied, it should use the stored login for the host being called. See
 [8438's handover](8438-cli-add-kosli-login-using-the-device-flow.md) for the stored entry's shape.
@@ -33,14 +33,14 @@ the race uses the newer stored login and never writes its own stale copy over it
 
 **Done when**
 
-- After `kosli login`, `kosli list environments --org <org>` works with no token configured, for
+- After `kosli auth login`, `kosli list environments --org <org>` works with no token configured, for
   each org the person belongs to.
 - It still works after the access token has expired, without the person doing anything.
 - With `KOSLI_API_TOKEN` set, the stored login is ignored.
 - Ten commands started at once, with an expired access token, all succeed, and the login still
   works afterwards.
 - When the refresh is refused, the command stops with the message #8441 defines ("Your Kosli login
-  has expired. Run `kosli login`.").
+  has expired. Run `kosli auth login`.").
 
 ---
 
@@ -82,7 +82,7 @@ the race uses the newer stored login and never writes its own stale copy over it
 - **A refreshed login that cannot be stored is an error of its own**, not "no credentials store".
   The old refresh token is spent by then, so the login has ended, and the person has to be told
   why rather than see "--api-token is not set".
-- **`kosli login` saves under the same host lock as a refresh**, so a refresh under way cannot
+- **`kosli auth login` saves under the same host lock as a refresh**, so a refresh under way cannot
   write the previous account's login back over a new one. Where no lock can be taken, that race
   remains, but only within the duration of one refresh.
 - **Refresh with a minute to spare**, so that a token does not run out while a command is using
@@ -97,8 +97,8 @@ the race uses the newer stored login and never writes its own stale copy over it
 - **A command that lost the race never writes to the store.** On `invalid_grant` it reads the store
   again and uses a newer login if one is there and still good; otherwise the login has ended.
 - **The ended-login message is #8441's, in lower case and with no full stop**, to satisfy the
-  linter's rules for error strings: "your Kosli login has expired. Run `kosli login`". A host other
-  than the default is named with `--host`, because a bare `kosli login` would log in to the
+  linter's rules for error strings: "your Kosli login has expired. Run `kosli auth login`". A host other
+  than the default is named with `--host`, because a bare `kosli auth login` would log in to the
   default one.
 - **Removing the stored login when the refresh is refused is left to #8441**, which asks for it;
   `internal/security` still has no delete.
@@ -113,8 +113,8 @@ the race uses the newer stored login and never writes its own stale copy over it
 - **The expired-login error is followed by the command's usage line**, because the 116 call sites
   of the token check turn the error into a string and append usage. Worth changing in #8441,
   which owns the message.
-- **`--api-token`'s help says nothing about `kosli login`.** Left alone while `kosli login` is
-  hidden.
+- **`--api-token`'s help says nothing about `kosli auth login`.** Left alone while `kosli auth login` was
+  hidden; it is shown from #1512 on, so this is now worth doing.
 
 ---
 

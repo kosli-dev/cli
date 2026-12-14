@@ -31,7 +31,7 @@ copy or type. The command gives up if you have not approved within five minutes.
 That only works when the browser is on the computer the command runs on. With
 ^--device-code^ the command shows a one-time code and the address of a page on the Kosli
 host instead. Open the page in a browser on any device, type the code into the page, and
-approve the login. Only type a code that ^kosli login^ showed you yourself. At a terminal
+approve the login. Only type a code that ^kosli auth login^ showed you yourself. At a terminal
 the command offers to open the page for you; with ^--no-browser^ it uses a one-time code
 and only prints the address.
 
@@ -53,24 +53,24 @@ You log in to one host at a time: the one set with ^--host^, ^KOSLI_HOST^ or
 
 const loginExample = `
 # log in to Kosli, in the browser on this computer
-kosli login
+kosli auth login
 
 # log in to another Kosli host
-kosli login --host https://app.us.kosli.com
+kosli auth login --host https://app.us.kosli.com
 
 # log in with a one-time code, when your browser is on another computer
-kosli login --device-code
+kosli auth login --device-code
 
 # log in from a machine with no browser, such as one reached over SSH
-kosli login --no-browser
+kosli auth login --no-browser
 
 # log in for two hours only
-kosli login --duration 2h
+kosli auth login --duration 2h
 `
 
 const loginUseAnAPIToken = "use an API token instead (--api-token or KOSLI_API_TOKEN)"
 
-// The edges of kosli login that reach outside the process. They are variables
+// The edges of kosli auth login that reach outside the process. They are variables
 // so that tests can stand in for the Kosli server, the browser, the terminal
 // and the session the command runs in.
 var (
@@ -106,10 +106,7 @@ func newLoginCmd(out io.Writer) *cobra.Command {
 		Short:   loginShortDesc,
 		Long:    loginLongDesc,
 		Example: loginExample,
-		// Hidden until short-lived tokens are announced. It has no
-		// docgen.DocHiddenAnnotation, so no docs page is generated for it either.
-		Hidden: true,
-		Args:   cobra.NoArgs,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer stop()
@@ -126,7 +123,7 @@ func newLoginCmd(out io.Writer) *cobra.Command {
 
 func (o *loginOptions) run(ctx context.Context, in io.Reader) error {
 	if hosts := strings.Split(global.Host, ","); len(hosts) > 1 {
-		return fmt.Errorf("'kosli login' logs in to one host at a time, and --host names %d. Run it once for each host, with --host", len(hosts))
+		return fmt.Errorf("'kosli auth login' logs in to one host at a time, and --host names %d. Run it once for each host, with --host", len(hosts))
 	}
 	// Checked here, as the server tells a login by redirect of a length it
 	// refuses only in the browser.
@@ -140,7 +137,7 @@ func (o *loginOptions) run(ctx context.Context, in io.Reader) error {
 	}
 	// Checked first, so that nobody confirms a login that cannot then be kept.
 	if err := login.CheckStore(host); err != nil {
-		return fmt.Errorf("%w. 'kosli login' keeps the login there; %s", err, loginUseAnAPIToken)
+		return fmt.Errorf("%w. 'kosli auth login' keeps the login there; %s", err, loginUseAnAPIToken)
 	}
 
 	confirmed, err := o.confirm(ctx, login.NewFlow(host, loginHTTPClient()).Lasting(o.duration), host, in)
@@ -246,7 +243,7 @@ func confirmWithCode(ctx context.Context, flow *login.Flow, host string, in io.R
 	return confirmed, nil
 }
 
-const loginUseADeviceCode = "run 'kosli login --device-code'"
+const loginUseADeviceCode = "run 'kosli auth login --device-code'"
 
 // confirmByRedirect has the person confirm the login on a page that sends
 // their browser back to redirect, a port of this computer, so there is no
@@ -268,7 +265,7 @@ func confirmByRedirect(ctx context.Context, flow *login.Flow, host string, redir
 		// A request the server will not redirect, for an address or a client
 		// it does not accept, is answered in the browser alone and ends here
 		// too, so the other way to log in is named.
-		return nil, fmt.Errorf("%w: 'kosli login' waited %s. Nothing was stored. "+
+		return nil, fmt.Errorf("%w: 'kosli auth login' waited %s. Nothing was stored. "+
 			"Run it again, or %s to confirm with a one-time code instead", err, loginRedirectWait, loginUseADeviceCode)
 	}
 	if err != nil {
@@ -305,7 +302,7 @@ func loginNotStarted(err error) error {
 // loginNotCompleted words a login that got a code and then did not finish.
 func loginNotCompleted(err error) error {
 	if errors.Is(err, login.ErrExpired) {
-		return fmt.Errorf("%w. Run 'kosli login' again for a new code", err)
+		return fmt.Errorf("%w. Run 'kosli auth login' again for a new code", err)
 	}
 	return fmt.Errorf("%w. Nothing was stored", err)
 }

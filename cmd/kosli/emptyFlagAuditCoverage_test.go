@@ -34,12 +34,12 @@ const auditGlobalsOn = "archive flow"
 
 // auditCoverageExempt lists commands the audit is not expected to cover.
 // `docs` generates this repository's documentation and is not something a
-// customer runs. `help` is cobra's own. `login` waits for a person to confirm a
+// customer runs. `help` is cobra's own. `auth login` waits for a person to confirm a
 // code in a browser, which the audit cannot do, and its only flag is a boolean.
 var auditCoverageExempt = map[string]bool{
-	"docs":  true,
-	"help":  true,
-	"login": true,
+	"docs":       true,
+	"help":       true,
+	"auth login": true,
 }
 
 // localFlags returns the flags a command declares itself, hidden ones included,

@@ -37,7 +37,7 @@ type UnreadableError struct {
 }
 
 func (e *UnreadableError) Error() string {
-	return fmt.Sprintf("the login stored for %s cannot be read; run 'kosli login' again", e.Host)
+	return fmt.Sprintf("the login stored for %s cannot be read; run 'kosli auth login' again", e.Host)
 }
 
 // HostKey is the form of host that logins are stored under: the scheme and

@@ -21,7 +21,7 @@ func authorizing() url.Values {
 	return url.Values{"code": {logintest.AuthorizationCode}}
 }
 
-// atATerminal is a run of kosli login as a person at their own computer
+// atATerminal is a run of kosli auth login as a person at their own computer
 // makes it: at a terminal, with a browser that does what browser says.
 func atATerminal(server *logintest.Server, browser url.Values) loginRun {
 	return loginRun{server: server, terminal: true, browser: browser}
@@ -47,7 +47,7 @@ func TestLoginOpensTheBrowserAndStoresTheLoginWithNothingToType(t *testing.T) {
 	require.Equal(t, `Opening this address in your browser, to log in to https://kosli.example:
 `+result.opened[0]+`
 If no browser opens, open the address yourself in a browser on this computer.
-If your browser is on another computer, stop this and run 'kosli login --device-code'.
+If your browser is on another computer, stop this and run 'kosli auth login --device-code'.
 
 Waiting for you to confirm...
 Logged in as jane@example.com.
@@ -285,7 +285,7 @@ func TestLoginOnAHostWhoseMetadataCannotBeReadEndsAsTheOneTimeCodeLoginDoes(t *t
 	}{
 		"a server with no metadata": {
 			metadata: logintest.NoMetadata,
-			want:     "https://kosli.example does not offer 'kosli login'. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
+			want:     "https://kosli.example does not offer 'kosli auth login'. Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)",
 		},
 		"a server that cannot be reached": {
 			metadata: logintest.Unreachable("dial tcp: lookup kosli.example: no such host"),
@@ -322,7 +322,7 @@ func TestLoginCarriesOnWhenNoBrowserCanBeOpenedForTheRedirect(t *testing.T) {
 
 	require.NoError(t, result.err)
 	require.Contains(t, result.output,
-		"Could not open a browser here. Open the address yourself in a browser on this computer, or stop this and run 'kosli login --device-code'.\n")
+		"Could not open a browser here. Open the address yourself in a browser on this computer, or stop this and run 'kosli auth login --device-code'.\n")
 	require.Contains(t, result.output, "Logged in as jane@example.com.")
 }
 
@@ -432,8 +432,8 @@ func TestLoginThatSawOnlyARedirectWithAnotherStateSaysSoAndStoresNothing(t *test
 
 	require.EqualError(t, result.err,
 		"the browser did not come back with a login in time, and a redirect with a 'state' that is not this login's was refused: "+
-			"'kosli login' waited 300ms. Nothing was stored. "+
-			"Run it again, or run 'kosli login --device-code' to confirm with a one-time code instead")
+			"'kosli auth login' waited 300ms. Nothing was stored. "+
+			"Run it again, or run 'kosli auth login --device-code' to confirm with a one-time code instead")
 	require.Empty(t, server.TokenForms())
 	require.Empty(t, server.DeviceForms())
 	requireNothingStored(t, logintest.Host)
@@ -450,7 +450,7 @@ func TestLoginNeverSendsTheBrowserToAnotherHostNorFallsBackToACode(t *testing.T)
 	result := atATerminal(server, authorizing()).do(t, t.Context())
 
 	require.EqualError(t, result.err,
-		"https://kosli.example does not offer 'kosli login' itself: its metadata sends a login to https://other.example, which is another address. "+
+		"https://kosli.example does not offer 'kosli auth login' itself: its metadata sends a login to https://other.example, which is another address. "+
 			"Check --host, or use an API token (--api-token or KOSLI_API_TOKEN)")
 	require.Empty(t, result.opened)
 	require.Empty(t, result.output)
@@ -467,8 +467,8 @@ func TestLoginGivesUpWhenTheBrowserNeverComesBack(t *testing.T) {
 	result := run.do(t, t.Context())
 
 	require.EqualError(t, result.err,
-		"the browser did not come back with a login in time: 'kosli login' waited 50ms. Nothing was stored. "+
-			"Run it again, or run 'kosli login --device-code' to confirm with a one-time code instead")
+		"the browser did not come back with a login in time: 'kosli auth login' waited 50ms. Nothing was stored. "+
+			"Run it again, or run 'kosli auth login --device-code' to confirm with a one-time code instead")
 	require.Contains(t, result.output, "Waiting for you to confirm...")
 	require.Empty(t, server.TokenForms())
 	require.Empty(t, server.DeviceForms())
@@ -506,13 +506,13 @@ func TestLoginHelpDescribesBothWaysToLogIn(t *testing.T) {
 	runTestCmd(t, []cmdTestCase{
 		{
 			name:        "the default is the browser on this computer",
-			cmd:         "login --help",
-			goldenRegex: `(?s)opens a page on the Kosli host in your browser.*kosli login --device-code.*--device-code\s+\[optional\] Log in with a one-time code.*--no-browser\s+\[optional\] Open no browser`,
+			cmd:         "auth login --help",
+			goldenRegex: `(?s)opens a page on the Kosli host in your browser.*kosli auth login --device-code.*--device-code\s+\[optional\] Log in with a one-time code.*--no-browser\s+\[optional\] Open no browser`,
 		},
 		{
 			name:        "there is no --web",
 			wantError:   true,
-			cmd:         "login --web",
+			cmd:         "auth login --web",
 			goldenRegex: `unknown flag: --web`,
 		},
 	})

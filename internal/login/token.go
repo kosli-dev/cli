@@ -35,7 +35,7 @@ func Token(ctx context.Context, host string, client *http.Client) (string, error
 // last login in memory, and reads the store again, refreshing the login as
 // Token does, only once that login's access token is about to expire, so that
 // a command sending many requests reads the store once in each token's
-// lifetime. So a command that is running when 'kosli logout' removes the login
+// lifetime. So a command that is running when 'kosli auth logout' removes the login
 // goes on with the token it holds until that token is about to expire, as the
 // host still accepts it.
 type Source struct {
