@@ -36,6 +36,10 @@ func (suite *RequestsTestSuite) SetupSuite() {
 		Reply(201).
 		BodyString(`{"sha": "8b4fd747df6882b897aa514af7b40571a7508cc78a8d48ae2c12f9f4bcb1598f","name": "artifact"}`)
 	suite.fakeService.NewHandler().
+		Get("/environments/").
+		Reply(200).
+		BodyString(`[{"name": "aws-prod"}]`)
+	suite.fakeService.NewHandler().
 		Put("/accepted/").
 		Reply(202).
 		BodyString(`{"status": "pending"}`)
@@ -298,12 +302,12 @@ func (suite *RequestsTestSuite) TestDo() {
 		expectedBody     string
 	}{
 		{
-			name: "GET request to cyber-dojo with fake password",
+			name: "GET request returns the response body",
 			params: &RequestParams{
-				Method:   http.MethodGet,
-				URL:      "https://app.kosli.com/api/v2/environments/cyber-dojo",
-				Password: "secret",
+				Method: http.MethodGet,
+				URL:    suite.fakeService.ResolveURL("/environments/"),
 			},
+			expectedBody: `[{"name": "aws-prod"}]`,
 		},
 		{
 			name: "PUT request to fake server",
@@ -501,9 +505,8 @@ func (suite *RequestsTestSuite) TestDebugPayloadOutput() {
 			name: "PUT request with debug logs payload",
 			params: &RequestParams{
 				Method: http.MethodPut,
-				URL:    "http://localhost:8001/api/v2/environments/docs-cmd-test-user-shared",
+				URL:    suite.fakeService.ResolveURL("/artifacts/1"),
 				DryRun: false,
-				Token:  "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpZCI6ImNkNzg4OTg5In0.e8i_lA_QrEhFncb05Xw6E_tkCHU9QfcY4OLTVUCHffY",
 				Payload: struct {
 					Name              string `json:"name"`
 					Type              string `json:"type"`
@@ -523,13 +526,13 @@ func (suite *RequestsTestSuite) TestDebugPayloadOutput() {
 			// command sends - which is how the empty-flag audit learns which
 			// payload field a flag controls - a URL alone does not say whether
 			// it was written to with a PUT or a POST.
-			expectedLog: "############### PAYLOAD ###############\npayload sent to: PUT http://localhost:8001/api/v2/environments/docs-cmd-test-user-shared\nthis is the payload being sent: \n {\n    \"name\": \"test-environment\",\n    \"type\": \"K8S\",\n    \"description\": \"test-environment\",\n    \"include_scaling\": true,\n    \"require_provenance\": true\n}\n",
+			expectedLog: "############### PAYLOAD ###############\npayload sent to: PUT " + suite.fakeService.ResolveURL("/artifacts/1") + "\nthis is the payload being sent: \n {\n    \"name\": \"test-environment\",\n    \"type\": \"K8S\",\n    \"description\": \"test-environment\",\n    \"include_scaling\": true,\n    \"require_provenance\": true\n}\n",
 		},
 		{
 			name: "GET request with debug does not log non-existent payload",
 			params: &RequestParams{
 				Method: http.MethodGet,
-				URL:    "https://app.kosli.com/api/v2/environments/cyber-dojo",
+				URL:    suite.fakeService.ResolveURL("/environments/"),
 				DryRun: false,
 			},
 		},
