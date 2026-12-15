@@ -33,6 +33,6 @@ This repository is a tool you download and run yourself. If you find a vulnerabi
 
 There is no bug bounty for this repository, and reports about it don't qualify for a payment.
 
-Kosli does run a paid bug bounty for the platform and for www.kosli.com. The scope, rates and conditions are at <https://www.kosli.com/vulnerability-disclosure>. A platform finding posted in public, here or anywhere else, does not qualify.
+Kosli runs a paid bug bounty for the platform, but only for its paying customers testing their own Kosli orgs. Who can test, the scope, rates and conditions are at <https://www.kosli.com/vulnerability-disclosure>. A platform finding posted in public, here or anywhere else, does not qualify.
 
 Reports about this repository are still welcome, and we would rather hear about a problem than not.
