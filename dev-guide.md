@@ -1,4 +1,5 @@
 [![codecov](https://codecov.io/gh/kosli-dev/cli/branch/main/graph/badge.svg?token=Z4Y53XIOKJ)](https://codecov.io/gh/kosli-dev/cli)
+![Static Badge](https://img.shields.io/badge/provenance-blue?style=plastic)
 
 # Kosli Reporter
 
