@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/kosli-dev/cli/internal/security"
 	"github.com/spf13/cobra"
@@ -34,10 +35,14 @@ with --config-file or KOSLI_CONFIG_FILE.
 You can configure global Kosli flags (the ones that apply to all/most commands) using their dedicated
 convenience flags (e.g. --org). 
 
-API tokens are stored in the suitable credentials manager on your machine. 
+The API token is stored encrypted in the config file, whether it is given with --api-token or with
+--set API-TOKEN=value. Its encryption key is kept in the credentials manager on your machine.
 
 Other Kosli flags can be configured using the --set flag which takes a comma-separated list of key=value pairs.
 Keys correspond to the specific flag name, capitalized. For instance: --flow would be set using --set FLOW=value
+Any other value given with --set is stored as given, in plain text.
+
+The config file is made readable by your user only each time this command writes it.
 `
 
 const configExample = `
@@ -94,23 +99,22 @@ func (o *configOptions) run() error {
 	permissions := os.FileMode(0600)
 
 	if _, err := os.Stat(path); os.IsNotExist(err) {
-		file, err := os.Create(path)
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, permissions)
 		if err != nil {
 			return fmt.Errorf("setting default config failed. Error creating file: %s", err)
 		}
-		defer func() {
-			if err := file.Close(); err != nil {
-				logger.Warn("failed to close config file %s: %v", path, err)
-			}
-		}()
-
-		if err := file.Chmod(permissions); err != nil {
-			return fmt.Errorf("setting default config failed. Error setting file permissions: %s", err)
+		if err := file.Close(); err != nil {
+			logger.Warn("failed to close config file %s: %v", path, err)
 		}
-
 		logger.Debug("default config file created successfully with permissions: %s", permissions)
 	} else if err != nil {
 		return fmt.Errorf("setting default config failed. Error checking file status: %s", err)
+	}
+
+	// A file made by hand or by another tool keeps the mode it was made with,
+	// and viper writes into it without changing that mode.
+	if err := os.Chmod(path, permissions); err != nil {
+		return fmt.Errorf("setting default config failed. Error setting file permissions: %s", err)
 	}
 
 	viper.SetConfigName(configFileName)
@@ -138,19 +142,21 @@ func (o *configOptions) run() error {
 	viper.Set("dry-run", global.DryRun)
 
 	if global.ApiToken != "" {
-		key, err := apiTokenEncryptionKey()
+		encrypted, err := encryptedAPIToken(global.ApiToken)
 		if err != nil {
 			return err
 		}
-
-		encryptedTokenBytes, err := security.AESEncrypt(global.ApiToken, key)
-		if err != nil {
-			return err
-		}
-		viper.Set("api-token", string(encryptedTokenBytes))
+		viper.Set("api-token", encrypted)
 	}
 
 	for key, value := range o.setKeys {
+		if strings.EqualFold(key, "api-token") {
+			encrypted, err := encryptedAPIToken(value)
+			if err != nil {
+				return err
+			}
+			value = encrypted
+		}
 		viper.Set(key, value)
 	}
 
@@ -164,6 +170,19 @@ func (o *configOptions) run() error {
 
 	logger.Info("default config file [%s] updated successfully.", path)
 	return nil
+}
+
+// encryptedAPIToken returns the token as the config file stores it.
+func encryptedAPIToken(token string) (string, error) {
+	key, err := apiTokenEncryptionKey()
+	if err != nil {
+		return "", err
+	}
+	encrypted, err := security.AESEncrypt(token, key)
+	if err != nil {
+		return "", err
+	}
+	return string(encrypted), nil
 }
 
 // apiTokenEncryptionKey returns the key that encrypts the API token in the

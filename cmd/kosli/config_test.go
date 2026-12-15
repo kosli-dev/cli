@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -186,6 +187,46 @@ func (suite *ConfigCommandTestSuite) TestConfigFailsOnUnreadableEncryptionKey() 
 
 	require.Error(suite.T(), err)
 	require.Equal(suite.T(), "Error: failed to get AES encryption key: the stored encryption key cannot be read\n", output)
+}
+
+func (suite *ConfigCommandTestSuite) TestConfigMakesAnExistingFilePrivate() {
+	if runtime.GOOS == "windows" {
+		suite.T().Skip("file modes do not carry access rights on Windows")
+	}
+	suite.useTmpConfigFile()
+	require.NoError(suite.T(), os.WriteFile(suite.tmpConfigFilePath, []byte("org: foo\n"), 0644))
+	require.NoError(suite.T(), os.Chmod(suite.tmpConfigFilePath, 0644))
+
+	_, output, _, _, err := executeCommandC("config --set flow=bar")
+	require.NoError(suite.T(), err, output)
+
+	info, err := os.Stat(suite.tmpConfigFilePath)
+	require.NoError(suite.T(), err)
+	require.Equal(suite.T(), os.FileMode(0600), info.Mode().Perm())
+}
+
+func (suite *ConfigCommandTestSuite) TestConfigEncryptsATokenGivenWithSet() {
+	for _, key := range []string{"api-token", "API-TOKEN"} {
+		suite.Run(key, func() {
+			suite.useTmpConfigFile()
+			require.NoError(suite.T(), os.RemoveAll(suite.tmpConfigFilePath))
+
+			_, output, _, _, err := executeCommandC("config --set " + key + "=top-secret")
+			require.NoError(suite.T(), err, output)
+
+			stored, err := os.ReadFile(suite.tmpConfigFilePath)
+			require.NoError(suite.T(), err)
+			require.NotContains(suite.T(), string(stored), "top-secret")
+			require.Equal(suite.T(), "Bearer top-secret", suite.tokenSent())
+		})
+	}
+}
+
+func (suite *ConfigCommandTestSuite) TestConfigHelpSaysHowValuesAreStored() {
+	_, output, _, _, err := executeCommandC("config --help")
+	require.NoError(suite.T(), err)
+	require.Contains(suite.T(), output, "readable by your user only")
+	require.Contains(suite.T(), output, "stored as given")
 }
 
 // In order for 'go test' to run this suite, we need to create
