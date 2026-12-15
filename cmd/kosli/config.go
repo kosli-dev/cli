@@ -86,7 +86,27 @@ func newConfigCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
+// checkSetAPIToken refuses a --set api-token that is empty, or that comes with
+// a typed --api-token.
+func (o *configOptions) checkSetAPIToken() error {
+	for key, value := range o.setKeys {
+		if !strings.EqualFold(key, "api-token") {
+			continue
+		}
+		if value == "" {
+			return errors.New("--set api-token was given an empty value: use --unset api-token to remove the token")
+		}
+		if global.ApiToken != "" && !flagCameFromConfig("api-token") {
+			return errors.New("the API token was given with both --api-token and --set api-token: use one of them")
+		}
+	}
+	return nil
+}
+
 func (o *configOptions) run() error {
+	if err := o.checkSetAPIToken(); err != nil {
+		return err
+	}
 	path := defaultConfigFilePathFunc()
 	// An empty path means no home directory could be resolved. Continuing would
 	// write the config into the current working directory, which is never where

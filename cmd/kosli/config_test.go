@@ -222,6 +222,47 @@ func (suite *ConfigCommandTestSuite) TestConfigEncryptsATokenGivenWithSet() {
 	}
 }
 
+func (suite *ConfigCommandTestSuite) TestConfigStoresNoTokenGivenWithSetWhenItCannotEncrypt() {
+	suite.useTmpConfigFile()
+	suite.storeKey("not-a-key")
+
+	_, output, _, _, err := executeCommandC("config --set api-token=top-secret")
+
+	require.Error(suite.T(), err)
+	require.Equal(suite.T(), "Error: failed to get AES encryption key: the stored encryption key cannot be read\n", output)
+	stored, err := os.ReadFile(suite.tmpConfigFilePath)
+	require.NoError(suite.T(), err)
+	require.NotContains(suite.T(), string(stored), "top-secret")
+}
+
+func (suite *ConfigCommandTestSuite) TestConfigRefusesATokenGivenTwice() {
+	suite.useTmpConfigFile()
+
+	_, output, _, _, err := executeCommandC("config --api-token one --set api-token=two")
+
+	require.Error(suite.T(), err)
+	require.Equal(suite.T(), "Error: the API token was given with both --api-token and --set api-token: use one of them\n", output)
+}
+
+func (suite *ConfigCommandTestSuite) TestConfigReplacesAStoredTokenGivenWithSet() {
+	suite.useTmpConfigFile()
+	suite.configureToken("one")
+
+	_, output, _, _, err := executeCommandC("config --set api-token=two")
+
+	require.NoError(suite.T(), err, output)
+	require.Equal(suite.T(), "Bearer two", suite.tokenSent())
+}
+
+func (suite *ConfigCommandTestSuite) TestConfigRefusesAnEmptyTokenGivenWithSet() {
+	suite.useTmpConfigFile()
+
+	_, output, _, _, err := executeCommandC("config --set api-token=")
+
+	require.Error(suite.T(), err)
+	require.Equal(suite.T(), "Error: --set api-token was given an empty value: use --unset api-token to remove the token\n", output)
+}
+
 func (suite *ConfigCommandTestSuite) TestConfigHelpSaysHowValuesAreStored() {
 	_, output, _, _, err := executeCommandC("config --help")
 	require.NoError(suite.T(), err)
