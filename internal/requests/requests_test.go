@@ -302,11 +302,10 @@ func (suite *RequestsTestSuite) TestDo() {
 		expectedBody     string
 	}{
 		{
-			name: "GET request with a password",
+			name: "GET request returns the response body",
 			params: &RequestParams{
-				Method:   http.MethodGet,
-				URL:      suite.fakeService.ResolveURL("/environments/"),
-				Password: "secret",
+				Method: http.MethodGet,
+				URL:    suite.fakeService.ResolveURL("/environments/"),
 			},
 			expectedBody: `[{"name": "aws-prod"}]`,
 		},
