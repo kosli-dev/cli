@@ -1019,12 +1019,14 @@
  "snapshot path": {
   "dry-run": "bool",
   "exclude": "stringSlice",
+  "generic": "bool",
   "name": "string",
   "path": "string",
   "watch": "bool"
  },
  "snapshot paths": {
   "dry-run": "bool",
+  "generic": "bool",
   "paths-file": "string",
   "watch": "bool"
  },

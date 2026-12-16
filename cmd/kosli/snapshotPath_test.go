@@ -64,6 +64,38 @@ func (suite *SnapshotPathTestSuite) TestSnapshotPathCmd() {
 
 }
 
+// The generic report of the path a typed report has just recorded, with the same
+// excludes, has the same fingerprint, so the server records no second snapshot.
+func (suite *SnapshotPathTestSuite) TestSnapshotPathGenericCmdAfterTypedAddsNoSnapshot() {
+	envName := "snapshot-path-generic-after-typed-env"
+	CreateEnv(global.Org, envName, "server", suite.T())
+	pathArgs := `--path testdata/server --name foo --exclude app.app,"**/logs.txt"`
+
+	tests := []cmdTestCase{
+		{
+			name:   "snapshot path records the path",
+			cmd:    fmt.Sprintf(`snapshot path %s %s %s`, pathArgs, envName, suite.defaultKosliArguments),
+			golden: "[1] artifacts were reported to environment " + envName + "\n",
+		},
+		{
+			name:   "snapshot path --generic reports the same path",
+			cmd:    fmt.Sprintf(`snapshot path %s %s %s --generic`, pathArgs, envName, suite.defaultKosliArguments),
+			golden: "[1] workloads were reported to environment " + envName + "\n",
+		},
+		{
+			wantError: true,
+			name:      "the environment has only the typed report's snapshot",
+			cmd:       fmt.Sprintf(`get snapshot %s#2 %s`, envName, suite.defaultKosliArguments),
+			golden: "Error: Org: 'docs-cmd-test-user'. Snapshot '" + envName + "#2' resolves to '" +
+				envName + "#2'. len(snapshots) == 1. Indexes are 1-based\n",
+		},
+	}
+
+	for _, t := range tests {
+		runTestCmd(suite.T(), []cmdTestCase{t})
+	}
+}
+
 // In order for 'go test' to run this suite, we need to create
 // a normal test function and pass our suite to suite.Run
 func TestSnapshotPathTestSuite(t *testing.T) {

@@ -53,6 +53,7 @@ kosli snapshot paths yourEnvironmentName \
 type snapshotPathsOptions struct {
 	pathSpecFile string
 	watch        bool
+	generic      bool
 }
 
 func newSnapshotPathsCmd(out io.Writer) *cobra.Command {
@@ -79,6 +80,7 @@ func newSnapshotPathsCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringVar(&o.pathSpecFile, "paths-file", "", pathsSpecFileFlag)
 	cmd.Flags().BoolVar(&o.watch, "watch", false, pathsWatchFlag)
 	addDryRunFlag(cmd)
+	addGenericFlag(cmd, &o.generic)
 
 	if err := RequireFlags(cmd, []string{"paths-file"}); err != nil {
 		logger.Error("failed to configure required flags: %v", err)
@@ -88,6 +90,9 @@ func newSnapshotPathsCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *snapshotPathsOptions) run(args []string) error {
+	if o.generic {
+		return o.runGeneric(args)
+	}
 	envName := args[0]
 
 	// load path spec from file
