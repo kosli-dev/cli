@@ -58,7 +58,11 @@ func reportArtifactsGeneric(reporter *snapshotReporter, ps *server.PathsSpec, en
 		if err != nil {
 			return nil, "", err
 		}
-		workloads := server.PathsWorkloads(ps, artifacts, hostname)
+		cwd, err := os.Getwd()
+		if err != nil {
+			return nil, "", err
+		}
+		workloads := server.PathsWorkloads(ps, artifacts, hostname, cwd)
 		reported := fmt.Sprintf("[%d] workloads were reported to environment %s", len(workloads), envName)
 		return envreport.FullReport(workloads), reported, nil
 	})
