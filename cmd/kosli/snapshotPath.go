@@ -45,6 +45,7 @@ type snapshotPathOptions struct {
 	artifactName string
 	exclude      []string
 	watch        bool
+	generic      bool
 }
 
 func newSnapshotPathCmd(out io.Writer) *cobra.Command {
@@ -73,6 +74,7 @@ func newSnapshotPathCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringSliceVarP(&o.exclude, "exclude", "x", []string{}, snapshotPathExcludeFlag)
 	cmd.Flags().BoolVar(&o.watch, "watch", false, pathsWatchFlag)
 	addDryRunFlag(cmd)
+	addGenericFlag(cmd, &o.generic)
 
 	if err := RequireFlags(cmd, []string{"path", "name"}); err != nil {
 		logger.Error("failed to configure required flags: %v", err)
@@ -82,6 +84,9 @@ func newSnapshotPathCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *snapshotPathOptions) run(args []string) error {
+	if o.generic {
+		return o.runGeneric(args)
+	}
 	envName := args[0]
 
 	// load path spec from flags

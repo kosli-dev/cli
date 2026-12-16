@@ -73,6 +73,63 @@ func (suite *SnapshotPathsTestSuite) TestSnapshotPathsCmd() {
 
 }
 
+// The server stores the named path a generic report sends as one artifact named by the spec.
+func (suite *SnapshotPathsTestSuite) TestSnapshotPathsGenericCmd() {
+	envName := "snapshot-paths-generic-only-env"
+	CreateEnv(global.Org, envName, "server", suite.T())
+
+	tests := []cmdTestCase{
+		{
+			name:   "snapshot paths --generic reports the named path as one workload",
+			cmd:    fmt.Sprintf(`snapshot paths --paths-file testdata/paths-files/valid-pathsfile.yml %s %s --generic`, envName, suite.defaultKosliArguments),
+			golden: "[1] workloads were reported to environment " + envName + "\n",
+		},
+		{
+			name: "the snapshot holds one artifact, named by the spec",
+			cmd:  fmt.Sprintf(`get snapshot %s --output json %s`, envName, suite.defaultKosliArguments),
+			goldenJson: []jsonCheck{
+				{"artifacts", "length:1"},
+				{"artifacts.[0].name", "differ"},
+			},
+		},
+	}
+
+	for _, t := range tests {
+		runTestCmd(suite.T(), []cmdTestCase{t})
+	}
+}
+
+// The generic report of the named path a typed report has just recorded has the same
+// fingerprint, so the server records no second snapshot.
+func (suite *SnapshotPathsTestSuite) TestSnapshotPathsGenericCmdAfterTypedAddsNoSnapshot() {
+	envName := "snapshot-paths-generic-after-typed-env"
+	CreateEnv(global.Org, envName, "server", suite.T())
+
+	tests := []cmdTestCase{
+		{
+			name:   "snapshot paths records the named path",
+			cmd:    fmt.Sprintf(`snapshot paths --paths-file testdata/paths-files/valid-pathsfile.yml %s %s`, envName, suite.defaultKosliArguments),
+			golden: "[1] artifacts were reported to environment " + envName + "\n",
+		},
+		{
+			name:   "snapshot paths --generic reports the same named path",
+			cmd:    fmt.Sprintf(`snapshot paths --paths-file testdata/paths-files/valid-pathsfile.yml %s %s --generic`, envName, suite.defaultKosliArguments),
+			golden: "[1] workloads were reported to environment " + envName + "\n",
+		},
+		{
+			wantError: true,
+			name:      "the environment has only the typed report's snapshot",
+			cmd:       fmt.Sprintf(`get snapshot %s#2 %s`, envName, suite.defaultKosliArguments),
+			golden: "Error: Org: 'docs-cmd-test-user'. Snapshot '" + envName + "#2' resolves to '" +
+				envName + "#2'. len(snapshots) == 1. Indexes are 1-based\n",
+		},
+	}
+
+	for _, t := range tests {
+		runTestCmd(suite.T(), []cmdTestCase{t})
+	}
+}
+
 // In order for 'go test' to run this suite, we need to create
 // a normal test function and pass our suite to suite.Run
 func TestSnapshotPathsTestSuite(t *testing.T) {
