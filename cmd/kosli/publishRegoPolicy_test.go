@@ -396,7 +396,7 @@ func (suite *PublishRegoPolicyCommandTestSuite) TestABundleOverTheFileCapIsRefus
 
 	err := suite.refusedBeforeSending("pr-approved --path " + dir + " --input-schema trail")
 
-	require.Equal(suite.T(), "policy bundle holds 101 files, over the limit of 100", err.Error())
+	require.Equal(suite.T(), "policy bundle holds at least 101 files, over the limit of 100", err.Error())
 }
 
 // An unset variable in `--description "$DESC"` must not clear a description.
