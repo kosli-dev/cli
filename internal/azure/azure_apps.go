@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -811,15 +812,11 @@ func (azureClient *AzureClient) GetDockerLogsForApp(appServiceName string, logge
 		if err != nil {
 			return nil, err
 		}
-		zipFileName := fmt.Sprintf("%s-logs.zip", appServiceName)
-		// TODO: write body to a file
-		logger.Debug("Writing logs for app service: %s to file: %s", appServiceName, zipFileName)
-		err = os.WriteFile("zipFileName", body, 0o644)
+		logs, err := dockerLogsFromZip(body)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("failed to read the docker log archive of app [%s]: %w", appServiceName, err)
 		}
-		// TODO: read zip file and return logs
-		return nil, nil
+		return logs, nil
 	} else {
 		response, err := appsClient.GetWebSiteContainerLogs(ctx, azureClient.Credentials.ResourceGroupName, appServiceName, nil)
 		if err != nil {
@@ -837,6 +834,47 @@ func (azureClient *AzureClient) GetDockerLogsForApp(appServiceName string, logge
 		}
 		return body, nil
 	}
+}
+
+// dockerLogsFromZip joins the files of a docker log archive into one log. The
+// archive holds a file per day, machine and writer, named
+// "<YYYY_MM_DD>_<machine>[_<writer>]_docker.log", and the latest start in the
+// log is the one reported, so the files are read in name order: a machine's
+// days then come oldest first. Each file ends its own last line, so that the
+// first line of the next is still read as a line.
+func dockerLogsFromZip(archive []byte) ([]byte, error) {
+	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		return nil, err
+	}
+	files := slices.Clone(reader.File)
+	slices.SortStableFunc(files, func(a, b *zip.File) int { return strings.Compare(a.Name, b.Name) })
+
+	var logs bytes.Buffer
+	for _, file := range files {
+		if file.FileInfo().IsDir() {
+			continue
+		}
+		if err := appendZipFile(&logs, file); err != nil {
+			return nil, fmt.Errorf("%s: %w", file.Name, err)
+		}
+		if logs.Len() > 0 && logs.Bytes()[logs.Len()-1] != '\n' {
+			logs.WriteByte('\n')
+		}
+	}
+	return logs.Bytes(), nil
+}
+
+func appendZipFile(logs *bytes.Buffer, file *zip.File) error {
+	content, err := file.Open()
+	if err != nil {
+		return err
+	}
+	_, err = logs.ReadFrom(content)
+	if closeErr := content.Close(); err == nil {
+		err = closeErr
+	}
+	return err
 }
 
 // platformLinePrefix opens every line the App Service platform writes to the

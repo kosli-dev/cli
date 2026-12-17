@@ -37,6 +37,10 @@ type azureStandin struct {
 	sites []map[string]any
 	// zips holds the package Kudu serves at each host.
 	zips map[string][]byte
+	// dockerLogs and dockerLogZips hold what Resource Manager answers for each
+	// site's docker log, as text and as an archive.
+	dockerLogs    map[string][]byte
+	dockerLogZips map[string][]byte
 
 	mu       sync.Mutex
 	requests []standinRequest
@@ -44,7 +48,7 @@ type azureStandin struct {
 
 func newAzureStandin(t *testing.T) *azureStandin {
 	t.Helper()
-	s := &azureStandin{zips: map[string][]byte{}}
+	s := &azureStandin{zips: map[string][]byte{}, dockerLogs: map[string][]byte{}, dockerLogZips: map[string][]byte{}}
 	s.srv = httptest.NewTLSServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.srv.Close)
 	return s
@@ -134,8 +138,33 @@ func (s *azureStandin) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = w.Write(pkg)
 	default:
-		w.WriteHeader(http.StatusNotFound)
+		s.serveDockerLog(w, r, sitesPath)
 	}
+}
+
+func (s *azureStandin) serveDockerLog(w http.ResponseWriter, r *http.Request, sitesPath string) {
+	body, ok := dockerLogAt(r.URL.Path, sitesPath, "/containerlogs", s.dockerLogs)
+	if !ok {
+		body, ok = dockerLogAt(r.URL.Path, sitesPath, "/containerlogs/zip/download", s.dockerLogZips)
+	}
+	switch {
+	case !ok || r.Method != http.MethodPost:
+		w.WriteHeader(http.StatusNotFound)
+	case r.Header.Get("Authorization") != "Bearer "+standinToken:
+		w.WriteHeader(http.StatusUnauthorized)
+	default:
+		_, _ = w.Write(body)
+	}
+}
+
+// dockerLogAt is the log of the site whose operation path is asked for.
+func dockerLogAt(asked, sitesPath, operation string, logs map[string][]byte) ([]byte, bool) {
+	for site, log := range logs {
+		if asked == sitesPath+"/"+site+operation {
+			return log, true
+		}
+	}
+	return nil, false
 }
 
 func writeJSON(w http.ResponseWriter, body any) {
