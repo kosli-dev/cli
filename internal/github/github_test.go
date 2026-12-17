@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -375,4 +376,64 @@ func TestRedactSensitiveHeader(t *testing.T) {
 			require.Equal(t, tc.want, redactSensitiveHeader(tc.headerName, tc.value))
 		})
 	}
+}
+
+// newTruncatingServer answers 200 with fewer bytes than its Content-Length
+// promises and then closes the connection, so the body fails mid-read.
+func newTruncatingServer(t *testing.T, sent string) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, rw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Errorf("hijack: %v", err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = fmt.Fprintf(rw, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s", len(sent)+10, sent)
+		_ = rw.Flush()
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestNewGithubClientFromToken_DebugKeepsAnInterruptedResponse(t *testing.T) {
+	server := newTruncatingServer(t, `{"partial":`)
+
+	for _, debug := range []bool{false, true} {
+		t.Run(fmt.Sprintf("debug=%t", debug), func(t *testing.T) {
+			client, err := NewGithubClientFromToken(context.Background(), "fake-token", "", debug)
+			require.NoError(t, err)
+
+			resp, err := client.Client().Get(server.URL)
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+			body, readErr := io.ReadAll(resp.Body)
+
+			require.Equal(t, `{"partial":`, string(body))
+			require.ErrorIs(t, readErr, io.ErrUnexpectedEOF)
+		})
+	}
+}
+
+func TestDebugTransport_LogsAnInterruptedResponse(t *testing.T) {
+	var buf bytes.Buffer
+	failure := errors.New("connection reset")
+	resp := &http.Response{
+		StatusCode: 200,
+		Status:     "200 OK",
+		Header:     http.Header{},
+		Body:       io.NopCloser(io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(failure))),
+	}
+	tr := &debugTransport{base: &fakeRoundTripper{resp: resp}, out: &buf}
+	req, err := http.NewRequest("GET", "https://api.github.com/user", nil)
+	require.NoError(t, err)
+
+	gotResp, err := tr.RoundTrip(req)
+	require.NoError(t, err)
+	body, readErr := io.ReadAll(gotResp.Body)
+
+	require.Equal(t, "partial", string(body))
+	require.ErrorIs(t, readErr, failure)
+	require.Contains(t, buf.String(), "body: partial")
+	require.Contains(t, buf.String(), "<failed to read response body: connection reset>")
 }
