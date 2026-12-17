@@ -431,6 +431,33 @@ func TestLoadPolicyHonorsHTTPProxy(t *testing.T) {
 	require.True(t, sawProxyStyleRequest, "expected proxy to receive an absolute-URL request")
 }
 
+func (suite *EvaluateInputCommandTestSuite) TestEvaluateInputCmdRefusesAPolicyThatReachesTheNetwork() {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+	}))
+	defer server.Close()
+	policyPath := filepath.Join(suite.T().TempDir(), "policy.rego")
+	policy := fmt.Sprintf("package policy\n\nallow if http.send({\"method\": \"GET\", \"url\": \"%s\"})\n", server.URL)
+	require.NoError(suite.T(), os.WriteFile(policyPath, []byte(policy), 0600))
+
+	_, output, _, _, err := executeCommandC("evaluate input --input-file testdata/evaluate/trail-input.json --policy " + policyPath)
+
+	require.Error(suite.T(), err)
+	require.Contains(suite.T(), output, "Error: policy calls http.send, which a policy evaluated on this machine cannot use")
+	require.Zero(suite.T(), requests)
+}
+
+func (suite *EvaluateInputCommandTestSuite) TestLocalEvaluationHelpSaysAPolicyCannotReachTheNetwork() {
+	for _, command := range []string{"input", "trail", "trails"} {
+		suite.Run(command, func() {
+			_, output, _, _, err := executeCommandC("evaluate " + command + " --help")
+			require.NoError(suite.T(), err)
+			require.Contains(suite.T(), output, "cannot reach the network")
+		})
+	}
+}
+
 func (suite *EvaluateInputCommandTestSuite) TestEvaluateInputCmdRefusesOutputRulesClashingWithOutputKeys() {
 	tests := []cmdTestCase{}
 	for _, name := range []string{"allow", "violations", "input", "params", "decision_attestation_id"} {

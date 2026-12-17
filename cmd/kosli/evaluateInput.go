@@ -35,7 +35,7 @@ policy decision point.
 When ` + "`--input-file`" + ` is omitted, JSON is read from stdin.
 
 Use ` + "`--params`" + ` to pass configuration data to the policy as ` + "`data.params`" + `.
-This accepts inline JSON or a file reference (` + "`@file.json`" + `).`
+This accepts inline JSON or a file reference (` + "`@file.json`" + `).` + localPolicyNetworkNote
 
 const evaluateInputExample = `
 # capture trail data for local policy iteration:
