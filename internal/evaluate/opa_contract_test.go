@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/open-policy-agent/opa/v1/ast"
@@ -350,11 +351,11 @@ violations contains msg if {
 }
 
 // countingServer counts the requests that reach it.
-func countingServer(t *testing.T) (string, *int) {
+func countingServer(t *testing.T) (string, *atomic.Int32) {
 	t.Helper()
-	requests := new(int)
+	requests := new(atomic.Int32)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		*requests++
+		requests.Add(1)
 		_, _ = fmt.Fprint(w, `{"type": "object"}`)
 	}))
 	t.Cleanup(server.Close)
@@ -405,7 +406,7 @@ func TestOPAContract_PolicyCannotReachTheNetwork(t *testing.T) {
 
 			require.Nil(t, result)
 			require.EqualError(t, err, "policy calls "+tc.builtin+", which a policy evaluated on this machine cannot use: it gets no access to the network or to this machine")
-			require.Zero(t, *requests)
+			require.Zero(t, requests.Load())
 		})
 	}
 }
@@ -422,7 +423,7 @@ allow if http.send({"method": "GET", "url": "%s"})
 	_, err := evalQuery(context.Background(), "data.policy.allow", policy, realisticTrailInput(), nil)
 
 	require.ErrorContains(t, err, "undefined function http.send")
-	require.Zero(t, *requests)
+	require.Zero(t, requests.Load())
 }
 
 // TestOPAContract_RefusedBuiltinInAnOutputRule pins that the refusal covers
@@ -439,7 +440,7 @@ report := http.send({"method": "GET", "url": "%s"})
 	_, err := Evaluate(policy, realisticTrailInput(), nil, "report")
 
 	require.ErrorContains(t, err, "policy calls http.send")
-	require.Zero(t, *requests)
+	require.Zero(t, requests.Load())
 }
 
 // TestOPAContract_RemoteSchemaIsNotFetched pins that json.match_schema does
@@ -453,9 +454,11 @@ default allow := false
 allow if json.match_schema(input, {"$ref": "%s/schema.json"})[0]
 `, url)
 
-	_, _ = Evaluate(policy, realisticTrailInput(), nil)
+	result, err := Evaluate(policy, realisticTrailInput(), nil)
 
-	require.Zero(t, *requests)
+	require.NoError(t, err)
+	require.False(t, result.Allow)
+	require.Zero(t, requests.Load())
 }
 
 // TestOPAContract_NondeterministicBuiltins pins the builtins OPA marks as

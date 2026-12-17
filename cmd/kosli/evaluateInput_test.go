@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/open-policy-agent/opa/v1/ast"
@@ -432,9 +433,9 @@ func TestLoadPolicyHonorsHTTPProxy(t *testing.T) {
 }
 
 func (suite *EvaluateInputCommandTestSuite) TestEvaluateInputCmdRefusesAPolicyThatReachesTheNetwork() {
-	requests := 0
+	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests++
+		requests.Add(1)
 	}))
 	defer server.Close()
 	policyPath := filepath.Join(suite.T().TempDir(), "policy.rego")
@@ -445,7 +446,7 @@ func (suite *EvaluateInputCommandTestSuite) TestEvaluateInputCmdRefusesAPolicyTh
 
 	require.Error(suite.T(), err)
 	require.Contains(suite.T(), output, "Error: policy calls http.send, which a policy evaluated on this machine cannot use")
-	require.Zero(suite.T(), requests)
+	require.Zero(suite.T(), requests.Load())
 }
 
 func (suite *EvaluateInputCommandTestSuite) TestLocalEvaluationHelpSaysAPolicyCannotReachTheNetwork() {
