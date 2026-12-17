@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -57,7 +58,7 @@ type AzureClient struct {
 	// driven against a fake registry without package-level state.
 	acrClientOptions *azcontainerregistry.ClientOptions
 	// dockerLogsForApp is a test seam; nil falls back to GetDockerLogsForApp.
-	dockerLogsForApp func(appServiceName string, logger *logger.Logger) ([]byte, error)
+	dockerLogsForApp func(appServiceName string, logger *logger.Logger) ([][]byte, error)
 	credential       azcore.TokenCredential
 	cloud            cloud.Configuration
 	// transport carries the Kudu download as well as the SDK's requests; nil
@@ -529,7 +530,14 @@ func (azureClient *AzureClient) fingerprintDockerService(app *armappservice.Site
 		if err != nil {
 			return AppData{}, err
 		}
-		fingerprint, startedAt = extractImageFingerprintAndStartedTimestampFromLogs(logs, *app.Name, imageName, logger)
+		// An archive gives a log per machine, and the app is reported as the
+		// machine that became ready last runs it.
+		for _, log := range logs {
+			logFingerprint, logStartedAt := extractImageFingerprintAndStartedTimestampFromLogs(log, *app.Name, imageName, logger)
+			if logFingerprint != "" && (fingerprint == "" || logStartedAt > startedAt) {
+				fingerprint, startedAt = logFingerprint, logStartedAt
+			}
+		}
 		if fingerprint == "" {
 			logger.Warn("no platform-written image digest found in the docker log for app [%s]; it is reported without a fingerprint. The container may not have started within the log window, or the platform may log its start differently for this app kind; --digests-source acr reads the digest from the registry instead", *app.Name)
 		}
@@ -789,7 +797,10 @@ func (azureClient *AzureClient) GetAppsListForResourceGroup() ([]*armappservice.
 	return appsInfo, nil
 }
 
-func (azureClient *AzureClient) GetDockerLogsForApp(appServiceName string, logger *logger.Logger) (logs []byte, error error) {
+// GetDockerLogsForApp returns the app's docker log as the logs it is made of,
+// each to be read on its own: one for the plain download, and one per machine
+// and writer for the archive.
+func (azureClient *AzureClient) GetDockerLogsForApp(appServiceName string, logger *logger.Logger) ([][]byte, error) {
 	appsClient := azureClient.AppServiceFactory.NewWebAppsClient()
 
 	ctx := context.Background()
@@ -812,7 +823,7 @@ func (azureClient *AzureClient) GetDockerLogsForApp(appServiceName string, logge
 		if err != nil {
 			return nil, err
 		}
-		logs, err := dockerLogsFromZip(body)
+		logs, err := dockerLogsFromZip(body, maxDockerLogZipBytes)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read the docker log archive of app [%s]: %w", appServiceName, err)
 		}
@@ -832,17 +843,24 @@ func (azureClient *AzureClient) GetDockerLogsForApp(appServiceName string, logge
 		if err != nil {
 			return nil, err
 		}
-		return body, nil
+		return [][]byte{body}, nil
 	}
 }
 
-// dockerLogsFromZip joins the files of a docker log archive into one log. The
-// archive holds a file per day, machine and writer, named
-// "<YYYY_MM_DD>_<machine>[_<writer>]_docker.log", and the latest start in the
-// log is the one reported, so the files are read in name order: a machine's
-// days then come oldest first. Each file ends its own last line, so that the
-// first line of the next is still read as a line.
-func dockerLogsFromZip(archive []byte) ([]byte, error) {
+// maxDockerLogZipBytes caps what the files of one docker log archive unpack to,
+// as they are held in memory and an archive's own size says little about that.
+const maxDockerLogZipBytes = 1 << 30 // 1 GiB
+
+// dockerLogDay opens the name of each file in a docker log archive, which is
+// "<YYYY_MM_DD>_<machine>[_<writer>]_docker.log".
+var dockerLogDay = regexp.MustCompile(`^\d{4}_\d{2}_\d{2}_`)
+
+// dockerLogsFromZip returns one log per machine and writer in a docker log
+// archive, its days joined oldest first. They are kept apart because each
+// machine starts its own containers: read as one log, a start on one machine
+// would be credited with a digest another machine pulled. Each file ends its
+// own last line, so that the first line of the next is still read as a line.
+func dockerLogsFromZip(archive []byte, maxBytes int64) ([][]byte, error) {
 	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
 	if err != nil {
 		return nil, err
@@ -850,31 +868,49 @@ func dockerLogsFromZip(archive []byte) ([]byte, error) {
 	files := slices.Clone(reader.File)
 	slices.SortStableFunc(files, func(a, b *zip.File) int { return strings.Compare(a.Name, b.Name) })
 
-	var logs bytes.Buffer
+	logs := map[string]*bytes.Buffer{}
+	remaining := maxBytes
 	for _, file := range files {
 		if file.FileInfo().IsDir() {
 			continue
 		}
-		if err := appendZipFile(&logs, file); err != nil {
+		source := dockerLogDay.ReplaceAllString(file.Name, "")
+		log, known := logs[source]
+		if !known {
+			log = &bytes.Buffer{}
+			logs[source] = log
+		}
+		read, err := appendZipFile(log, file, remaining)
+		if err != nil {
 			return nil, fmt.Errorf("%s: %w", file.Name, err)
 		}
-		if logs.Len() > 0 && logs.Bytes()[logs.Len()-1] != '\n' {
-			logs.WriteByte('\n')
+		if remaining -= read; remaining < 0 {
+			return nil, fmt.Errorf("its files hold more than %d bytes of logs", maxBytes)
+		}
+		if log.Len() > 0 && log.Bytes()[log.Len()-1] != '\n' {
+			log.WriteByte('\n')
 		}
 	}
-	return logs.Bytes(), nil
+
+	var bySource [][]byte
+	for _, source := range slices.Sorted(maps.Keys(logs)) {
+		bySource = append(bySource, logs[source].Bytes())
+	}
+	return bySource, nil
 }
 
-func appendZipFile(logs *bytes.Buffer, file *zip.File) error {
+// appendZipFile appends at most limit+1 bytes of file to log, so that a caller
+// can tell a file over the limit without unpacking the rest of it.
+func appendZipFile(log *bytes.Buffer, file *zip.File, limit int64) (int64, error) {
 	content, err := file.Open()
 	if err != nil {
-		return err
+		return 0, err
 	}
-	_, err = logs.ReadFrom(content)
+	read, err := log.ReadFrom(io.LimitReader(content, limit+1))
 	if closeErr := content.Close(); err == nil {
 		err = closeErr
 	}
-	return err
+	return read, err
 }
 
 // platformLinePrefix opens every line the App Service platform writes to the

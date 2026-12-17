@@ -110,6 +110,91 @@ func TestFingerprintDockerServiceReadsEveryFileOfTheLogZip(t *testing.T) {
 	})
 }
 
+func TestFingerprintDockerServiceReadsEachMachineOfTheLogZipOnItsOwn(t *testing.T) {
+	morning, afternoon := "2023-09-28T09:00", "2023-09-28T15:00"
+	const firstByName, lastByName = "2023_09_28_aaa000001_docker.log", "2023_09_28_zzz000001_docker.log"
+
+	t.Run("the machine that was ready last is reported, whatever its name", func(t *testing.T) {
+		standin := newAzureStandin(t)
+		standin.dockerLogZips[testSite] = zipOf(t, map[string]string{
+			firstByName: string(join(deployment(afternoon, genuineDigest, testSite))),
+			lastByName:  string(join(deployment(morning, spoofedDigest, testSite))),
+		})
+
+		appData, _, err := fingerprintFromStandinLogs(t, standin, true)
+
+		require.NoError(t, err)
+		require.Equal(t, map[string]string{testImage: genuineDigest}, appData.Digests)
+		require.Equal(t, readyAt(t, afternoon), appData.StartedAt)
+	})
+
+	t.Run("a digest one machine pulled is not credited to a start on another", func(t *testing.T) {
+		standin := newAzureStandin(t)
+		standin.dockerLogZips[testSite] = zipOf(t, map[string]string{
+			firstByName: string(join(pullBlock(morning, spoofedDigest))),
+			lastByName:  string(join(startBlockByTag(afternoon, testSite), readyBlock(afternoon, testSite))),
+		})
+
+		appData, warnings, err := fingerprintFromStandinLogs(t, standin, true)
+
+		require.NoError(t, err)
+		require.Equal(t, map[string]string{testImage: ""}, appData.Digests)
+		require.Zero(t, appData.StartedAt)
+		require.Contains(t, warnings, "without a fingerprint")
+	})
+
+	t.Run("a machine's pull one day names its start by tag the next", func(t *testing.T) {
+		nextDay := "2023-09-29T00:00"
+		standin := newAzureStandin(t)
+		standin.dockerLogZips[testSite] = zipOf(t, map[string]string{
+			"2023_09_28_aaa000001_docker.log": string(join(pullBlock("2023-09-28T23:59", genuineDigest))),
+			"2023_09_29_aaa000001_docker.log": string(join(startBlockByTag(nextDay, testSite), readyBlock(nextDay, testSite))),
+			// Sorts between the two by name, as its day is the first.
+			lastByName: containerLine(morning, "listening on 3000") + "\n",
+		})
+
+		appData, _, err := fingerprintFromStandinLogs(t, standin, true)
+
+		require.NoError(t, err)
+		require.Equal(t, map[string]string{testImage: genuineDigest}, appData.Digests)
+		require.Equal(t, readyAt(t, nextDay), appData.StartedAt)
+	})
+
+	t.Run("a machine with no start does not hide another's", func(t *testing.T) {
+		standin := newAzureStandin(t)
+		standin.dockerLogZips[testSite] = zipOf(t, map[string]string{
+			firstByName: string(join(deployment(morning, genuineDigest, testSite))),
+			lastByName:  string(join(pullBlock(afternoon, spoofedDigest))),
+		})
+
+		appData, _, err := fingerprintFromStandinLogs(t, standin, true)
+
+		require.NoError(t, err)
+		require.Equal(t, map[string]string{testImage: genuineDigest}, appData.Digests)
+		require.Equal(t, readyAt(t, morning), appData.StartedAt)
+	})
+}
+
+func TestDockerLogsFromZipRefusesAnArchiveOverTheSizeCap(t *testing.T) {
+	archive := zipOf(t, map[string]string{
+		"2023_09_28_aaa000001_docker.log": "0123456789",
+		"2023_09_28_zzz000001_docker.log": "0123456789",
+	})
+
+	t.Run("at the cap", func(t *testing.T) {
+		logs, err := dockerLogsFromZip(archive, 20)
+
+		require.NoError(t, err)
+		require.Equal(t, [][]byte{[]byte("0123456789\n"), []byte("0123456789\n")}, logs)
+	})
+
+	t.Run("over the cap", func(t *testing.T) {
+		_, err := dockerLogsFromZip(archive, 19)
+
+		require.EqualError(t, err, "its files hold more than 19 bytes of logs")
+	})
+}
+
 func TestFingerprintDockerServiceRefusesALogZipItCannotRead(t *testing.T) {
 	standin := newAzureStandin(t)
 	standin.dockerLogZips[testSite] = []byte("not an archive")
