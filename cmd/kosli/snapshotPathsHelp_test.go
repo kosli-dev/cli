@@ -116,6 +116,8 @@ func TestSnapshotPathCommandsSayWhereGlobsApply(t *testing.T) {
 		require.Contains(t, long, "Two artifacts with the same name are an error")
 		require.Contains(t, long, "A pattern that matches nothing is an error")
 		require.Contains(t, long, "path: /opt/apps/*")
+		require.Contains(t, long, "such as ^/opt/*/current^, is not supported")
+		require.Contains(t, long, "A pattern matches a hidden path only when it names the leading dot")
 		require.Contains(t, long, "glob pattern syntax supported by ^path^ and ^exclude^")
 	})
 }
@@ -126,6 +128,7 @@ func TestSnapshotPathsSaysHowWatchFollowsGlobMatches(t *testing.T) {
 	require.Contains(t, long, "a pattern that matches nothing is a warning")
 	require.Contains(t, long, "The directory the pattern is expanded under has to exist")
 	require.Contains(t, long, "is watched with everything below it")
+	require.Contains(t, long, "If that directory is removed while watching")
 }
 
 func TestSnapshotPathCommandsShowASystemdUnit(t *testing.T) {

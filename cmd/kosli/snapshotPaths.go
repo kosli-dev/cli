@@ -26,7 +26,8 @@ plus the ability to use recursive globs "**"
 When ^path^ is a glob pattern:
 - Each match of a pattern is reported as its own artifact, named after the base name of the match. The entry's name is then only a label.
 - ^exclude^ applies to each match.
-- Two artifacts with the same name are an error, whether they come from patterns or from entries with a literal path.
+- Two artifacts with the same name are an error, whether they come from patterns or from entries with a literal path. A pattern whose matches share a base name, such as ^/opt/*/current^, is not supported for that reason.
+- A pattern matches a hidden path only when it names the leading dot, as in a shell: ^/opt/apps/*^ does not report ^/opt/apps/.git^.
 - A pattern that matches nothing is an error.
 - A path that exists exactly as written is used as it is, even if its name contains pattern characters.
 
@@ -62,7 +63,7 @@ defined in a paths file which can be provided using ^--paths-file^.
 - If the changed paths file is invalid or names a path that does not exist, a warning is logged and the artifacts of the last valid paths file are still reported.
 - A change under any watched path reports all artifacts in the paths file again.
 - A new match of a glob pattern is reported and watched, and a match that is removed is dropped. For this, the directory the pattern is expanded under (^/opt/apps^ for ^/opt/apps/*^) is watched with everything below it, so keep the fixed part of a pattern as long as possible.
-- While watching, a pattern that matches nothing is a warning: the match is reported once it appears. The directory the pattern is expanded under has to exist. Two artifacts with the same name are a warning too, and the artifacts found before are still reported.
+- While watching, a pattern that matches nothing is a warning: the match is reported once it appears. The directory the pattern is expanded under has to exist. If that directory is removed while watching, new matches are not noticed after it is created again: save the paths file again or restart the command. Two artifacts with the same name are a warning too, and the artifacts found before are still reported.
 
 ` + pathSpecFileDesc
 
@@ -180,17 +181,17 @@ func loadPaths(pathsSpecFile string, awaitMatches bool) (watchedPaths, error) {
 	if err != nil {
 		return watchedPaths{}, err
 	}
-	expanded, unmatched, err := ps.Expand()
+	expansion, err := ps.Expand()
 	if err != nil {
 		return watchedPaths{}, fmt.Errorf("path spec file [%s] is invalid: %v", pathsSpecFile, err)
 	}
-	for _, pattern := range unmatched {
+	for _, pattern := range expansion.Unmatched {
 		if !awaitMatches {
 			return watchedPaths{}, fmt.Errorf("no matches found for path %s in path spec file [%s]", pattern, pathsSpecFile)
 		}
 		logger.Warn("no matches found for path %s in path spec file [%s]", pattern, pathsSpecFile)
 	}
-	return watchedPaths{spec: expanded, globDirs: ps.GlobDirs()}, nil
+	return watchedPaths{spec: expansion.Spec, globDirs: expansion.GlobDirs}, nil
 }
 
 func processPathSpecFile(pathsSpecFile string) (*server.PathsSpec, error) {

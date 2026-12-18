@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"os/signal"
@@ -316,7 +318,7 @@ func watchTargets(artifacts []watchedArtifact) []watchTarget {
 
 func (t watchTarget) watch(events chan notify.EventInfo) error {
 	if t.recursive {
-		return watchRecursive(t.dir, events)
+		return watchRecursive(t.dir, events, false)
 	}
 	return notify.Watch(t.dir, events, notify.All)
 }
@@ -399,7 +401,9 @@ func (w *pathsWatch) watchGlobDirs(dirs []string) error {
 		if err != nil {
 			return err
 		}
-		if err := watchRecursive(resolved, w.events); err != nil {
+		// Much of what is below a pattern's directory is not an artifact, and
+		// need not be readable to tell when the pattern matches something new.
+		if err := watchRecursive(resolved, w.events, true); err != nil {
 			return fmt.Errorf("error setting up watcher for path %s: %v", dir, err)
 		}
 		w.globDirs = append(w.globDirs, resolved)
@@ -554,14 +558,18 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 		case <-quiet.C:
 			if reloadDue {
 				changed, err := w.reload(reloadAlways)
-				reloadDue, reloadAlways = false, false
 				if err != nil {
-					logger.Warn("failed to load the paths again: %v. Still reporting the artifacts found before. Save the paths file again to retry", err)
+					retry := "It is tried again after the next change under a pattern's directory or to the paths file"
+					if reloadAlways {
+						retry = "Save the paths file again to retry"
+					}
+					logger.Warn("failed to load the paths again: %v. Still reporting the artifacts found before. %s", err, retry)
 				} else if changed {
 					logger.Info("the artifacts to report changed, now watching [%s]", watched())
 					reportDue = true
 				}
 			}
+			reloadDue, reloadAlways = false, false
 			if !reportDue {
 				continue
 			}
@@ -578,14 +586,29 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 	}
 }
 
-// watchRecursive sends the events under root, and under each directory in it, to events.
-func watchRecursive(root string, events chan notify.EventInfo) error {
+// watchRecursive sends the events under root, and under each directory in it,
+// to events. With skipUnreadable, a directory that may not be read is logged
+// and left out instead of being an error.
+func watchRecursive(root string, events chan notify.EventInfo, skipUnreadable bool) error {
+	skip := func(path string, err error) bool {
+		if !skipUnreadable || path == root || !errors.Is(err, fs.ErrPermission) {
+			return false
+		}
+		logger.Warn("not watching %s: %v", path, err)
+		return true
+	}
 	return filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
+			if skip(path, err) {
+				return filepath.SkipDir
+			}
 			return err
 		}
 		if info.IsDir() {
 			if err := notify.Watch(path+"/...", events, notify.All); err != nil {
+				if skip(path, err) {
+					return filepath.SkipDir
+				}
 				return fmt.Errorf("failed to watch %s: %v", path, err)
 			}
 			logger.Debug("watching: %s", path)
