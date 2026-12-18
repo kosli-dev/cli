@@ -124,6 +124,8 @@ func TestSnapshotPathsSaysHowWatchFollowsGlobMatches(t *testing.T) {
 	long := snapshotHelpCommand(t, "paths").Long
 	require.Contains(t, long, "A new match of a glob pattern is reported and watched")
 	require.Contains(t, long, "a pattern that matches nothing is a warning")
+	require.Contains(t, long, "The directory the pattern is expanded under has to exist")
+	require.Contains(t, long, "is watched with everything below it")
 }
 
 func TestSnapshotPathCommandsShowASystemdUnit(t *testing.T) {
