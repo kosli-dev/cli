@@ -102,9 +102,25 @@ func TestSnapshotPathCommandsSayWhereGlobsApply(t *testing.T) {
 	})
 	t.Run("paths", func(t *testing.T) {
 		long := snapshotHelpCommand(t, "paths").Long
-		require.Contains(t, long, "^path^ is a literal path")
-		require.Contains(t, long, "glob pattern syntax supported by ^exclude^")
+		require.NotContains(t, long, "glob patterns in it are not expanded")
+		require.Contains(t, long, "^path^ is a literal path or a glob pattern")
+		require.Contains(t, long, "Each match of a pattern is reported as its own artifact, named after the base name of the match")
+		require.Contains(t, long, "Two artifacts with the same name are an error")
+		require.Contains(t, long, "A pattern that matches nothing is an error")
+		require.Contains(t, long, "path: /opt/apps/*")
+		require.Contains(t, long, "such as ^/opt/*/current^, is not supported")
+		require.Contains(t, long, "A pattern matches a hidden path only when it names the leading dot")
+		require.Contains(t, long, "glob pattern syntax supported by ^path^ and ^exclude^")
 	})
+}
+
+func TestSnapshotPathsSaysHowWatchFollowsGlobMatches(t *testing.T) {
+	long := snapshotHelpCommand(t, "paths").Long
+	require.Contains(t, long, "A new match of a glob pattern is reported and watched")
+	require.Contains(t, long, "a pattern that matches nothing is a warning")
+	require.Contains(t, long, "The directory the pattern is expanded under has to exist")
+	require.Contains(t, long, "is watched with everything below it")
+	require.Contains(t, long, "If that directory is removed while watching")
 }
 
 func TestSnapshotPathCommandsShowASystemdUnit(t *testing.T) {
