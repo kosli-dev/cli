@@ -17,7 +17,7 @@ import (
 func logsClient(logs []byte) *AzureClient {
 	return &AzureClient{
 		Credentials:      AzureStaticCredentials{DigestsSource: "logs"},
-		dockerLogsForApp: func(string, *logger.Logger) ([]byte, error) { return logs, nil },
+		dockerLogsForApp: func(string, *logger.Logger) ([][]byte, error) { return [][]byte{logs}, nil },
 	}
 }
 
