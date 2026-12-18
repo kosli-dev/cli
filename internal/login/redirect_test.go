@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -597,6 +598,35 @@ func TestListenInterruptedWithTheMetadataAlreadyReadOpensNoPort(t *testing.T) {
 	require.ErrorIs(t, err, ErrCancelled)
 	require.Nil(t, redirect)
 	require.Zero(t, opened)
+}
+
+// The lock is held as another login reading the metadata would hold it.
+func TestListenInterruptedWhileWaitingForTheMetadataOpensNoPort(t *testing.T) {
+	flow, _ := listen(t, logintest.Redirecting())
+	original := listenLocal
+	defer func() { listenLocal = original }()
+	var opened atomic.Int32
+	listenLocal = func() (net.Listener, error) {
+		opened.Add(1)
+		return original()
+	}
+	ctx, interrupt := context.WithCancel(context.Background())
+	flow.discovering.Lock()
+	ended := make(chan error, 1)
+	go func() {
+		redirect, err := flow.Listen(ctx)
+		if redirect != nil {
+			_ = redirect.Close()
+		}
+		ended <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+
+	interrupt()
+	flow.discovering.Unlock()
+
+	require.ErrorIs(t, <-ended, ErrCancelled)
+	require.Zero(t, opened.Load())
 }
 
 func TestListenOnAServerReachedOverHTTPTakesAnAuthorizePageOverHTTP(t *testing.T) {

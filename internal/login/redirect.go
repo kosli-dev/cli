@@ -77,6 +77,9 @@ func (f *Flow) Listen(ctx context.Context) (*Redirect, error) {
 	if err != nil {
 		return nil, err
 	}
+	if ctx.Err() != nil {
+		return nil, ErrCancelled
+	}
 	listener, err := listenLocal()
 	if err != nil {
 		return nil, &ListenError{Err: err}
