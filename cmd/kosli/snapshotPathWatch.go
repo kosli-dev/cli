@@ -6,6 +6,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/kosli-dev/cli/internal/server"
 	"github.com/rjeczalik/notify"
@@ -24,15 +25,33 @@ func interrupted() <-chan struct{} {
 	return stop
 }
 
+// watchRetry is how long a watcher waits before it sends a failed report again.
+type watchRetry struct {
+	first time.Duration
+	max   time.Duration
+}
+
+var defaultWatchRetry = watchRetry{first: 5 * time.Second, max: 5 * time.Minute}
+
+// wait is the wait after the given number of failures in a row: first, then
+// double for each further failure, up to max.
+func (r watchRetry) wait(failures int) time.Duration {
+	wait := r.first
+	for i := 1; i < failures && wait < r.max; i++ {
+		wait *= 2
+	}
+	return min(wait, r.max)
+}
+
 // watchPaths watches every path the spec names until stop is closed, and calls
-// report on each change. A path whose watcher fails is logged and no longer
-// watched; the others go on.
-func watchPaths(ps *server.PathsSpec, stop <-chan struct{}, report func() error) {
+// report on each change. A path that cannot be watched ends the command with an
+// error.
+func watchPaths(ps *server.PathsSpec, stop <-chan struct{}, report func() error, retry watchRetry) {
 	var wg sync.WaitGroup
 	for _, artifactSpec := range ps.Artifacts {
 		path := artifactSpec.Path
 		wg.Go(func() {
-			if err := watchPath(path, stop, report); err != nil {
+			if err := watchPath(path, stop, report, retry); err != nil {
 				logger.Error("error watching path %s: %v", path, err)
 			}
 		})
@@ -40,9 +59,10 @@ func watchPaths(ps *server.PathsSpec, stop <-chan struct{}, report func() error)
 	wg.Wait()
 }
 
-// watchPath calls report on each change under path, until stop is closed or
-// report fails.
-func watchPath(path string, stop <-chan struct{}, report func() error) error {
+// watchPath calls report on each change under path, until stop is closed. A
+// report that fails is called again on the next change or after retry's wait,
+// whichever comes first.
+func watchPath(path string, stop <-chan struct{}, report func() error, retry watchRetry) error {
 	events := make(chan notify.EventInfo, 1)
 	if err := watchRecursive(path, events); err != nil {
 		return fmt.Errorf("error setting up watcher: %v", err)
@@ -51,14 +71,28 @@ func watchPath(path string, stop <-chan struct{}, report func() error) error {
 
 	logger.Info("watching for file changes in [%s]. Press Ctrl+C to exit...", path)
 
+	// retryDue is nil, and so never ready, unless the last report failed.
+	var retryDue <-chan time.Time
+	failures := 0
+	tryReport := func() {
+		if err := report(); err != nil {
+			failures++
+			wait := retry.wait(failures)
+			retryDue = time.After(wait)
+			// Not logger.Error, which exits.
+			logger.Warn("failed to report: %v. Trying again in %s or on the next change in [%s]", err, wait, path)
+			return
+		}
+		failures = 0
+		retryDue = nil
+	}
+
 	for {
 		select {
 		case event := <-events:
 			logger.Info("event detected: %s on %s", event.Event().String(), event.Path())
 
-			if err := report(); err != nil {
-				return err
-			}
+			tryReport()
 
 			// github.com/rjeczalik/notify does not automatically watch new subdirs
 			if event.Event() == notify.Create {
@@ -71,6 +105,9 @@ func watchPath(path string, stop <-chan struct{}, report func() error) error {
 					}
 				}
 			}
+		case <-retryDue:
+			logger.Info("trying the failed report again for [%s]", path)
+			tryReport()
 		case <-stop:
 			logger.Info("\nstopping file watcher for [%s] ...", path)
 			return nil
