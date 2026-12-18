@@ -52,3 +52,26 @@ func (suite *EvaluatePolicyCommandTestSuite) TestAPathThatIsANamedPipeIsRefusedW
 		suite.T().Fatal("the command is still reading the pipe")
 	}
 }
+
+// Inside a repository the pipe is reached through the boundary, where only
+// the open file can say what it is.
+func (suite *EvaluatePolicyCommandTestSuite) TestAPathInARepositoryThatIsANamedPipeIsRefusedWithoutBeingRead() {
+	checkout := suite.gitCheckout()
+	pipe := filepath.Join(checkout, "pipe.rego")
+	require.NoError(suite.T(), syscall.Mkfifo(pipe, 0644))
+	server, fake := newFakeEvaluations(suite.T(), verdictAllowed)
+
+	refused := make(chan error, 1)
+	go func() {
+		_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, pipe))
+		refused <- err
+	}()
+
+	select {
+	case err := <-refused:
+		require.EqualError(suite.T(), err, "policy path "+pipe+" is not a regular file or a directory, so it is not read")
+		require.Empty(suite.T(), fake.created)
+	case <-time.After(5 * time.Second):
+		suite.T().Fatal("the command is still reading the pipe")
+	}
+}

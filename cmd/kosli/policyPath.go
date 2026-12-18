@@ -13,9 +13,10 @@ import (
 // only where it cannot lead elsewhere: reads go through root, which refuses a
 // name that resolves outside it.
 type policyPath struct {
-	ref  string
-	root *os.Root
-	name string
+	ref   string
+	root  *os.Root
+	name  string
+	isDir bool
 }
 
 // openPolicyPath opens ref below its boundary when it has one, so a link
@@ -34,7 +35,8 @@ func openPolicyPath(ref string) (*policyPath, error) {
 		}
 		// Rel cannot fail: boundary is absolute and an ancestor of absolute.
 		name, _ := filepath.Rel(boundary, absolute)
-		if _, err := root.Stat(name); err != nil {
+		info, err := root.Stat(name)
+		if err != nil {
 			_ = root.Close()
 			if _, unconfined := os.Stat(absolute); unconfined == nil {
 				// The root's own error does not tell a refused path from a missing one.
@@ -43,7 +45,7 @@ func openPolicyPath(ref string) (*policyPath, error) {
 			}
 			return nil, fmt.Errorf("failed to read policy file: %w", err)
 		}
-		return &policyPath{ref: ref, root: root, name: name}, nil
+		return &policyPath{ref: ref, root: root, name: name, isDir: info.IsDir()}, nil
 	}
 
 	info, err := os.Lstat(absolute)
@@ -58,7 +60,7 @@ func openPolicyPath(ref string) (*policyPath, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to read policy directory: %w", err)
 		}
-		return &policyPath{ref: ref, root: root, name: "."}, nil
+		return &policyPath{ref: ref, root: root, name: ".", isDir: true}, nil
 	case !info.Mode().IsRegular():
 		return nil, notAPolicyFile(ref)
 	}
@@ -71,20 +73,34 @@ func openPolicyPath(ref string) (*policyPath, error) {
 
 // policyPathBoundary is the directory a path must not leave: the git
 // repository it sits in, as that is what a third party can have written, or
-// else the working directory when the path lies below it. A directory counts
-// as a repository only when it is not itself a link, so a link along the path
-// cannot move the boundary to wherever it leads.
+// else the working directory when the path lies below it.
+//
+// A repository reached through a link is the boundary only when no repository
+// holds that link. One that does is where the link was written, so it is the
+// boundary, and the path is then refused if the link leads out of it. A link
+// with no repository above it, such as a linked home directory, is the
+// machine's own.
 func policyPathBoundary(absolute string) string {
+	boundary, belowLink := "", false
 	for dir := absolute; ; dir = filepath.Dir(dir) {
-		if info, err := os.Lstat(dir); err == nil && info.IsDir() {
+		info, err := os.Lstat(dir)
+		switch {
+		case err != nil:
+		case info.Mode()&fs.ModeSymlink != 0:
+			belowLink = boundary != ""
+		case info.IsDir() && (boundary == "" || belowLink):
 			if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-				return dir
+				boundary, belowLink = dir, false
 			}
 		}
 		if dir == filepath.Dir(dir) {
 			break
 		}
 	}
+	if boundary != "" {
+		return boundary
+	}
+
 	workingDir, err := os.Getwd()
 	if err != nil {
 		return ""
@@ -100,14 +116,6 @@ func notAPolicyFile(ref string) error {
 }
 
 func (p *policyPath) Close() { _ = p.root.Close() }
-
-func (p *policyPath) isDir() (bool, error) {
-	info, err := p.root.Stat(p.name)
-	if err != nil {
-		return false, fmt.Errorf("failed to read policy file: %w", err)
-	}
-	return info.IsDir(), nil
-}
 
 // directory opens the path as the root a policy directory is walked from.
 func (p *policyPath) directory() (*os.Root, error) {

@@ -63,8 +63,8 @@ A policy evaluated on this machine cannot reach the network or inspect the machi
 ` + "`json.match_schema`" + ` does not fetch a schema from another host.
 
 A ` + "`--policy`" + ` file in a git repository, or else below the directory the
-command runs in, is refused when a link along it
-leads outside that repository or directory.`
+command runs in, is refused when a link along it leads outside that repository
+or directory.`
 
 type commonEvaluateOptions struct {
 	flowName     string
@@ -626,11 +626,7 @@ func collectPolicyRoot(ref string, add func(ref, name, source string) error) err
 	}
 	defer local.Close()
 
-	isDir, err := local.isDir()
-	if err != nil {
-		return err
-	}
-	if isDir {
+	if local.isDir {
 		directory, err := local.directory()
 		if err != nil {
 			return err

@@ -125,6 +125,55 @@ func (suite *EvaluatePolicyCommandTestSuite) TestAPathLeadingOutOfItsRepositoryI
 	}
 }
 
+// A link the checkout's author wrote must not move the boundary to a
+// repository it leads to: the boundary is the repository the link is in.
+func (suite *EvaluatePolicyCommandTestSuite) TestALinkCannotMoveTheBoundaryToAnotherRepository() {
+	checkout := suite.gitCheckout()
+	other := filepath.Join(filepath.Dir(checkout), "outside", "other-repo")
+	writeFile(suite.T(), filepath.Join(other, ".git", "HEAD"), "ref: refs/heads/main\n")
+	writeFile(suite.T(), filepath.Join(other, "secret.txt"), "TOKEN=other-secret\n")
+
+	for _, path := range []string{
+		filepath.Join(checkout, "policies", "other-repo"),
+		filepath.Join(checkout, "policies", "other-repo", "secret.txt"),
+	} {
+		suite.Run(path, func() {
+			server, fake := newFakeEvaluations(suite.T(), verdictAllowed)
+
+			_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, path))
+
+			require.EqualError(suite.T(), err, leadsOutside(path, checkout))
+			require.Empty(suite.T(), fake.created)
+		})
+	}
+}
+
+// A link above the repository, such as a linked temporary or home directory,
+// is the machine's own and leaves the repository as the boundary.
+func (suite *EvaluatePolicyCommandTestSuite) TestALinkAboveTheRepositoryLeavesItTheBoundary() {
+	checkout := suite.gitCheckout()
+	alias := filepath.Join(suite.T().TempDir(), "alias")
+	symlink(suite.T(), filepath.Dir(checkout), alias)
+
+	suite.Run("a path inside the repository is read", func() {
+		server, fake := newFakeEvaluations(suite.T(), verdictAllowed)
+
+		_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, filepath.Join(alias, "checkout", "current")))
+
+		require.NoError(suite.T(), err)
+		require.Len(suite.T(), fake.created, 1)
+	})
+	suite.Run("a link out of the repository is refused", func() {
+		server, fake := newFakeEvaluations(suite.T(), verdictAllowed)
+		path := filepath.Join(alias, "checkout", "policies")
+
+		_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, path))
+
+		require.EqualError(suite.T(), err, leadsOutside(path, filepath.Join(alias, "checkout")))
+		require.Empty(suite.T(), fake.created)
+	})
+}
+
 func (suite *EvaluatePolicyCommandTestSuite) TestAPathLinkedWithinItsRepositoryIsRead() {
 	checkout := suite.gitCheckout()
 	server, fake := newFakeEvaluations(suite.T(), verdictAllowed)
@@ -183,12 +232,12 @@ func (suite *EvaluatePolicyCommandTestSuite) TestTheHelpSaysAPathLeadingElsewher
 	_, help, _, _, err := executeCommandC("evaluate policy --help")
 
 	require.NoError(suite.T(), err)
-	require.Contains(suite.T(), help, "leads outside that repository or directory")
+	require.Contains(suite.T(), help, "is refused when a link along\nit leads outside that repository or directory")
 
 	_, help, _, _, err = executeCommandC("evaluate trail --help")
 
 	require.NoError(suite.T(), err)
-	require.Contains(suite.T(), help, "leads outside that repository or directory")
+	require.Contains(suite.T(), help, "is refused when a link along it leads outside that repository\nor directory")
 }
 
 // Local evaluation prints the line of a policy that fails to parse, so what a
