@@ -69,9 +69,16 @@ func (e *ListenError) Unwrap() error { return e.Err }
 // Listen finds the server's authorize page and starts listening, on a free
 // port of 127.0.0.1, for the browser to be sent back from it.
 func (f *Flow) Listen(ctx context.Context) (*Redirect, error) {
+	// Cached metadata makes no request for a cancelled context to fail.
+	if ctx.Err() != nil {
+		return nil, ErrCancelled
+	}
 	page, err := f.authorizePage(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if ctx.Err() != nil {
+		return nil, ErrCancelled
 	}
 	listener, err := listenLocal()
 	if err != nil {
