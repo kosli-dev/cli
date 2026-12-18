@@ -1,6 +1,7 @@
 package login
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -79,10 +80,18 @@ func (f *Flow) fetchMetadata(ctx context.Context) (*serverMetadata, error) {
 		return nil, &RefusedError{Host: f.host, Status: response.StatusCode}
 	}
 
+	// A read that fails is no answer, so it is not cached as no metadata.
+	body, err := io.ReadAll(io.LimitReader(response.Body, metadataLimit))
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ErrCancelled
+		}
+		return nil, &UnreachableError{Host: f.host, Err: err}
+	}
 	metadata := new(serverMetadata)
 	// A body that is not JSON is a web page, as a server without the
 	// metadata gives after redirecting to its sign-in page.
-	if err := json.NewDecoder(io.LimitReader(response.Body, metadataLimit)).Decode(metadata); err != nil {
+	if err := json.NewDecoder(bytes.NewReader(body)).Decode(metadata); err != nil {
 		return nil, errNoMetadata
 	}
 	return metadata, nil
