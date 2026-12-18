@@ -666,8 +666,8 @@ func policyDirectory(confined *os.Root, root string, add func(ref, name, source 
 			}
 			return nil
 		}
-		// A dot-directory reached by a link is left out as one named
-		// directly is: a mounted Kubernetes ConfigMap holds a ..data link.
+		// A link to a dot-directory is left out too: a mounted Kubernetes
+		// ConfigMap holds one, ..data.
 		if strings.HasPrefix(entry.Name(), ".") && entry.Type()&fs.ModeSymlink != 0 {
 			if target, err := confined.Stat(name); err == nil && target.IsDir() {
 				return nil

@@ -13,8 +13,7 @@ func leadsOutside(path, boundary string) string {
 	return "policy path " + path + " leads outside " + boundary + " through a link, so it is not read: give the path it leads to"
 }
 
-// workingDir is the working directory as the command sees it, which on macOS
-// is not how t.TempDir spells it.
+// workingDir resolves links: macOS reaches t.TempDir through one.
 func workingDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.Getwd()
@@ -24,8 +23,8 @@ func workingDir(t *testing.T) string {
 	return dir
 }
 
-// untrustedCheckout is a working directory whose policy paths lead, through
-// links its author committed, to files kept beside it. The test runs from it.
+// untrustedCheckout builds a directory with links leading out of it, and runs
+// the test from it.
 func (suite *EvaluatePolicyCommandTestSuite) untrustedCheckout() string {
 	base := suite.T().TempDir()
 	writeFile(suite.T(), filepath.Join(base, "outside", "secret.txt"), "TOKEN=outside-secret\n")
@@ -85,8 +84,8 @@ func (suite *EvaluatePolicyCommandTestSuite) TestAPathLinkedWithinTheWorkingDire
 	}
 }
 
-// gitCheckout is a repository whose policy paths lead, through links its
-// author committed, to files kept beside it. The test does not run from it.
+// gitCheckout builds a repository with links leading out of it. The test
+// runs from elsewhere.
 func (suite *EvaluatePolicyCommandTestSuite) gitCheckout() string {
 	base := suite.T().TempDir()
 	writeFile(suite.T(), filepath.Join(base, "outside", "secret.txt"), "TOKEN=outside-secret\n")
@@ -100,8 +99,7 @@ func (suite *EvaluatePolicyCommandTestSuite) gitCheckout() string {
 	return checkout
 }
 
-// The repository is the boundary wherever the command runs from: a wide
-// working directory, such as /, would confine nothing.
+// A working directory such as / would confine nothing.
 func (suite *EvaluatePolicyCommandTestSuite) TestAPathLeadingOutOfItsRepositoryIsRefused() {
 	checkout := suite.gitCheckout()
 
@@ -126,8 +124,6 @@ func (suite *EvaluatePolicyCommandTestSuite) TestAPathLeadingOutOfItsRepositoryI
 	}
 }
 
-// A link the checkout's author wrote must not move the boundary to a
-// repository it leads to: the boundary is the repository the link is in.
 func (suite *EvaluatePolicyCommandTestSuite) TestALinkCannotMoveTheBoundaryToAnotherRepository() {
 	checkout := suite.gitCheckout()
 	other := filepath.Join(filepath.Dir(checkout), "outside", "other-repo")
@@ -149,8 +145,7 @@ func (suite *EvaluatePolicyCommandTestSuite) TestALinkCannotMoveTheBoundaryToAno
 	}
 }
 
-// A link above the repository, such as a linked temporary or home directory,
-// is the machine's own and leaves the repository as the boundary.
+// macOS reaches /tmp, and some machines a home directory, through a link.
 func (suite *EvaluatePolicyCommandTestSuite) TestALinkAboveTheRepositoryLeavesItTheBoundary() {
 	checkout := suite.gitCheckout()
 	alias := filepath.Join(suite.T().TempDir(), "alias")
@@ -186,8 +181,6 @@ func (suite *EvaluatePolicyCommandTestSuite) TestAPathLinkedWithinItsRepositoryI
 	require.Equal(suite.T(), []string{"policy.rego"}, sortedKeys(files))
 }
 
-// A path in no repository and outside the working directory has its own
-// directory as the boundary, so a link beside what it leads to is read.
 func (suite *EvaluatePolicyCommandTestSuite) TestAPathElsewhereIsHeldToItsOwnDirectory() {
 	elsewhere := suite.T().TempDir()
 	writeFile(suite.T(), filepath.Join(elsewhere, "outside", "policy.rego"), "package outside\n")
@@ -221,8 +214,8 @@ func (suite *EvaluatePolicyCommandTestSuite) TestAPathElsewhereIsHeldToItsOwnDir
 	}
 }
 
-// A Kubernetes ConfigMap is mounted as links: each file to ..data/<file>, and
-// ..data to a dated directory beside it.
+// A ConfigMap mount links each file to ..data/<file>, and ..data to a dated
+// directory.
 func (suite *EvaluatePolicyCommandTestSuite) configMapMount() string {
 	mount := suite.T().TempDir()
 	writeFile(suite.T(), filepath.Join(mount, "..2026_12_18", "policy.rego"), "package policy\n")
@@ -247,8 +240,8 @@ func (suite *EvaluatePolicyCommandTestSuite) TestAConfigMapMountIsRead() {
 	}
 }
 
-// The working directory is where the command was started, not something a
-// checkout's author wrote, so a link on the way to it moves no boundary.
+// The caller chose the working directory, so a link on the way to it moves
+// no boundary.
 func (suite *EvaluatePolicyCommandTestSuite) TestARelativePathIsReadFromALinkedWorkingDirectory() {
 	base := suite.T().TempDir()
 	writeFile(suite.T(), filepath.Join(base, "home", ".git", "HEAD"), "ref: refs/heads/main\n")
@@ -319,8 +312,7 @@ func (suite *EvaluatePolicyCommandTestSuite) TestTheHelpSaysAPathLeadingElsewher
 	require.Contains(suite.T(), help, "is refused when a link along it leads outside that repository\nor directory")
 }
 
-// Local evaluation prints the line of a policy that fails to parse, so what a
-// link leads to must not be read at all.
+// A parse error prints the failing line, so a link's target must not be read.
 func (suite *EvaluatePolicyCommandTestSuite) TestLocalEvaluationRefusesAPolicyLeadingOutOfTheWorkingDirectory() {
 	suite.untrustedCheckout()
 	input := filepath.Join(suite.T().TempDir(), "input.json")

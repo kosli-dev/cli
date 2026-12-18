@@ -55,8 +55,7 @@ func (suite *EvaluatePolicyCommandTestSuite) TestAPathThatIsANamedPipeIsRefusedW
 	}
 }
 
-// Inside a repository the pipe is reached through the boundary, where only
-// the open file can say what it is.
+// Inside a boundary only the open file shows that it is a pipe.
 func (suite *EvaluatePolicyCommandTestSuite) TestAPathInARepositoryThatIsANamedPipeIsRefusedWithoutBeingRead() {
 	checkout := suite.gitCheckout()
 	pipe := filepath.Join(checkout, "pipe.rego")
@@ -78,8 +77,7 @@ func (suite *EvaluatePolicyCommandTestSuite) TestAPathInARepositoryThatIsANamedP
 	}
 }
 
-// A policy can be handed over as a stream: --policy /dev/stdin, or the
-// /dev/fd/N a shell's process substitution passes.
+// /dev/fd/N is what a shell's <(...) passes.
 func (suite *EvaluatePolicyCommandTestSuite) TestLocalEvaluationReadsAPolicyHandedAsAStream() {
 	reader, writer, err := os.Pipe()
 	require.NoError(suite.T(), err)

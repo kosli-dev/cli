@@ -10,22 +10,17 @@ import (
 	"strings"
 )
 
-// policyPath is a local --path or --policy opened for reading. A policy path
-// can come from a checkout its reader did not write, so a link is followed
-// only where it cannot lead elsewhere: reads go through root, which refuses a
-// name that resolves outside it.
+// policyPath is a local --path or --policy, read through an os.Root so that
+// a link cannot lead outside its boundary.
 type policyPath struct {
 	ref   string
 	root  *os.Root
 	name  string
 	isDir bool
-	// stream is set in place of root and name for a policy handed over as an
-	// open file.
+	// stream replaces root and name for a policy handed over as an open file.
 	stream *os.File
 }
 
-// openPolicyPath opens ref below its boundary, so a link anywhere along it
-// stays inside.
 func openPolicyPath(ref string) (*policyPath, error) {
 	if isHandedStream(ref) {
 		stream, err := os.Open(ref)
@@ -67,17 +62,15 @@ func openPolicyPath(ref string) (*policyPath, error) {
 	return &policyPath{ref: ref, root: root, name: name, isDir: info.IsDir()}, nil
 }
 
-// isHandedStream reports whether ref names a file descriptor the caller
-// passed in, as --policy /dev/stdin and a shell's <(...) do. It is asked of
-// the path as typed, so a link in a checkout that leads to one does not count.
+// isHandedStream reports whether ref, as typed, names a descriptor the caller
+// passed in: /dev/stdin or a shell's <(...). A link leading to one does not count.
 func isHandedStream(ref string) bool {
 	clean := filepath.ToSlash(filepath.Clean(ref))
 	return clean == "/dev/stdin" || strings.HasPrefix(clean, "/dev/fd/")
 }
 
-// physicalWorkingDir is the working directory with its links resolved. It is
-// where the command was started, not something a checkout's author wrote, so
-// a link on the way to it must not count as one along a policy path.
+// physicalWorkingDir resolves the working directory's links: the caller
+// chose it, so a link on the way to it is not one along a policy path.
 func physicalWorkingDir() string {
 	workingDir, err := os.Getwd()
 	if err != nil {
@@ -89,16 +82,13 @@ func physicalWorkingDir() string {
 	return workingDir
 }
 
-// policyPathBoundary is the directory a path must not leave: the git
-// repository it sits in, as that is what a third party can have written, or
-// else the working directory when the path lies below it, or else the
-// directory the path is in.
+// policyPathBoundary is the directory a path must not leave: its git
+// repository, else the working directory when the path is below it, else the
+// path's own directory.
 //
-// A repository reached through a link is the boundary only when no repository
-// holds that link. One that does is where the link was written, so it is the
-// boundary, and the path is then refused if the link leads out of it. A link
-// with no repository above it, such as a linked home directory, is the
-// machine's own.
+// A repository reached through a link gives way to one holding that link,
+// which is where the link was written. A link with no repository above it,
+// such as a linked home directory, is the machine's own.
 func policyPathBoundary(absolute string) string {
 	boundary, belowLink := "", false
 	for dir := absolute; ; dir = filepath.Dir(dir) {
@@ -127,8 +117,7 @@ func policyPathBoundary(absolute string) string {
 	return filepath.Dir(absolute)
 }
 
-// readError names the path as it was given: a root reports the name relative
-// to itself, and the call it made, which mean nothing to the caller.
+// readError names the path as given: a root reports its own relative name.
 func readError(ref string, err error) error {
 	var pathError *fs.PathError
 	if errors.As(err, &pathError) {
@@ -149,7 +138,6 @@ func (p *policyPath) Close() {
 	_ = p.root.Close()
 }
 
-// directory opens the path as the root a policy directory is walked from.
 func (p *policyPath) directory() (*os.Root, error) {
 	root, err := p.root.OpenRoot(p.name)
 	if err != nil {
@@ -158,8 +146,7 @@ func (p *policyPath) directory() (*os.Root, error) {
 	return root, nil
 }
 
-// read returns the path's contents when it is a regular file, or a stream, of
-// at most limit bytes. tooBig is the error for one that is larger.
+// read returns a regular file or stream of at most limit bytes, or tooBig.
 func (p *policyPath) read(limit int64, tooBig error) ([]byte, error) {
 	file := p.stream
 	if file == nil {
@@ -169,8 +156,7 @@ func (p *policyPath) read(limit int64, tooBig error) ([]byte, error) {
 		}
 		defer func() { _ = opened.Close() }()
 
-		// Asked of the open file, not of its name, so it describes what is
-		// read even if the name is pointed elsewhere in the meantime.
+		// Stat the open file: its name can be pointed elsewhere after opening.
 		info, err := opened.Stat()
 		if err != nil {
 			return nil, readError(p.ref, err)
