@@ -1022,13 +1022,15 @@
   "generic": "bool",
   "name": "string",
   "path": "string",
-  "watch": "bool"
+  "watch": "bool",
+  "watch-debounce": "duration"
  },
  "snapshot paths": {
   "dry-run": "bool",
   "generic": "bool",
   "paths-file": "string",
-  "watch": "bool"
+  "watch": "bool",
+  "watch-debounce": "duration"
  },
  "snapshot s3": {
   "aws-key-id": "string",

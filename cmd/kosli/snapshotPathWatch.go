@@ -1,0 +1,324 @@
+package main
+
+import (
+	"fmt"
+	"maps"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/kosli-dev/cli/internal/digest"
+	"github.com/kosli-dev/cli/internal/server"
+	"github.com/rjeczalik/notify"
+)
+
+const defaultWatchDebounce = 2 * time.Second
+
+// interrupted is a channel closed on the first Ctrl+C or SIGTERM, which is what
+// a process supervisor sends to stop a service. A second signal ends the
+// process, for when it is slow to stop.
+func interrupted() <-chan struct{} {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	stop := make(chan struct{})
+	go func() {
+		<-signals
+		signal.Stop(signals)
+		close(stop)
+	}()
+	return stop
+}
+
+// watchTiming is when a watch reports.
+type watchTiming struct {
+	// debounce is how long the watched paths must be unchanged before a change
+	// is reported, so that a burst of changes is one report.
+	debounce time.Duration
+	retry    watchRetry
+}
+
+func defaultWatchTiming(debounce time.Duration) watchTiming {
+	return watchTiming{debounce: debounce, retry: watchRetry{first: 5 * time.Second, max: 5 * time.Minute}}
+}
+
+func validateWatchDebounce(debounce time.Duration) error {
+	if debounce < 0 {
+		return fmt.Errorf("--watch-debounce must not be negative, got %s", debounce)
+	}
+	return nil
+}
+
+// watchRetry is how long a watch waits before it sends a failed report again.
+type watchRetry struct {
+	first time.Duration
+	max   time.Duration
+}
+
+// wait is the wait after the given number of failures in a row: first, then
+// double for each further failure, up to max.
+func (r watchRetry) wait(failures int) time.Duration {
+	wait := r.first
+	for i := 1; i < failures && wait < r.max; i++ {
+		wait *= 2
+	}
+	return min(wait, r.max)
+}
+
+// specArtifacts is the artifacts the spec names, ordered by path.
+func specArtifacts(ps *server.PathsSpec) []server.ArtifactPathSpec {
+	artifacts := slices.Collect(maps.Values(ps.Artifacts))
+	slices.SortFunc(artifacts, func(a, b server.ArtifactPathSpec) int { return strings.Compare(a.Path, b.Path) })
+	return artifacts
+}
+
+// watchPaths calls report after each change that can alter the fingerprint of
+// one of artifacts, until stop is closed.
+func watchPaths(artifacts []server.ArtifactPathSpec, stop <-chan struct{}, report func() error, timing watchTiming) error {
+	watch, err := startPathsWatch(artifacts)
+	if err != nil {
+		return err
+	}
+	defer watch.close()
+	return watch.run(stop, report, timing)
+}
+
+// watchedArtifact is an artifact as the watch compares changes against it.
+type watchedArtifact struct {
+	// root is the artifact's path, absolute and with symlinks resolved, which
+	// is how the paths of its events are spelled.
+	root string
+	// isFile is whether the artifact is a single file rather than a directory.
+	isFile  bool
+	exclude []string
+}
+
+func watchedArtifacts(specs []server.ArtifactPathSpec) ([]watchedArtifact, error) {
+	artifacts := make([]watchedArtifact, 0, len(specs))
+	for _, spec := range specs {
+		abs, err := filepath.Abs(spec.Path)
+		if err != nil {
+			return nil, err
+		}
+		root, err := filepath.EvalSymlinks(abs)
+		if err != nil {
+			return nil, err
+		}
+		info, err := os.Stat(root)
+		if err != nil {
+			return nil, err
+		}
+		artifacts = append(artifacts, watchedArtifact{root: root, isFile: !info.IsDir(), exclude: spec.Exclude})
+	}
+	return artifacts, nil
+}
+
+// changeAffectsFingerprint reports whether a change to path can alter the
+// fingerprint of one of artifacts. It errs towards true: a report that was not
+// needed costs little, a missed one leaves the environment wrong.
+func changeAffectsFingerprint(artifacts []watchedArtifact, path string) bool {
+	insideAnArtifact := false
+	for _, artifact := range artifacts {
+		if artifact.isFile {
+			if path == artifact.root {
+				return true
+			}
+			// A file is watched through its directory, so what else changes
+			// there is seen but is not the artifact.
+			if isUnder(filepath.Dir(artifact.root), path) {
+				insideAnArtifact = true
+			}
+			continue
+		}
+		rel, err := filepath.Rel(artifact.root, path)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		insideAnArtifact = true
+		if rel == "." || artifact.fingerprints(filepath.ToSlash(rel)) {
+			return true
+		}
+	}
+	return !insideAnArtifact
+}
+
+// isUnder reports whether path is dir or a path below it.
+func isUnder(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// fingerprints reports whether the artifact's fingerprint covers rel, a
+// slash-separated path relative to its root. The ignore file is read each time
+// because the artifact can change it while it is watched.
+func (a watchedArtifact) fingerprints(rel string) bool {
+	ignoreRules, err := digest.IgnoreRulesInDir(a.root)
+	if err != nil {
+		return true
+	}
+	rules := append(slices.Clone(a.exclude), ignoreRules...)
+	// The rules are matched against a tree holding only rel, by the matcher that
+	// agrees with DirSha256, as rel may already be gone from disk.
+	covered, err := digest.FilesNeedingContent([]digest.VirtualFile{{Path: rel}}, rules)
+	if err != nil {
+		return true
+	}
+	return covered[rel]
+}
+
+// pathsWatch is the changes under a set of artifacts, as one stream: a report
+// covers every artifact, so which one changed does not matter.
+type pathsWatch struct {
+	paths     []string
+	artifacts []watchedArtifact
+	events    chan notify.EventInfo
+	// watchNewDir starts watching a directory created under a watched path.
+	watchNewDir func(dir string) error
+}
+
+// watchTarget is a directory to watch for the changes to one or more artifacts.
+type watchTarget struct {
+	dir string
+	// recursive is whether the directories under dir are watched too.
+	recursive bool
+}
+
+// watchTargets is what to watch to see the changes to artifacts, each
+// directory once however many artifacts share it or however they spell it.
+// A file is watched through its directory: a watch on the file itself would be
+// lost when a deployment replaces the file by renaming a new one into place.
+func watchTargets(artifacts []watchedArtifact) []watchTarget {
+	targets := []watchTarget{}
+	for _, artifact := range artifacts {
+		target := watchTarget{dir: artifact.root, recursive: true}
+		if artifact.isFile {
+			target = watchTarget{dir: filepath.Dir(artifact.root)}
+		}
+		if !slices.Contains(targets, target) {
+			targets = append(targets, target)
+		}
+	}
+	return targets
+}
+
+func (t watchTarget) watch(events chan notify.EventInfo) error {
+	if t.recursive {
+		return watchRecursive(t.dir, events)
+	}
+	return notify.Watch(t.dir, events, notify.All)
+}
+
+// startPathsWatch watches the paths of artifacts. Changes made after it returns are seen.
+func startPathsWatch(specs []server.ArtifactPathSpec) (*pathsWatch, error) {
+	artifacts, err := watchedArtifacts(specs)
+	if err != nil {
+		return nil, fmt.Errorf("error setting up watcher: %v", err)
+	}
+	// notify drops an event when the channel is full. One buffered event is
+	// enough to know that something changed while a report was being sent;
+	// the rest of the buffer is for the directories created meanwhile, which
+	// have to be seen to be watched.
+	watch := &pathsWatch{artifacts: artifacts, events: make(chan notify.EventInfo, 1024)}
+	watch.watchNewDir = func(dir string) error {
+		return notify.Watch(dir+"/...", watch.events, notify.All)
+	}
+	for _, spec := range specs {
+		if !slices.Contains(watch.paths, spec.Path) {
+			watch.paths = append(watch.paths, spec.Path)
+		}
+	}
+	for _, target := range watchTargets(artifacts) {
+		if err := target.watch(watch.events); err != nil {
+			watch.close()
+			return nil, fmt.Errorf("error setting up watcher for path %s: %v", target.dir, err)
+		}
+	}
+	return watch, nil
+}
+
+func (w *pathsWatch) close() {
+	notify.Stop(w.events)
+}
+
+// run calls report once the paths have been unchanged for timing.debounce after
+// a change that can alter a fingerprint, until stop is closed. A report that fails is called again after the
+// next change or after timing.retry's wait, whichever comes first.
+func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watchTiming) error {
+	watched := strings.Join(w.paths, ", ")
+	logger.Info("watching for file changes in [%s]. Press Ctrl+C to exit...", watched)
+
+	quiet := time.NewTimer(timing.debounce)
+	quiet.Stop()
+	defer quiet.Stop()
+
+	// retryDue is nil, and so never ready, unless the last report failed.
+	var retryDue <-chan time.Time
+	failures := 0
+	tryReport := func() {
+		if err := report(); err != nil {
+			failures++
+			wait := timing.retry.wait(failures)
+			retryDue = time.After(wait)
+			// Not logger.Error, which exits.
+			logger.Warn("failed to report: %v. Trying again in %s or after the next change", err, wait)
+			return
+		}
+		failures = 0
+		retryDue = nil
+	}
+
+	for {
+		select {
+		case event := <-w.events:
+			logger.Debug("event detected: %s on %s", event.Event().String(), event.Path())
+
+			if !changeAffectsFingerprint(w.artifacts, event.Path()) {
+				logger.Debug("not reporting the change to %s: it is not part of a fingerprint", event.Path())
+				continue
+			}
+
+			// github.com/rjeczalik/notify does not automatically watch new subdirs
+			if event.Event() == notify.Create {
+				info, err := os.Stat(event.Path())
+				if err == nil && info.IsDir() {
+					logger.Debug("new directory detected: %s. Adding to watcher.", event.Path())
+					// The directory can be gone again already, as a temporary one
+					// often is, and the report below covers whatever is left.
+					if err := w.watchNewDir(event.Path()); err != nil {
+						logger.Warn("failed to watch the new directory %s: %v", event.Path(), err)
+					}
+				}
+			}
+
+			quiet.Reset(timing.debounce)
+		case <-quiet.C:
+			logger.Info("change detected in [%s], reporting", watched)
+			tryReport()
+		case <-retryDue:
+			logger.Info("trying the failed report again")
+			tryReport()
+		case <-stop:
+			logger.Info("\nstopping file watcher for [%s] ...", watched)
+			return nil
+		}
+	}
+}
+
+// watchRecursive sends the events under root, and under each directory in it, to events.
+func watchRecursive(root string, events chan notify.EventInfo) error {
+	return filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			if err := notify.Watch(path+"/...", events, notify.All); err != nil {
+				return fmt.Errorf("failed to watch %s: %v", path, err)
+			}
+			logger.Debug("watching: %s", path)
+		}
+		return nil
+	})
+}

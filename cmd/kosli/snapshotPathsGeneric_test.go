@@ -37,7 +37,7 @@ func TestSnapshotPathsGenericWatchReportsUntilStopped(t *testing.T) {
 	o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true, generic: true}
 
 	runWatchUntilRecorded(t, fake, []string{configFile, binFile}, 3, func(stop <-chan struct{}) error {
-		return o.runGenericUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+		return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
 	})
 
 	fake.mu.Lock()

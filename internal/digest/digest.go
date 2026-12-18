@@ -293,6 +293,19 @@ func ignoreFilePathInTree(dirPath string) (string, error) {
 	return folded, nil
 }
 
+// IgnoreRulesInDir is the rules of dirPath's ignore file, read as DirSha256
+// reads them, or none when dirPath has no ignore file.
+func IgnoreRulesInDir(dirPath string) ([]string, error) {
+	ignoreFile, err := ignoreFilePathInTree(dirPath)
+	if err != nil {
+		return nil, err
+	}
+	if ignoreFile == "" {
+		return []string{}, nil
+	}
+	return excludePathsFromFile(ignoreFile)
+}
+
 // resolveExcludePaths expands exclusion patterns, relative to dirPath, into the
 // paths they actually match.
 func resolveExcludePaths(dirPath string, excludePaths []string) ([]string, error) {

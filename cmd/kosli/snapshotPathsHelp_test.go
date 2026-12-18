@@ -28,7 +28,7 @@ func TestSnapshotPathCommandsDescribeHowWatchRuns(t *testing.T) {
 	for _, name := range snapshotPathCommandNames {
 		t.Run(name, func(t *testing.T) {
 			cmd := snapshotHelpCommand(t, name)
-			require.Contains(t, cmd.Long, "runs in the foreground and blocks until interrupted")
+			require.Contains(t, cmd.Long, "runs in the foreground and blocks until it is stopped with Ctrl+C or SIGTERM")
 			require.Contains(t, cmd.Long, "does not start a background process")
 			require.Contains(t, cmd.Long, "Each invocation is independent")
 			require.Contains(t, cmd.Long, "does not survive a reboot")
@@ -37,11 +37,10 @@ func TestSnapshotPathCommandsDescribeHowWatchRuns(t *testing.T) {
 	}
 }
 
-func TestSnapshotPathCommandsSayOnlyDirectoriesAreWatched(t *testing.T) {
+func TestSnapshotPathCommandsDoNotLimitWatchingToDirectories(t *testing.T) {
 	for _, name := range snapshotPathCommandNames {
 		t.Run(name, func(t *testing.T) {
-			cmd := snapshotHelpCommand(t, name)
-			require.Contains(t, cmd.Long, "Only directories are watched")
+			require.NotContains(t, snapshotHelpCommand(t, name).Long, "Only directories are watched")
 		})
 	}
 }
@@ -49,8 +48,37 @@ func TestSnapshotPathCommandsSayOnlyDirectoriesAreWatched(t *testing.T) {
 func TestSnapshotPathCommandsSayWhatAFailedReportDoes(t *testing.T) {
 	for _, name := range snapshotPathCommandNames {
 		t.Run(name, func(t *testing.T) {
-			cmd := snapshotHelpCommand(t, name)
-			require.Contains(t, cmd.Long, "A failed report ends the command with an error")
+			long := snapshotHelpCommand(t, name).Long
+			require.Contains(t, long, "A failed report is logged and tried again")
+			require.Contains(t, long, "The watcher keeps running")
+			require.Contains(t, long, "If the first report fails, the command exits with an error before it starts watching")
+			require.NotContains(t, long, "ends the command with an error")
+		})
+	}
+}
+
+func TestSnapshotPathCommandsDescribeTheQuietWindow(t *testing.T) {
+	for _, name := range snapshotPathCommandNames {
+		t.Run(name, func(t *testing.T) {
+			long := snapshotHelpCommand(t, name).Long
+			require.Contains(t, long, "once nothing has changed for the time set by ^--watch-debounce^")
+			require.NotContains(t, long, "again every time something changes")
+		})
+	}
+}
+
+func TestSnapshotPathCommandsSayExcludedChangesAreNotReported(t *testing.T) {
+	for _, name := range snapshotPathCommandNames {
+		t.Run(name, func(t *testing.T) {
+			require.Contains(t, snapshotHelpCommand(t, name).Long, "A change to a path that is left out of the fingerprint does not trigger a report")
+		})
+	}
+}
+
+func TestSnapshotPathCommandsSayASymlinkIsResolvedOnce(t *testing.T) {
+	for _, name := range snapshotPathCommandNames {
+		t.Run(name, func(t *testing.T) {
+			require.Contains(t, snapshotHelpCommand(t, name).Long, "A path that is a symbolic link is resolved once, when the command starts")
 		})
 	}
 }

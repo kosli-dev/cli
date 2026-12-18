@@ -5,7 +5,7 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
-	"sync"
+	"time"
 
 	validator "github.com/go-playground/validator/v10"
 	"github.com/kosli-dev/cli/internal/server"
@@ -43,7 +43,6 @@ defined in a paths file which can be provided using ^--paths-file^.
 ` + pathsWatchDesc + `
 - The paths file is read once at startup. Restart the command to pick up changes to it.
 - A change under any watched path reports all artifacts in the paths file again.
-- A failed report ends the command with an error.
 
 ` + pathSpecFileDesc
 
@@ -78,9 +77,10 @@ WantedBy=multi-user.target
 `
 
 type snapshotPathsOptions struct {
-	pathSpecFile string
-	watch        bool
-	generic      bool
+	pathSpecFile  string
+	watch         bool
+	watchDebounce time.Duration
+	generic       bool
 }
 
 func newSnapshotPathsCmd(out io.Writer) *cobra.Command {
@@ -106,6 +106,7 @@ func newSnapshotPathsCmd(out io.Writer) *cobra.Command {
 
 	cmd.Flags().StringVar(&o.pathSpecFile, "paths-file", "", pathsSpecFileFlag)
 	cmd.Flags().BoolVar(&o.watch, "watch", false, pathsWatchFlag)
+	cmd.Flags().DurationVar(&o.watchDebounce, "watch-debounce", defaultWatchDebounce, pathsWatchDebounceFlag)
 	addDryRunFlag(cmd)
 	addGenericFlag(cmd, &o.generic)
 
@@ -117,36 +118,32 @@ func newSnapshotPathsCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *snapshotPathsOptions) run(args []string) error {
-	if o.generic {
-		return o.runGeneric(args)
-	}
-	envName := args[0]
+	return o.runUntil(newSnapshotReporter(), args, interrupted)
+}
 
-	// load path spec from file
+// runUntil is run through reporter; with --watch it watches until the channel
+// stopWhen makes is closed. It is separate from run so a test can pass a
+// reporter for a fake server and a stop channel it controls.
+// stopWhen is called only when watching, as listening for Ctrl+C turns off its
+// default exit.
+func (o *snapshotPathsOptions) runUntil(reporter *snapshotReporter, args []string, stopWhen func() <-chan struct{}) error {
+	envName := args[0]
+	if err := validateWatchDebounce(o.watchDebounce); err != nil {
+		return err
+	}
+
 	ps, err := processPathSpecFile(o.pathSpecFile)
 	if err != nil {
 		return err
 	}
 
-	reporter := newSnapshotReporter()
-	err = reportArtifacts(reporter, ps, envName)
-	if err != nil {
+	report := pathsReport(reporter, ps, envName, o.generic)
+	if err := report(); err != nil {
 		return err
 	}
 
 	if o.watch {
-		var wg sync.WaitGroup
-		for _, artifactSpec := range ps.Artifacts {
-			wg.Add(1)
-			go func(path string) {
-				defer wg.Done()
-				err := watchPath(reporter, ps, path, envName)
-				if err != nil {
-					logger.Error("error watching path %s: %v", path, err)
-				}
-			}(artifactSpec.Path)
-		}
-		wg.Wait() // Wait for all watchers to complete before exiting
+		return watchPaths(specArtifacts(ps), stopWhen(), report, defaultWatchTiming(o.watchDebounce))
 	}
 
 	return nil
