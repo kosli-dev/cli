@@ -15,11 +15,21 @@ import (
 
 const snapshotPathShortDesc = `Report a snapshot of a single artifact running in a specific filesystem path to Kosli.  `
 
+// pathsWatchDesc is shared by snapshot path and snapshot paths.
+const pathsWatchDesc = `With ^--watch^, the command reports a snapshot once and then again every time something changes under a watched path.
+
+- It runs in the foreground and blocks until interrupted (Ctrl+C). It does not start a background process.
+- Each invocation is independent. Running the command twice on the same path gives two watchers.
+- The watcher does not survive a reboot. To keep it running, run it under a process supervisor such as systemd (see the examples).`
+
 const snapshotPathLongDesc = snapshotPathShortDesc + `
 You can report a directory or file artifact. For reporting multiple artifacts in one go, use "kosli snapshot paths".
-You can exclude certain paths or patterns from the artifact fingerprint using ^--exclude^.
-The supported glob pattern syntax is documented here: https://pkg.go.dev/path/filepath#Match ,
+^--path^ is a literal path: glob patterns in it are not expanded.
+You can exclude certain paths from the artifact fingerprint using ^--exclude^, which takes literal paths or glob patterns.
+The glob pattern syntax supported by ^--exclude^ is documented here: https://pkg.go.dev/path/filepath#Match ,
 plus the ability to use recursive globs "**"
+
+` + pathsWatchDesc + `
 
 ` + kosliIgnoreDesc
 
@@ -38,6 +48,29 @@ kosli snapshot path yourEnvironmentName \
 	--exclude **/log,unwanted.txt,path/**/output.txt
 	--api-token yourAPIToken \
 	--org yourOrgName
+
+# report one artifact, then report again on every change until interrupted:
+kosli snapshot path yourEnvironmentName \
+	--path path/to/your/artifact/dir \
+	--name yourArtifactDisplayName \
+	--watch \
+	--api-token yourAPIToken \
+	--org yourOrgName
+
+# keep the watcher running with a systemd unit (KOSLI_API_TOKEN and KOSLI_ORG are set in the EnvironmentFile):
+[Unit]
+Description=Kosli snapshot path watcher
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+EnvironmentFile=/etc/kosli/kosli.env
+ExecStart=/usr/local/bin/kosli snapshot path yourEnvironmentName --path /path/to/your/artifact/dir --name yourArtifactDisplayName --watch
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
 `
 
 type snapshotPathOptions struct {
