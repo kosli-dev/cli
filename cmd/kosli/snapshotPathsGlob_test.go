@@ -238,3 +238,19 @@ func TestSnapshotPathsWatchSkipsAnUnreadableDirectoryNextToTheMatches(t *testing
 	addAppDir(t, apps, "app-portal")
 	require.Eventually(t, func() bool { return w.lastReportedArtifacts() == 2 }, 10*time.Second, 20*time.Millisecond)
 }
+
+// A match can appear inside a directory that was itself created while watching.
+func TestSnapshotPathsWatchReportsAGlobMatchInANewDirectory(t *testing.T) {
+	forTypedAndGeneric(t, func(t *testing.T, generic bool) {
+		apps, services := appDirs(t, "billing"), t.TempDir()
+		w := startGlobWatch(t, generic, filepath.Join(apps, "billing", "app"),
+			filepath.Join(apps, "*"), filepath.Join(services, "*", "current"))
+
+		w.settle()
+		require.NoError(t, os.Mkdir(filepath.Join(services, "portal"), 0o700))
+		w.settle()
+		addAppDir(t, filepath.Join(services, "portal"), "current")
+
+		require.Eventually(t, func() bool { return w.lastReportedArtifacts() == 2 }, 10*time.Second, 20*time.Millisecond)
+	})
+}
