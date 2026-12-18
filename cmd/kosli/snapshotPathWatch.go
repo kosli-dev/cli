@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -75,41 +76,72 @@ func specArtifacts(ps *server.PathsSpec) []server.ArtifactPathSpec {
 	return artifacts
 }
 
+// watchedPaths is what a watch reports and where it looks for changes.
+type watchedPaths struct {
+	// spec names the artifacts, each by a literal path.
+	spec *server.PathsSpec
+	// globDirs are the directories below which a change can alter which
+	// artifacts there are, because spec was expanded from patterns there.
+	globDirs []string
+}
+
+// pathsSource is where watched paths come from when that can change.
+type pathsSource struct {
+	specFile string
+	// load reads specFile again and expands its patterns.
+	load func() (watchedPaths, error)
+}
+
 // watchPaths calls report after each change that can alter the fingerprint of
-// one of ps's artifacts, until stop is closed. When ps was read from specFile,
-// a change to that file is one too: it is read again, and report is from then
-// on called with what it holds.
-func watchPaths(ps *server.PathsSpec, specFile string, stop <-chan struct{}, report func(*server.PathsSpec) error, timing watchTiming) error {
-	watch, err := startPathsWatch(specArtifacts(ps))
+// one of the artifacts of paths, until stop is closed. With a source, a change
+// to its file or to what its patterns match is one too: the paths are loaded
+// again, and report is from then on called with what they name.
+func watchPaths(paths watchedPaths, source *pathsSource, stop <-chan struct{}, report func(*server.PathsSpec) error, timing watchTiming) error {
+	start := func(paths watchedPaths) (*pathsWatch, error) {
+		watch, err := startPathsWatch(specArtifacts(paths.spec))
+		if err != nil {
+			return nil, err
+		}
+		if source == nil {
+			return watch, nil
+		}
+		if err := watch.watchSpecFile(source.specFile); err == nil {
+			err = watch.watchGlobDirs(paths.globDirs)
+		}
+		if err != nil {
+			watch.close()
+			return nil, err
+		}
+		return watch, nil
+	}
+
+	watch, err := start(paths)
 	if err != nil {
 		return err
 	}
 	defer watch.close()
-	if specFile != "" {
-		if err := watch.watchSpecFile(specFile); err != nil {
-			return err
-		}
-		watch.reload = func() error {
-			next, err := processPathSpecFile(specFile)
+	if source != nil {
+		watch.reload = func(always bool) (bool, error) {
+			next, err := source.load()
 			if err != nil {
-				return err
+				return false, err
 			}
-			// The new paths are watched before the old ones are let go, so a
-			// file that cannot be used leaves the watch as it was.
-			replacement, err := startPathsWatch(specArtifacts(next))
+			changed := !reflect.DeepEqual(next, paths)
+			if !changed && !always {
+				return false, nil
+			}
+			// The new paths are watched before the old ones are let go, so
+			// paths that cannot be used leave the watch as it was.
+			replacement, err := start(next)
 			if err != nil {
-				return err
-			}
-			if err := replacement.watchSpecFile(specFile); err != nil {
-				replacement.close()
-				return err
+				return false, err
 			}
 			watch.replaceWith(replacement)
-			ps = next
-			return nil
+			paths = next
+			return changed, nil
 		}
 	}
-	return watch.run(stop, func() error { return report(ps) }, timing)
+	return watch.run(stop, func() error { return report(paths.spec) }, timing)
 }
 
 // watchedArtifact is an artifact as the watch compares changes against it.
@@ -213,8 +245,13 @@ type pathsWatch struct {
 	// is not specFile after a link was pointed at a file that could not be
 	// loaded, and is empty while the link leads nowhere.
 	specTarget string
-	// reload reads the paths file again and watches what it now names.
-	reload func() error
+	// globDirs are the directories, with symlinks resolved, below which a
+	// change can alter which artifacts there are.
+	globDirs []string
+	// reload loads the paths again and watches what they now name. Unless
+	// always, it leaves the watch alone when they name what they did. It
+	// reports whether they name something else than before.
+	reload func(always bool) (changed bool, err error)
 }
 
 // watchTarget is a directory to watch for the changes to one or more artifacts.
@@ -315,6 +352,37 @@ func (w *pathsWatch) watchSpecFile(specFile string) error {
 	return nil
 }
 
+// watchGlobDirs makes a change that can alter what a pattern matches one the
+// watch sees.
+func (w *pathsWatch) watchGlobDirs(dirs []string) error {
+	for _, dir := range dirs {
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			return err
+		}
+		resolved, err := filepath.EvalSymlinks(abs)
+		if err != nil {
+			return err
+		}
+		if err := watchRecursive(resolved, w.events); err != nil {
+			return fmt.Errorf("error setting up watcher for path %s: %v", dir, err)
+		}
+		w.globDirs = append(w.globDirs, resolved)
+	}
+	return nil
+}
+
+// matchesMayChange reports whether a change to path can alter what a pattern
+// matches. A change inside an artifact cannot: the artifact is the match.
+func (w *pathsWatch) matchesMayChange(path string) bool {
+	if !slices.ContainsFunc(w.globDirs, func(dir string) bool { return isUnder(dir, path) }) {
+		return false
+	}
+	return !slices.ContainsFunc(w.artifacts, func(artifact watchedArtifact) bool {
+		return !artifact.isFile && path != artifact.root && isUnder(artifact.root, path)
+	})
+}
+
 // specFileChanged reports whether a change to path is one to the paths file:
 // to the file itself, or to a link that now leads to another file. A link's
 // new target counts once, so a target that cannot be loaded is not tried again
@@ -356,23 +424,30 @@ func (w *pathsWatch) replaceWith(next *pathsWatch) {
 	}
 	w.paths, w.artifacts, w.events = next.paths, next.artifacts, next.events
 	w.specFile, w.specLink, w.specTarget = next.specFile, next.specLink, next.specTarget
+	w.globDirs = next.globDirs
 	w.watchNewDir = next.watchNewDir
 }
 
-// affectsReport reports whether a change to path can alter what is reported:
-// a fingerprint, or which artifacts there are.
-func (w *pathsWatch) affectsReport(path string) bool {
-	if w.specFile == "" {
-		return changeAffectsFingerprint(w.artifacts, path)
+// affectsFingerprint reports whether a change to path can alter a fingerprint.
+// A change outside every artifact is taken to, unless it is in a directory
+// that is watched for another reason than what it holds being fingerprinted.
+func (w *pathsWatch) affectsFingerprint(path string) bool {
+	if !changeAffectsFingerprint(w.artifacts, path) {
+		return false
 	}
-	// As a file artifact, the paths file counts and its neighbours do not.
-	watched := append(slices.Clone(w.artifacts), watchedArtifact{root: w.specFile, isFile: true})
-	for _, file := range []string{w.specLink, w.specTarget} {
+	inAnArtifact := slices.ContainsFunc(w.artifacts, func(artifact watchedArtifact) bool {
+		return isUnder(artifact.root, path)
+	})
+	if inAnArtifact {
+		return true
+	}
+	watchedForAnotherReason := slices.Clone(w.globDirs)
+	for _, file := range []string{w.specFile, w.specLink, w.specTarget} {
 		if file != "" {
-			watched = append(watched, watchedArtifact{root: file, isFile: true})
+			watchedForAnotherReason = append(watchedForAnotherReason, filepath.Dir(file))
 		}
 	}
-	return changeAffectsFingerprint(watched, path)
+	return !slices.ContainsFunc(watchedForAnotherReason, func(dir string) bool { return isUnder(dir, path) })
 }
 
 // run calls report once the paths have been unchanged for timing.debounce after
@@ -403,19 +478,28 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 		retryDue = nil
 	}
 
-	reloadDue := false
+	// reportDue is whether a change since the last report can have altered a
+	// fingerprint. reloadDue is whether one can have altered which artifacts
+	// there are, and reloadAlways whether it was a change to the paths file.
+	reportDue, reloadDue, reloadAlways := false, false, false
 
 	for {
 		select {
 		case event := <-w.events:
 			logger.Debug("event detected: %s on %s", event.Event().String(), event.Path())
 
-			if w.specFileChanged(event.Path()) {
-				reloadDue = true
-			} else if !w.affectsReport(event.Path()) {
+			specFileChanged := w.specFileChanged(event.Path())
+			matchesMayChange := w.matchesMayChange(event.Path())
+			affectsFingerprint := w.affectsFingerprint(event.Path())
+			if !specFileChanged && !matchesMayChange && !affectsFingerprint {
 				logger.Debug("not reporting the change to %s: it is not part of a fingerprint", event.Path())
 				continue
 			}
+			reloadAlways = reloadAlways || specFileChanged
+			reloadDue = reloadDue || specFileChanged || matchesMayChange
+			// A changed paths file is reported even when it could not be
+			// loaded, so that what it named before is up to date.
+			reportDue = reportDue || specFileChanged || affectsFingerprint
 
 			// github.com/rjeczalik/notify does not automatically watch new subdirs
 			if event.Event() == notify.Create {
@@ -433,13 +517,19 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 			quiet.Reset(timing.debounce)
 		case <-quiet.C:
 			if reloadDue {
-				reloadDue = false
-				if err := w.reload(); err != nil {
-					logger.Warn("failed to reload the paths file: %v. Still reporting the artifacts it named before. Save the paths file again to retry", err)
-				} else {
-					logger.Info("reloaded the paths file, now watching [%s]", watched())
+				changed, err := w.reload(reloadAlways)
+				reloadDue, reloadAlways = false, false
+				if err != nil {
+					logger.Warn("failed to load the paths again: %v. Still reporting the artifacts found before. Save the paths file again to retry", err)
+				} else if changed {
+					logger.Info("the artifacts to report changed, now watching [%s]", watched())
+					reportDue = true
 				}
 			}
+			if !reportDue {
+				continue
+			}
+			reportDue = false
 			logger.Info("change detected in [%s], reporting", watched())
 			tryReport()
 		case <-retryDue:
