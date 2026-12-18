@@ -240,7 +240,10 @@ type pathsWatch struct {
 	// specFile is the paths file the artifacts were read from, absolute and
 	// with symlinks resolved, or empty when they were not read from a file.
 	specFile string
-	// reload reads specFile again and watches what it now names.
+	// specLink is the paths file as it was named, in the directory it was named
+	// in, when a symlink makes that another file than specFile. Empty otherwise.
+	specLink string
+	// reload reads the paths file again and watches what it now names.
 	reload func() error
 }
 
@@ -309,7 +312,9 @@ func (w *pathsWatch) close() {
 }
 
 // watchSpecFile makes a change to the paths file one the watch sees. Like a
-// file artifact, the file is watched through its directory.
+// file artifact, the file is watched through its directory. When the file is
+// reached through a symlink, the directory it was named in is watched too: a
+// deployment can swap the file by pointing a link there at another target.
 func (w *pathsWatch) watchSpecFile(specFile string) error {
 	abs, err := filepath.Abs(specFile)
 	if err != nil {
@@ -319,11 +324,41 @@ func (w *pathsWatch) watchSpecFile(specFile string) error {
 	if err != nil {
 		return err
 	}
-	if err := notify.Watch(filepath.Dir(resolved), w.events, notify.All); err != nil {
-		return fmt.Errorf("error setting up watcher for paths file %s: %v", specFile, err)
+	// Events are spelled with their directory resolved, so the link is too.
+	linkDir, err := filepath.EvalSymlinks(filepath.Dir(abs))
+	if err != nil {
+		return err
+	}
+	link := filepath.Join(linkDir, filepath.Base(abs))
+
+	dirs := []string{filepath.Dir(resolved)}
+	if link != resolved {
+		dirs = append(dirs, linkDir)
+		w.specLink = link
+	}
+	for _, dir := range dirs {
+		if err := notify.Watch(dir, w.events, notify.All); err != nil {
+			return fmt.Errorf("error setting up watcher for paths file %s: %v", specFile, err)
+		}
 	}
 	w.specFile = resolved
 	return nil
+}
+
+// specFileChanged reports whether a change to path is one to the paths file:
+// to the file itself, or to a link that now leads to another file.
+func (w *pathsWatch) specFileChanged(path string) bool {
+	if w.specFile == "" {
+		return false
+	}
+	if path == w.specFile {
+		return true
+	}
+	if w.specLink == "" || !isUnder(filepath.Dir(w.specLink), path) {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(w.specLink)
+	return err != nil || resolved != w.specFile
 }
 
 // replaceWith makes w watch what next watches. The changes w had seen but
@@ -334,7 +369,8 @@ func (w *pathsWatch) replaceWith(next *pathsWatch) {
 	for len(w.events) > 0 && len(next.events) < cap(next.events) {
 		next.events <- <-w.events
 	}
-	w.paths, w.artifacts, w.events, w.specFile = next.paths, next.artifacts, next.events, next.specFile
+	w.paths, w.artifacts, w.events = next.paths, next.artifacts, next.events
+	w.specFile, w.specLink = next.specFile, next.specLink
 	w.watchNewDir = next.watchNewDir
 }
 
@@ -346,6 +382,9 @@ func (w *pathsWatch) affectsReport(path string) bool {
 	}
 	// As a file artifact, the paths file counts and its neighbours do not.
 	watched := append(slices.Clone(w.artifacts), watchedArtifact{root: w.specFile, isFile: true})
+	if w.specLink != "" {
+		watched = append(watched, watchedArtifact{root: w.specLink, isFile: true})
+	}
 	return changeAffectsFingerprint(watched, path)
 }
 
@@ -385,12 +424,11 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 		case event := <-w.events:
 			logger.Debug("event detected: %s on %s", event.Event().String(), event.Path())
 
-			if !w.affectsReport(event.Path()) {
+			if w.specFileChanged(event.Path()) {
+				reloadDue = true
+			} else if !w.affectsReport(event.Path()) {
 				logger.Debug("not reporting the change to %s: it is not part of a fingerprint", event.Path())
 				continue
-			}
-			if event.Path() == w.specFile {
-				reloadDue = true
 			}
 
 			// github.com/rjeczalik/notify does not automatically watch new subdirs
@@ -411,7 +449,7 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 			if reloadDue {
 				reloadDue = false
 				if err := w.reload(); err != nil {
-					logger.Warn("failed to reload the paths file: %v. Still reporting the artifacts it named before", err)
+					logger.Warn("failed to reload the paths file: %v. Still reporting the artifacts it named before. Save the paths file again to retry", err)
 				} else {
 					logger.Info("reloaded the paths file, now watching [%s]", watched())
 				}
