@@ -20,7 +20,8 @@ const pathsWatchDesc = `With ^--watch^, the command reports a snapshot once and 
 
 - It runs in the foreground and blocks until interrupted (Ctrl+C). It does not start a background process.
 - Each invocation is independent. Running the command twice on the same path gives two watchers.
-- The watcher does not survive a reboot. To keep it running, run it under a process supervisor such as systemd (see the examples).`
+- The watcher does not survive a reboot. To keep it running, run it under a process supervisor such as systemd (see the examples).
+- Only directories are watched. For a file artifact, the command reports once and then waits without reporting again.`
 
 const snapshotPathLongDesc = snapshotPathShortDesc + `
 You can report a directory or file artifact. For reporting multiple artifacts in one go, use "kosli snapshot paths".
@@ -30,6 +31,7 @@ The glob pattern syntax supported by ^--exclude^ is documented here: https://pkg
 plus the ability to use recursive globs "**"
 
 ` + pathsWatchDesc + `
+- A failed report ends the command with an error.
 
 ` + kosliIgnoreDesc
 
