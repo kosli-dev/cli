@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kosli-dev/cli/internal/digest"
 	"github.com/kosli-dev/cli/internal/server"
 	"github.com/rjeczalik/notify"
 )
@@ -62,19 +64,17 @@ func (r watchRetry) wait(failures int) time.Duration {
 	return min(wait, r.max)
 }
 
-// specPaths is the paths the spec names, each once.
-func specPaths(ps *server.PathsSpec) []string {
-	paths := make([]string, 0, len(ps.Artifacts))
-	for _, artifactSpec := range ps.Artifacts {
-		paths = append(paths, artifactSpec.Path)
-	}
-	slices.Sort(paths)
-	return slices.Compact(paths)
+// specArtifacts is the artifacts the spec names, ordered by path.
+func specArtifacts(ps *server.PathsSpec) []server.ArtifactPathSpec {
+	artifacts := slices.Collect(maps.Values(ps.Artifacts))
+	slices.SortFunc(artifacts, func(a, b server.ArtifactPathSpec) int { return strings.Compare(a.Path, b.Path) })
+	return artifacts
 }
 
-// watchPaths calls report after each change under paths, until stop is closed.
-func watchPaths(paths []string, stop <-chan struct{}, report func() error, timing watchTiming) error {
-	watch, err := startPathsWatch(paths)
+// watchPaths calls report after each change that can alter the fingerprint of
+// one of artifacts, until stop is closed.
+func watchPaths(artifacts []server.ArtifactPathSpec, stop <-chan struct{}, report func() error, timing watchTiming) error {
+	watch, err := startPathsWatch(artifacts)
 	if err != nil {
 		return err
 	}
@@ -82,24 +82,93 @@ func watchPaths(paths []string, stop <-chan struct{}, report func() error, timin
 	return watch.run(stop, report, timing)
 }
 
-// pathsWatch is the changes under a set of paths, as one stream: a report
-// covers every path, so which one changed does not matter.
-type pathsWatch struct {
-	paths  []string
-	events chan notify.EventInfo
+// watchedArtifact is an artifact as the watch compares changes against it.
+type watchedArtifact struct {
+	// root is the artifact's path, absolute and with symlinks resolved, which
+	// is how the paths of its events are spelled.
+	root    string
+	exclude []string
 }
 
-// startPathsWatch watches paths. Changes made after it returns are seen.
-func startPathsWatch(paths []string) (*pathsWatch, error) {
+func watchedArtifacts(specs []server.ArtifactPathSpec) ([]watchedArtifact, error) {
+	artifacts := make([]watchedArtifact, 0, len(specs))
+	for _, spec := range specs {
+		abs, err := filepath.Abs(spec.Path)
+		if err != nil {
+			return nil, err
+		}
+		root, err := filepath.EvalSymlinks(abs)
+		if err != nil {
+			return nil, err
+		}
+		artifacts = append(artifacts, watchedArtifact{root: root, exclude: spec.Exclude})
+	}
+	return artifacts, nil
+}
+
+// changeAffectsFingerprint reports whether a change to path can alter the
+// fingerprint of one of artifacts. It errs towards true: a report that was not
+// needed costs little, a missed one leaves the environment wrong.
+func changeAffectsFingerprint(artifacts []watchedArtifact, path string) bool {
+	insideAnArtifact := false
+	for _, artifact := range artifacts {
+		rel, err := filepath.Rel(artifact.root, path)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		insideAnArtifact = true
+		if rel == "." || artifact.fingerprints(filepath.ToSlash(rel)) {
+			return true
+		}
+	}
+	return !insideAnArtifact
+}
+
+// fingerprints reports whether the artifact's fingerprint covers rel, a
+// slash-separated path relative to its root. The ignore file is read each time
+// because the artifact can change it while it is watched.
+func (a watchedArtifact) fingerprints(rel string) bool {
+	ignoreRules, err := digest.IgnoreRulesInDir(a.root)
+	if err != nil {
+		return true
+	}
+	rules := append(slices.Clone(a.exclude), ignoreRules...)
+	// The rules are matched against a tree holding only rel, by the matcher that
+	// agrees with DirSha256, as rel may already be gone from disk.
+	covered, err := digest.FilesNeedingContent([]digest.VirtualFile{{Path: rel}}, rules)
+	if err != nil {
+		return true
+	}
+	return covered[rel]
+}
+
+// pathsWatch is the changes under a set of artifacts, as one stream: a report
+// covers every artifact, so which one changed does not matter.
+type pathsWatch struct {
+	paths     []string
+	artifacts []watchedArtifact
+	events    chan notify.EventInfo
+}
+
+// startPathsWatch watches the paths of artifacts. Changes made after it returns are seen.
+func startPathsWatch(specs []server.ArtifactPathSpec) (*pathsWatch, error) {
+	artifacts, err := watchedArtifacts(specs)
+	if err != nil {
+		return nil, fmt.Errorf("error setting up watcher: %v", err)
+	}
 	// notify drops an event when the channel is full. One buffered event is
 	// enough to know that something changed while a report was being sent;
 	// the rest of the buffer is for the directories created meanwhile, which
 	// have to be seen to be watched.
-	watch := &pathsWatch{paths: paths, events: make(chan notify.EventInfo, 1024)}
-	for _, path := range paths {
-		if err := watchRecursive(path, watch.events); err != nil {
+	watch := &pathsWatch{artifacts: artifacts, events: make(chan notify.EventInfo, 1024)}
+	for i, artifact := range artifacts {
+		if slices.Contains(watch.paths, specs[i].Path) {
+			continue
+		}
+		watch.paths = append(watch.paths, specs[i].Path)
+		if err := watchRecursive(artifact.root, watch.events); err != nil {
 			watch.close()
-			return nil, fmt.Errorf("error setting up watcher for path %s: %v", path, err)
+			return nil, fmt.Errorf("error setting up watcher for path %s: %v", specs[i].Path, err)
 		}
 	}
 	return watch, nil
@@ -110,7 +179,7 @@ func (w *pathsWatch) close() {
 }
 
 // run calls report once the paths have been unchanged for timing.debounce after
-// a change, until stop is closed. A report that fails is called again after the
+// a change that can alter a fingerprint, until stop is closed. A report that fails is called again after the
 // next change or after timing.retry's wait, whichever comes first.
 func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watchTiming) error {
 	watched := strings.Join(w.paths, ", ")
@@ -153,6 +222,10 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 				}
 			}
 
+			if !changeAffectsFingerprint(w.artifacts, event.Path()) {
+				logger.Debug("not reporting the change to %s: it is excluded from the fingerprint", event.Path())
+				continue
+			}
 			quiet.Reset(timing.debounce)
 		case <-quiet.C:
 			logger.Info("change detected in [%s], reporting", watched)

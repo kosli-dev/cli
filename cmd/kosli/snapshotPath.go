@@ -19,6 +19,7 @@ A burst of changes is one report: it is sent once nothing has changed for the ti
 - Each invocation is independent. Running the command twice on the same path gives two watchers.
 - The watcher does not survive a reboot. To keep it running, run it under a process supervisor such as systemd (see the examples).
 - Only directories are watched. For a file artifact, the command reports once and then waits without reporting again.
+- A change to a path that is left out of the fingerprint does not trigger a report. That covers the excluded paths and the paths a ^.kosli_ignore^ file lists.
 - A failed report is logged and tried again after the next change, or after a wait that starts at 5 seconds and doubles on each further failure up to 5 minutes. The watcher keeps running.
 - If the first report fails, the command exits with an error before it starts watching.`
 
@@ -149,7 +150,7 @@ func (o *snapshotPathOptions) runUntil(reporter *snapshotReporter, args []string
 	}
 
 	if o.watch {
-		return watchPaths(specPaths(ps), stopWhen(), report, defaultWatchTiming(o.watchDebounce))
+		return watchPaths(specArtifacts(ps), stopWhen(), report, defaultWatchTiming(o.watchDebounce))
 	}
 
 	return nil

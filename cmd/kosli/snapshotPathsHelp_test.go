@@ -68,6 +68,14 @@ func TestSnapshotPathCommandsDescribeTheQuietWindow(t *testing.T) {
 	}
 }
 
+func TestSnapshotPathCommandsSayExcludedChangesAreNotReported(t *testing.T) {
+	for _, name := range snapshotPathCommandNames {
+		t.Run(name, func(t *testing.T) {
+			require.Contains(t, snapshotHelpCommand(t, name).Long, "A change to a path that is left out of the fingerprint does not trigger a report")
+		})
+	}
+}
+
 func TestSnapshotPathsSaysAChangeReportsAllArtifacts(t *testing.T) {
 	require.Contains(t, snapshotHelpCommand(t, "paths").Long, "reports all artifacts in the paths file")
 }
