@@ -54,6 +54,14 @@ const serverPolicyMaxBytes = 1 << 20 // 1 MiB
 // it and can never leave a shortened budget behind for whatever runs next.
 var serverSideWaitOptions = evaluations.WaitOptions{}
 
+// localPolicyNetworkNote is the help paragraph for the commands that evaluate
+// a policy on this machine.
+const localPolicyNetworkNote = `
+
+A policy evaluated on this machine cannot reach the network or inspect the machine:
+` + "`http.send`" + `, ` + "`net.lookup_ip_addr`" + ` and ` + "`opa.runtime`" + ` are refused, and
+` + "`json.match_schema`" + ` does not fetch a schema from another host.`
+
 type commonEvaluateOptions struct {
 	flowName     string
 	policyRef    string

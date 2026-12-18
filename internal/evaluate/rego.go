@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"sync"
 
 	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/open-policy-agent/opa/v1/rego"
@@ -11,6 +12,31 @@ import (
 )
 
 var ruleName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+
+// refusedBuiltins are the OPA builtins that reach the network or describe
+// this machine. A policy can come from a third party, by --policy URL or a
+// pull request, and its input is trail and attestation data.
+var refusedBuiltins = map[string]bool{
+	"http.send":          true,
+	"net.lookup_ip_addr": true,
+	"opa.runtime":        true,
+}
+
+// policyCapabilities is what OPA offers a policy: every builtin of this OPA
+// version but the refused ones, and no host to fetch a remote schema from.
+var policyCapabilities = sync.OnceValue(func() *ast.Capabilities {
+	capabilities := ast.CapabilitiesForThisVersion()
+	offered := make([]*ast.Builtin, 0, len(capabilities.Builtins))
+	for _, builtin := range capabilities.Builtins {
+		if !refusedBuiltins[builtin.Name] {
+			offered = append(offered, builtin)
+		}
+	}
+	capabilities.Builtins = offered
+	// An empty list allows no host; nil would allow every host.
+	capabilities.AllowNet = []string{}
+	return capabilities
+})
 
 // Result holds the outcome of a policy evaluation.
 type Result struct {
@@ -90,6 +116,10 @@ func validatePolicy(policySource string, outputRules []string) error {
 			module.Package.Path[1:].String())
 	}
 
+	if builtin := refusedCall(module); builtin != "" {
+		return fmt.Errorf("policy calls %s, which a policy evaluated on this machine cannot use: it gets no access to the network or to this machine", builtin)
+	}
+
 	declared := map[string]bool{}
 	for _, rule := range module.Rules {
 		declared[rule.Head.Name.String()] = true
@@ -107,6 +137,26 @@ func validatePolicy(policySource string, outputRules []string) error {
 	}
 
 	return nil
+}
+
+// refusedCall returns the first refused builtin the policy calls, or "". It
+// exists to name the builtin plainly: policyCapabilities is what stops the call.
+func refusedCall(module *ast.Module) string {
+	var found string
+	note := func(operator fmt.Stringer) bool {
+		if found == "" && refusedBuiltins[operator.String()] {
+			found = operator.String()
+		}
+		return found != ""
+	}
+	ast.WalkExprs(module, func(expr *ast.Expr) bool {
+		return expr.IsCall() && note(expr.Operator())
+	})
+	ast.WalkTerms(module, func(term *ast.Term) bool {
+		call, isCall := term.Value.(ast.Call)
+		return isCall && len(call) > 0 && note(call[0].Value)
+	})
+	return found
 }
 
 func collectViolations(ctx context.Context, policySource string, input any, params map[string]any) ([]string, error) {
@@ -134,6 +184,7 @@ func evalQuery(ctx context.Context, query string, policySource string, input any
 		rego.Query(query),
 		rego.Module("policy.rego", policySource),
 		rego.Input(input),
+		rego.Capabilities(policyCapabilities()),
 	}
 	if params != nil {
 		store := inmem.NewFromObject(map[string]any{"params": params})

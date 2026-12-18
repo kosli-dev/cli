@@ -17,7 +17,7 @@ The trail data is passed to the policy as ` + "`input.trail`" + `.
 Use ` + "`--attestations`" + ` to enrich the input with detailed attestation data
 (e.g. pull request approvers, scan results). Use ` + "`--show-input`" + ` to inspect the
 full data structure available to the policy. Use ` + "`--output json`" + ` for structured output,
-and ` + "`--output-rule`" + ` to add other rules of the policy, like a report, to it.`
+and ` + "`--output-rule`" + ` to add other rules of the policy, like a report, to it.` + localPolicyNetworkNote
 
 const evaluateTrailExample = `
 # evaluate a trail against a policy:

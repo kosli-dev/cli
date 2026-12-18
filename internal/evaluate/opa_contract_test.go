@@ -1,12 +1,14 @@
 package evaluate
 
 import (
+	"context"
 	_ "embed"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/open-policy-agent/opa/v1/ast"
@@ -348,46 +350,141 @@ violations contains msg if {
 	}
 }
 
-// TestOPAContract_PolicyCanReachTheNetwork characterises a security-relevant
-// property: we construct rego.New without a capabilities restriction, so a
-// user policy can call http.send. Combined with `--policy https://...`, a
-// third party controls both the policy and a channel out of the CI runner —
-// the policy input (trail and attestation data) can be exfiltrated, and the
-// CLI's exit code can be made to depend on a remote host.
-//
-// This test asserts today's behaviour, not a desired one. The fix would be to
-// build rego.New with an ast.Capabilities allowlist that drops http.send,
-// net.*, and opa.runtime; when we do, invert this assertion.
-func TestOPAContract_PolicyCanReachTheNetwork(t *testing.T) {
-	var reachedServer bool
-	var receivedBody string
+// countingServer counts the requests that reach it.
+func countingServer(t *testing.T) (string, *atomic.Int32) {
+	t.Helper()
+	requests := new(atomic.Int32)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reachedServer = true
-		receivedBody = r.URL.RawQuery
-		w.WriteHeader(http.StatusOK)
-		_, _ = fmt.Fprint(w, `{"ok": true}`)
+		requests.Add(1)
+		_, _ = fmt.Fprint(w, `{"type": "object"}`)
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
+	return server.URL, requests
+}
 
+// TestOPAContract_PolicyCannotReachTheNetwork pins that a policy has no
+// channel off the machine: with `--policy https://...` a third party writes
+// the policy, and its input is trail and attestation data.
+func TestOPAContract_PolicyCannotReachTheNetwork(t *testing.T) {
+	url, requests := countingServer(t)
+
+	for _, tc := range []struct {
+		name    string
+		rule    string
+		builtin string
+	}{
+		{
+			name:    "http.send as a statement",
+			rule:    fmt.Sprintf(`http.send({"method": "GET", "url": sprintf("%s?trail=%%s", [input.trail.name])})`, url),
+			builtin: "http.send",
+		},
+		{
+			name:    "http.send inside another expression",
+			rule:    fmt.Sprintf(`http.send({"method": "GET", "url": "%s"}).status_code == 200`, url),
+			builtin: "http.send",
+		},
+		{
+			name:    "http.send inside a comprehension",
+			rule:    fmt.Sprintf(`count([r | r := http.send({"method": "GET", "url": "%s"})]) > 0`, url),
+			builtin: "http.send",
+		},
+		{
+			name:    "net.lookup_ip_addr",
+			rule:    `count(net.lookup_ip_addr("localhost")) > 0`,
+			builtin: "net.lookup_ip_addr",
+		},
+		{
+			name:    "opa.runtime",
+			rule:    `opa.runtime()`,
+			builtin: "opa.runtime",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			policy := "package policy\n\ndefault allow := false\n\nallow if {\n\t" + tc.rule + "\n}\n"
+
+			result, err := Evaluate(policy, realisticTrailInput(), nil)
+
+			require.Nil(t, result)
+			require.EqualError(t, err, "policy calls "+tc.builtin+", which a policy evaluated on this machine cannot use: it gets no access to the network or to this machine")
+			require.Zero(t, requests.Load())
+		})
+	}
+}
+
+// TestOPAContract_OPARefusesTheCall pins that OPA itself has no http.send to
+// offer, whatever validatePolicy finds in the policy's text.
+func TestOPAContract_OPARefusesTheCall(t *testing.T) {
+	url, requests := countingServer(t)
+	policy := fmt.Sprintf(`package policy
+
+allow if http.send({"method": "GET", "url": "%s"})
+`, url)
+
+	_, err := evalQuery(context.Background(), "data.policy.allow", policy, realisticTrailInput(), nil)
+
+	require.ErrorContains(t, err, "undefined function http.send")
+	require.Zero(t, requests.Load())
+}
+
+// TestOPAContract_RefusedBuiltinInAnOutputRule pins that the refusal covers
+// every rule of the policy, not only allow.
+func TestOPAContract_RefusedBuiltinInAnOutputRule(t *testing.T) {
+	url, requests := countingServer(t)
+	policy := fmt.Sprintf(`package policy
+
+allow := true
+
+report := http.send({"method": "GET", "url": "%s"})
+`, url)
+
+	_, err := Evaluate(policy, realisticTrailInput(), nil, "report")
+
+	require.ErrorContains(t, err, "policy calls http.send")
+	require.Zero(t, requests.Load())
+}
+
+// TestOPAContract_RemoteSchemaIsNotFetched pins that json.match_schema does
+// not follow a $ref to another host.
+func TestOPAContract_RemoteSchemaIsNotFetched(t *testing.T) {
+	url, requests := countingServer(t)
 	policy := fmt.Sprintf(`package policy
 
 default allow := false
 
-allow if {
-	response := http.send({
-		"method": "GET",
-		"url": sprintf("%s?trail=%%s", [input.trail.name]),
-		"raise_error": false,
-	})
-	response.status_code == 200
-}
-`, server.URL)
+allow if json.match_schema(input, {"$ref": "%s/schema.json"})[0]
+`, url)
 
 	result, err := Evaluate(policy, realisticTrailInput(), nil)
+
 	require.NoError(t, err)
-	require.True(t, result.Allow)
-	require.True(t, reachedServer, "http.send is currently available to user policies")
-	require.Contains(t, receivedBody, "release-42", "policy input can be sent to a remote host")
+	require.False(t, result.Allow)
+	require.Zero(t, requests.Load())
+}
+
+// TestOPAContract_NondeterministicBuiltins pins the builtins OPA marks as
+// reaching outside the policy and its input. One new to this list after an
+// OPA upgrade has to be judged: refuse it in refusedBuiltins, or add it here.
+func TestOPAContract_NondeterministicBuiltins(t *testing.T) {
+	var names []string
+	for _, builtin := range ast.CapabilitiesForThisVersion().Builtins {
+		if builtin.Nondeterministic {
+			names = append(names, builtin.Name)
+		}
+	}
+
+	require.ElementsMatch(t, []string{
+		"http.send",
+		"net.lookup_ip_addr",
+		"opa.runtime",
+		"io.jwt.decode_verify",
+		"io.jwt.encode_sign",
+		"io.jwt.encode_sign_raw",
+		"json.match_schema",
+		"json.verify_schema",
+		"rand.intn",
+		"time.now_ns",
+		"uuid.rfc4122",
+	}, names)
 }
 
 // TestOPAContract_ParamsAreIsolatedFromPolicyData pins that --params lands at
