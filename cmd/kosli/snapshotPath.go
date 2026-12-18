@@ -144,25 +144,25 @@ func (o *snapshotPathOptions) runUntil(reporter *snapshotReporter, args []string
 		},
 	}
 
-	report := pathsReport(reporter, ps, envName, o.generic)
-	if err := report(); err != nil {
+	report := pathsReport(reporter, envName, o.generic)
+	if err := report(ps); err != nil {
 		return err
 	}
 
 	if o.watch {
-		return watchPaths(specArtifacts(ps), stopWhen(), report, defaultWatchTiming(o.watchDebounce))
+		return watchPaths(ps, "", stopWhen(), report, defaultWatchTiming(o.watchDebounce))
 	}
 
 	return nil
 }
 
-// pathsReport is a report of the spec's named paths to envName: a version 1
+// pathsReport is a report of a spec's named paths to envName: a version 1
 // report when generic, otherwise a server environment report.
-func pathsReport(reporter *snapshotReporter, ps *server.PathsSpec, envName string, generic bool) func() error {
+func pathsReport(reporter *snapshotReporter, envName string, generic bool) func(*server.PathsSpec) error {
 	if generic {
-		return func() error { return reportArtifactsGeneric(reporter, ps, envName) }
+		return func(ps *server.PathsSpec) error { return reportArtifactsGeneric(reporter, ps, envName) }
 	}
-	return func() error { return reportArtifacts(reporter, ps, envName) }
+	return func(ps *server.PathsSpec) error { return reportArtifacts(reporter, ps, envName) }
 }
 
 func reportArtifacts(reporter *snapshotReporter, ps *server.PathsSpec, envName string) error {
