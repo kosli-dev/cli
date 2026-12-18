@@ -155,17 +155,24 @@ func (d *debugTransport) logResponse(resp *http.Response, req *http.Request) {
 	if resp.Body != nil {
 		respBytes, err := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
+		if len(respBytes) > 0 {
+			d.logf("[debug-github]     body: %s\n", string(respBytes))
+		}
+		// The caller reads what this read saw, a failure included, so that
+		// debugging does not change what a command does with the response.
+		var replay io.Reader = bytes.NewReader(respBytes)
 		if err != nil {
 			d.logf("[debug-github]     <failed to read response body: %v>\n", err)
-			resp.Body = io.NopCloser(bytes.NewReader(nil))
-		} else {
-			if len(respBytes) > 0 {
-				d.logf("[debug-github]     body: %s\n", string(respBytes))
-			}
-			resp.Body = io.NopCloser(bytes.NewReader(respBytes))
+			replay = io.MultiReader(replay, failingReader{err})
 		}
+		resp.Body = io.NopCloser(replay)
 	}
 }
+
+// failingReader fails every read with err.
+type failingReader struct{ err error }
+
+func (f failingReader) Read([]byte) (int, error) { return 0, f.err }
 
 // redactSensitiveHeader hides credentials in headers that commonly carry
 // them so debug output is safe to paste into bug reports. Authorization
