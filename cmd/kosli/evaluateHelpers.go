@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -489,51 +488,57 @@ func violationsOrEmpty(violations []string) []string {
 // policyBundle reads every --path given to evaluate policy, or the one --policy
 // of evaluate trail, as the one bundle the API takes, each keyed relative to
 // its own root. The caps are checked here so an oversized bundle is named as
-// such rather than rejected as an opaque 422, and the byte cap counts the names
-// as well as the sources, exactly as the API counts.
+// such rather than rejected as an opaque 422.
 func policyBundle(refs []string) (map[string]string, error) {
 	roots, err := policyRoots(refs)
 	if err != nil {
 		return nil, err
 	}
 
-	files := map[string]string{}
-	sentFrom := map[string]string{}
+	bundle := policyBundleCollector{files: map[string]string{}, sentFrom: map[string]string{}}
 	for _, ref := range roots {
-		rootFiles, err := policyBundleFiles(ref)
-		if err != nil {
+		if err := collectPolicyRoot(ref, bundle.add); err != nil {
 			return nil, err
 		}
-		for _, name := range slices.Sorted(maps.Keys(rootFiles)) {
-			first, clash := sentFrom[name]
-			if !clash {
-				files[name] = rootFiles[name]
-				sentFrom[name] = ref
-				continue
-			}
-			// Keeping either copy of a file the evaluator loads would decide
-			// for the author which policy runs.
-			if evaluatorLoads(name) {
-				return nil, fmt.Errorf("%s is in both --path %s and --path %s; "+
-					"the evaluator would load only one of them", name, first, ref)
-			}
-			logger.Warn("%s from --path %s is not sent, as --path %s already sends one", name, ref, first)
+	}
+	return bundle.files, nil
+}
+
+// policyBundleCollector checks the limits as each file is added, so that
+// nothing is read past the file that crosses one.
+type policyBundleCollector struct {
+	files    map[string]string
+	sentFrom map[string]string
+	size     int
+}
+
+// add takes one file read from ref. The byte cap counts the names as well as
+// the sources, exactly as the API counts. A limit error says "at least", as
+// the rest of the bundle is not read.
+func (b *policyBundleCollector) add(ref, name, source string) error {
+	if first, clash := b.sentFrom[name]; clash {
+		// Keeping either copy of a file the evaluator loads would decide
+		// for the author which policy runs.
+		if evaluatorLoads(name) {
+			return fmt.Errorf("%s is in both --path %s and --path %s; "+
+				"the evaluator would load only one of them", name, first, ref)
 		}
+		logger.Warn("%s from --path %s is not sent, as --path %s already sends one", name, ref, first)
+		return nil
 	}
 
-	if len(files) > maxPolicyBundleFiles {
-		return nil, fmt.Errorf("policy bundle holds %d files, over the limit of %d",
-			len(files), maxPolicyBundleFiles)
+	b.files[name] = source
+	b.sentFrom[name] = ref
+	if len(b.files) > maxPolicyBundleFiles {
+		return fmt.Errorf("policy bundle holds at least %d files, over the limit of %d",
+			len(b.files), maxPolicyBundleFiles)
 	}
-	size := 0
-	for name, source := range files {
-		size += len(name) + len(source)
+	b.size += len(name) + len(source)
+	if b.size > serverPolicyMaxBytes {
+		return fmt.Errorf("policy bundle is at least %d bytes, over the %d byte limit",
+			b.size, serverPolicyMaxBytes)
 	}
-	if size > serverPolicyMaxBytes {
-		return nil, fmt.Errorf("policy bundle is %d bytes, over the %d byte limit",
-			size, serverPolicyMaxBytes)
-	}
-	return files, nil
+	return nil
 }
 
 // policyRoots drops a --path that names a root already given, however it is
@@ -591,18 +596,20 @@ func evaluatorLoads(name string) bool {
 	return strings.HasSuffix(name, ".rego") && !strings.HasSuffix(name, "_test.rego")
 }
 
-func policyBundleFiles(ref string) (map[string]string, error) {
+// collectPolicyRoot hands add each file of ref as it is read, and stops at the
+// first one add refuses.
+func collectPolicyRoot(ref string, add func(ref, name, source string) error) error {
 	if !isRemotePolicyRef(ref) {
 		if info, err := os.Stat(ref); err == nil && info.IsDir() {
-			return policyDirectory(ref)
+			return policyDirectory(ref, add)
 		}
 	}
 
 	source, err := loadPolicy(ref)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return map[string]string{policyBundleKey(ref): string(source)}, nil
+	return add(ref, policyBundleKey(ref), string(source))
 }
 
 // policyDirectory collects every file below root outside a dot-directory,
@@ -611,14 +618,14 @@ func policyBundleFiles(ref string) (map[string]string, error) {
 // link is followed only to a file inside root: the directory may come from a
 // checkout its sender did not write, and what leaves this machine must be what
 // they pointed at.
-func policyDirectory(root string) (map[string]string, error) {
+func policyDirectory(root string, add func(ref, name, source string) error) error {
 	confined, err := os.OpenRoot(root)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read policy directory: %w", err)
+		return fmt.Errorf("failed to read policy directory: %w", err)
 	}
 	defer func() { _ = confined.Close() }()
 
-	files := map[string]string{}
+	found := false
 	err = fs.WalkDir(confined.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -635,20 +642,20 @@ func policyDirectory(root string) (map[string]string, error) {
 		if err != nil {
 			return err
 		}
+		found = true
 		// fs.WalkDir names are slash-separated on every platform, which is how
 		// relative paths reach the API.
-		files[name] = source
-		return nil
+		return add(root, name, source)
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if len(files) == 0 {
+	if !found {
 		// The API takes at least one file, so an empty directory is named here
 		// rather than sent to be refused.
-		return nil, fmt.Errorf("no file found under %s", root)
+		return fmt.Errorf("no file found under %s", root)
 	}
-	return files, nil
+	return nil
 }
 
 func policyDirectoryFile(confined *os.Root, root, name string, entry fs.DirEntry) (string, error) {
