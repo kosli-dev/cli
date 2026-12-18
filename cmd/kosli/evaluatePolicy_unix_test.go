@@ -3,6 +3,8 @@
 package main
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
 	"syscall"
 	"time"
@@ -31,4 +33,63 @@ func (suite *EvaluatePolicyCommandTestSuite) TestANamedPipeIsRefusedWithoutBeing
 	case <-time.After(5 * time.Second):
 		suite.T().Fatal("the command is still reading the pipe")
 	}
+}
+
+func (suite *EvaluatePolicyCommandTestSuite) TestAPathThatIsANamedPipeIsRefusedWithoutBeingRead() {
+	pipe := filepath.Join(suite.T().TempDir(), "policy.rego")
+	require.NoError(suite.T(), syscall.Mkfifo(pipe, 0644))
+	server, fake := newFakeEvaluations(suite.T(), verdictAllowed)
+
+	refused := make(chan error, 1)
+	go func() {
+		_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, pipe))
+		refused <- err
+	}()
+
+	select {
+	case err := <-refused:
+		require.EqualError(suite.T(), err, "policy path "+pipe+" is not a regular file or a directory, so it is not read")
+		require.Empty(suite.T(), fake.created)
+	case <-time.After(5 * time.Second):
+		suite.T().Fatal("the command is still reading the pipe")
+	}
+}
+
+// Inside a boundary only the open file shows that it is a pipe.
+func (suite *EvaluatePolicyCommandTestSuite) TestAPathInARepositoryThatIsANamedPipeIsRefusedWithoutBeingRead() {
+	checkout := suite.gitCheckout()
+	pipe := filepath.Join(checkout, "pipe.rego")
+	require.NoError(suite.T(), syscall.Mkfifo(pipe, 0644))
+	server, fake := newFakeEvaluations(suite.T(), verdictAllowed)
+
+	refused := make(chan error, 1)
+	go func() {
+		_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, pipe))
+		refused <- err
+	}()
+
+	select {
+	case err := <-refused:
+		require.EqualError(suite.T(), err, "policy path "+pipe+" is not a regular file or a directory, so it is not read")
+		require.Empty(suite.T(), fake.created)
+	case <-time.After(5 * time.Second):
+		suite.T().Fatal("the command is still reading the pipe")
+	}
+}
+
+// /dev/fd/N is what a shell's <(...) passes.
+func (suite *EvaluatePolicyCommandTestSuite) TestLocalEvaluationReadsAPolicyHandedAsAStream() {
+	reader, writer, err := os.Pipe()
+	require.NoError(suite.T(), err)
+	defer func() { _ = reader.Close() }()
+	_, err = writer.WriteString("package policy\n\nallow := true\n")
+	require.NoError(suite.T(), err)
+	require.NoError(suite.T(), writer.Close())
+	input := filepath.Join(suite.T().TempDir(), "input.json")
+	writeFile(suite.T(), input, "{}")
+
+	_, output, _, _, err := executeCommandC(fmt.Sprintf("evaluate input --input-file %s --policy /dev/fd/%d", input, reader.Fd()))
+
+	require.NoError(suite.T(), err, output)
+	require.Contains(suite.T(), output, "ALLOWED")
 }

@@ -60,7 +60,11 @@ const localPolicyNetworkNote = `
 
 A policy evaluated on this machine cannot reach the network or inspect the machine:
 ` + "`http.send`" + `, ` + "`net.lookup_ip_addr`" + ` and ` + "`opa.runtime`" + ` are refused, and
-` + "`json.match_schema`" + ` does not fetch a schema from another host.`
+` + "`json.match_schema`" + ` does not fetch a schema from another host.
+
+A ` + "`--policy`" + ` file in a git repository, or else below the directory the
+command runs in, is refused when a link along it leads outside that repository
+or directory: give the path the link leads to instead.`
 
 type commonEvaluateOptions struct {
 	flowName     string
@@ -170,11 +174,15 @@ func loadPolicy(ref string) ([]byte, error) {
 	if isRemotePolicyRef(ref) {
 		return fetchRemotePolicy(ref)
 	}
-	body, err := os.ReadFile(ref)
+	local, err := openPolicyPath(ref)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read policy file: %w", err)
+		return nil, err
 	}
-	return body, nil
+	defer local.Close()
+	if local.isDir {
+		return nil, fmt.Errorf("policy path %s is a directory, and --policy takes one file", ref)
+	}
+	return local.read(policyMaxBytes, fmt.Errorf("policy file %s exceeds %d-byte limit", ref, policyMaxBytes))
 }
 
 func isRemotePolicyRef(ref string) bool {
@@ -607,13 +615,31 @@ func evaluatorLoads(name string) bool {
 // collectPolicyRoot hands add each file of ref as it is read, and stops at the
 // first one add refuses.
 func collectPolicyRoot(ref string, add func(ref, name, source string) error) error {
-	if !isRemotePolicyRef(ref) {
-		if info, err := os.Stat(ref); err == nil && info.IsDir() {
-			return policyDirectory(ref, add)
+	if isRemotePolicyRef(ref) {
+		source, err := fetchRemotePolicy(ref)
+		if err != nil {
+			return err
 		}
+		return add(ref, policyBundleKey(ref), string(source))
 	}
 
-	source, err := loadPolicy(ref)
+	local, err := openPolicyPath(ref)
+	if err != nil {
+		return err
+	}
+	defer local.Close()
+
+	if local.isDir {
+		directory, err := local.directory()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = directory.Close() }()
+		return policyDirectory(directory, ref, add)
+	}
+
+	source, err := local.read(serverPolicyMaxBytes,
+		fmt.Errorf("policy file %s is over the %d byte limit of a policy bundle", ref, serverPolicyMaxBytes))
 	if err != nil {
 		return err
 	}
@@ -626,15 +652,9 @@ func collectPolicyRoot(ref string, add func(ref, name, source string) error) err
 // link is followed only to a file inside root: the directory may come from a
 // checkout its sender did not write, and what leaves this machine must be what
 // they pointed at.
-func policyDirectory(root string, add func(ref, name, source string) error) error {
-	confined, err := os.OpenRoot(root)
-	if err != nil {
-		return fmt.Errorf("failed to read policy directory: %w", err)
-	}
-	defer func() { _ = confined.Close() }()
-
+func policyDirectory(confined *os.Root, root string, add func(ref, name, source string) error) error {
 	found := false
-	err = fs.WalkDir(confined.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+	err := fs.WalkDir(confined.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -645,6 +665,13 @@ func policyDirectory(root string, add func(ref, name, source string) error) erro
 				return fs.SkipDir
 			}
 			return nil
+		}
+		// A link to a dot-directory is left out too: a mounted Kubernetes
+		// ConfigMap holds one, ..data.
+		if strings.HasPrefix(entry.Name(), ".") && entry.Type()&fs.ModeSymlink != 0 {
+			if target, err := confined.Stat(name); err == nil && target.IsDir() {
+				return nil
+			}
 		}
 		source, err := policyDirectoryFile(confined, root, name, entry)
 		if err != nil {

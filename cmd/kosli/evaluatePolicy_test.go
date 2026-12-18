@@ -908,22 +908,6 @@ func (suite *EvaluatePolicyCommandTestSuite) TestALinkToADirectoryInsideTheDirec
 	require.Empty(suite.T(), fake.created)
 }
 
-// The directory is whatever --path names, so naming it through a link is the
-// author's own choice of root.
-func (suite *EvaluatePolicyCommandTestSuite) TestAPathThatIsALinkToADirectoryIsReadAsThatDirectory() {
-	directory := suite.T().TempDir()
-	writeFile(suite.T(), filepath.Join(directory, "policy.rego"), "package policy\n")
-	link := filepath.Join(suite.T().TempDir(), "current")
-	symlink(suite.T(), directory, link)
-	server, fake := newFakeEvaluations(suite.T(), verdictAllowed)
-
-	_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, link))
-
-	require.NoError(suite.T(), err)
-	files := fake.created[0]["policy"].(map[string]any)["files"].(map[string]any)
-	require.Equal(suite.T(), []string{"policy.rego"}, sortedKeys(files))
-}
-
 // One file over the limit sinks the bundle whatever else is in it, so it is
 // named before the rest is read.
 func (suite *EvaluatePolicyCommandTestSuite) TestAFileOverTheBundleLimitIsNamed() {

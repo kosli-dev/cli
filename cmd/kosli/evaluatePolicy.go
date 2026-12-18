@@ -38,6 +38,12 @@ such as ` + "`.git`" + `, are left out; every other file travels, so notes such 
 ` + "`README.md`" + ` stay with the policy. Only the directory's own files travel: a
 link that leads outside it is refused, as is anything that is not a regular file.
 
+The same holds for the ` + "`--path`" + ` itself. A ` + "`--path`" + ` inside a git repository,
+or else below the directory the command runs in, is refused when a link along
+it leads outside that repository or directory. A ` + "`--path`" + ` anywhere else is
+refused when a link leads it outside the directory it is in. For a refused
+` + "`--path`" + `, give the path the link leads to instead.
+
 Of what travels, the evaluator loads only:
   - Rego modules: ` + "`*.rego`" + `, other than tests (` + "`*_test.rego`" + `). Modules import
     each other by package, so where each file sits does not matter.
