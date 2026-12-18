@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -317,4 +318,19 @@ func TestPathsWatchReportsAnIncludedChangeWhileExcludedOnesContinue(t *testing.T
 		return report.count() == 1
 	}, 10*time.Second, 20*time.Millisecond)
 	stopAndWait()
+}
+
+// SIGTERM is what a process supervisor sends to stop a service.
+func TestInterruptedIsClosedBySIGTERM(t *testing.T) {
+	stop := interrupted()
+	self, err := os.FindProcess(os.Getpid())
+	require.NoError(t, err)
+
+	require.NoError(t, self.Signal(syscall.SIGTERM))
+
+	select {
+	case <-stop:
+	case <-time.After(5 * time.Second):
+		t.Fatal("SIGTERM did not close the stop channel")
+	}
 }

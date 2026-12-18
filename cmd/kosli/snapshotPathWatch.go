@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/kosli-dev/cli/internal/digest"
@@ -17,10 +18,11 @@ import (
 
 const defaultWatchDebounce = 2 * time.Second
 
-// interrupted is a channel closed on the first Ctrl+C.
+// interrupted is a channel closed on the first Ctrl+C or SIGTERM, which is what
+// a process supervisor sends to stop a service.
 func interrupted() <-chan struct{} {
 	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, os.Interrupt)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	stop := make(chan struct{})
 	go func() {
 		<-signals
