@@ -41,7 +41,8 @@ Artifacts names and the paths to include and exclude when fingerprinting them ca
 defined in a paths file which can be provided using ^--paths-file^.
 
 ` + pathsWatchDesc + `
-- The paths file is read once at startup. Restart the command to pick up changes to it.
+- A change to the paths file is picked up without a restart: the file is read again, added artifacts are watched and reported, and removed ones are dropped.
+- If the changed paths file is invalid or names a path that does not exist, a warning is logged and the artifacts of the last valid paths file are still reported.
 - A change under any watched path reports all artifacts in the paths file again.
 
 ` + pathSpecFileDesc
@@ -138,13 +139,13 @@ func (o *snapshotPathsOptions) runUntil(reporter *snapshotReporter, args []strin
 		return err
 	}
 
-	report := pathsReport(reporter, ps, envName, o.generic)
-	if err := report(); err != nil {
+	report := pathsReport(reporter, envName, o.generic)
+	if err := report(ps); err != nil {
 		return err
 	}
 
 	if o.watch {
-		return watchPaths(specArtifacts(ps), stopWhen(), report, defaultWatchTiming(o.watchDebounce))
+		return watchPaths(ps, o.pathSpecFile, stopWhen(), report, defaultWatchTiming(o.watchDebounce))
 	}
 
 	return nil

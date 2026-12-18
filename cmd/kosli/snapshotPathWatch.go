@@ -110,14 +110,40 @@ func specArtifacts(ps *server.PathsSpec) []server.ArtifactPathSpec {
 }
 
 // watchPaths calls report after each change that can alter the fingerprint of
-// one of artifacts, until stop is closed.
-func watchPaths(artifacts []server.ArtifactPathSpec, stop <-chan struct{}, report func() error, timing watchTiming) error {
-	watch, err := startPathsWatch(artifacts)
+// one of ps's artifacts, until stop is closed. When ps was read from specFile,
+// a change to that file is one too: it is read again, and report is from then
+// on called with what it holds.
+func watchPaths(ps *server.PathsSpec, specFile string, stop <-chan struct{}, report func(*server.PathsSpec) error, timing watchTiming) error {
+	watch, err := startPathsWatch(specArtifacts(ps))
 	if err != nil {
 		return err
 	}
 	defer watch.close()
-	return watch.run(stop, report, timing)
+	if specFile != "" {
+		if err := watch.watchSpecFile(specFile); err != nil {
+			return err
+		}
+		watch.reload = func() error {
+			next, err := processPathSpecFile(specFile)
+			if err != nil {
+				return err
+			}
+			// The new paths are watched before the old ones are let go, so a
+			// file that cannot be used leaves the watch as it was.
+			replacement, err := startPathsWatch(specArtifacts(next))
+			if err != nil {
+				return err
+			}
+			if err := replacement.watchSpecFile(specFile); err != nil {
+				replacement.close()
+				return err
+			}
+			watch.replaceWith(replacement)
+			ps = next
+			return nil
+		}
+	}
+	return watch.run(stop, func() error { return report(ps) }, timing)
 }
 
 // watchedArtifact is an artifact as the watch compares changes against it.
@@ -211,6 +237,11 @@ type pathsWatch struct {
 	events    chan notify.EventInfo
 	// watchNewDir starts watching a directory created under a watched path.
 	watchNewDir func(dir string) error
+	// specFile is the paths file the artifacts were read from, absolute and
+	// with symlinks resolved, or empty when they were not read from a file.
+	specFile string
+	// reload reads specFile again and watches what it now names.
+	reload func() error
 }
 
 // watchTarget is a directory to watch for the changes to one or more artifacts.
@@ -277,12 +308,54 @@ func (w *pathsWatch) close() {
 	notify.Stop(w.events)
 }
 
+// watchSpecFile makes a change to the paths file one the watch sees. Like a
+// file artifact, the file is watched through its directory.
+func (w *pathsWatch) watchSpecFile(specFile string) error {
+	abs, err := filepath.Abs(specFile)
+	if err != nil {
+		return err
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return err
+	}
+	if err := notify.Watch(filepath.Dir(resolved), w.events, notify.All); err != nil {
+		return fmt.Errorf("error setting up watcher for paths file %s: %v", specFile, err)
+	}
+	w.specFile = resolved
+	return nil
+}
+
+// replaceWith makes w watch what next watches. The changes w had seen but
+// not handled are handed over, as one of them can be a further edit to the
+// paths file.
+func (w *pathsWatch) replaceWith(next *pathsWatch) {
+	notify.Stop(w.events)
+	for len(w.events) > 0 && len(next.events) < cap(next.events) {
+		next.events <- <-w.events
+	}
+	w.paths, w.artifacts, w.events, w.specFile = next.paths, next.artifacts, next.events, next.specFile
+	w.watchNewDir = next.watchNewDir
+}
+
+// affectsReport reports whether a change to path can alter what is reported:
+// a fingerprint, or which artifacts there are.
+func (w *pathsWatch) affectsReport(path string) bool {
+	if w.specFile == "" {
+		return changeAffectsFingerprint(w.artifacts, path)
+	}
+	// As a file artifact, the paths file counts and its neighbours do not.
+	watched := append(slices.Clone(w.artifacts), watchedArtifact{root: w.specFile, isFile: true})
+	return changeAffectsFingerprint(watched, path)
+}
+
 // run calls report once the paths have been unchanged for timing.debounce after
-// a change that can alter a fingerprint, until stop is closed. A report that fails is called again after the
-// next change or after timing.retry's wait, whichever comes first.
+// a change that can alter what is reported, until stop is closed. A change to
+// the paths file reloads it first. A report that fails is called again after
+// the next change or after timing.retry's wait, whichever comes first.
 func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watchTiming) error {
-	watched := strings.Join(w.paths, ", ")
-	logger.Info("watching for file changes in [%s]. Press Ctrl+C to exit...", watched)
+	watched := func() string { return strings.Join(w.paths, ", ") }
+	logger.Info("watching for file changes in [%s]. Press Ctrl+C to exit...", watched())
 
 	quiet := time.NewTimer(timing.debounce)
 	quiet.Stop()
@@ -305,14 +378,19 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 		retryDue = nil
 	}
 
+	reloadDue := false
+
 	for {
 		select {
 		case event := <-w.events:
 			logger.Debug("event detected: %s on %s", event.Event().String(), event.Path())
 
-			if !changeAffectsFingerprint(w.artifacts, event.Path()) {
+			if !w.affectsReport(event.Path()) {
 				logger.Debug("not reporting the change to %s: it is not part of a fingerprint", event.Path())
 				continue
+			}
+			if event.Path() == w.specFile {
+				reloadDue = true
 			}
 
 			// github.com/rjeczalik/notify does not automatically watch new subdirs
@@ -330,13 +408,21 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 
 			quiet.Reset(pending.wait(time.Now()))
 		case <-quiet.C:
-			logger.Info("change detected in [%s], reporting", watched)
+			if reloadDue {
+				reloadDue = false
+				if err := w.reload(); err != nil {
+					logger.Warn("failed to reload the paths file: %v. Still reporting the artifacts it named before", err)
+				} else {
+					logger.Info("reloaded the paths file, now watching [%s]", watched())
+				}
+			}
+			logger.Info("change detected in [%s], reporting", watched())
 			tryReport()
 		case <-retryDue:
 			logger.Info("trying the failed report again")
 			tryReport()
 		case <-stop:
-			logger.Info("\nstopping file watcher for [%s] ...", watched)
+			logger.Info("\nstopping file watcher for [%s] ...", watched())
 			return nil
 		}
 	}

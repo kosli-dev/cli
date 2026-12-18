@@ -96,7 +96,10 @@ func TestSnapshotPathsSaysAChangeReportsAllArtifacts(t *testing.T) {
 }
 
 func TestSnapshotPathsDescribesWhenThePathsFileIsRead(t *testing.T) {
-	require.Contains(t, snapshotHelpCommand(t, "paths").Long, "The paths file is read once at startup")
+	long := snapshotHelpCommand(t, "paths").Long
+	require.Contains(t, long, "A change to the paths file is picked up without a restart")
+	require.Contains(t, long, "the artifacts of the last valid paths file are still reported")
+	require.NotContains(t, long, "read once at startup")
 }
 
 func TestSnapshotPathCommandsSayWhereGlobsApply(t *testing.T) {
