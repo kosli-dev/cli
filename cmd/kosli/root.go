@@ -423,6 +423,7 @@ Paths the list already matches stay excluded whatever is later added there, so k
 	auditLogSortDirectionFlag       = "[optional] The direction to sort events in. Valid values are: [asc, desc]. (defaults to desc)"
 	envNameFlag                     = "The Kosli environment name to assert the artifact against."
 	pathsWatchFlag                  = "[optional] Watch the filesystem for changes and report snapshots of artifacts running in specific filesystem paths to Kosli."
+	pathsWatchDebounceFlag          = "[optional] With --watch, how long the watched paths must be unchanged before a change is reported, so that a burst of changes is one report. A duration such as 500ms, 2s or 1m."
 	getAttestationFingerprintFlag   = "[conditional] The fingerprint of the artifact for the attestation. Cannot be used together with --trail or --attestation-id."
 	getAttestationTrailNameFlag     = "[conditional] The name of the Kosli trail for the attestation. Cannot be used together with --fingerprint or --attestation-id."
 	getAttestationFlowNameFlag      = "[conditional] The name of the Kosli flow for the attestation. Required if ATTESTATION-NAME provided. Cannot be used together with --attestation-id."
