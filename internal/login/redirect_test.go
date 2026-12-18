@@ -577,6 +577,28 @@ func TestListenInterruptedAsksNothing(t *testing.T) {
 	require.ErrorIs(t, err, ErrCancelled)
 }
 
+func TestListenInterruptedWithTheMetadataAlreadyReadOpensNoPort(t *testing.T) {
+	flow, _ := listen(t, logintest.Redirecting())
+	original := listenLocal
+	defer func() { listenLocal = original }()
+	opened := 0
+	listenLocal = func() (net.Listener, error) {
+		opened++
+		return original()
+	}
+	ctx, interrupt := context.WithCancel(context.Background())
+	interrupt()
+
+	redirect, err := flow.Listen(ctx)
+	if redirect != nil {
+		t.Cleanup(func() { _ = redirect.Close() })
+	}
+
+	require.ErrorIs(t, err, ErrCancelled)
+	require.Nil(t, redirect)
+	require.Zero(t, opened)
+}
+
 func TestListenOnAServerReachedOverHTTPTakesAnAuthorizePageOverHTTP(t *testing.T) {
 	server := &logintest.Server{Metadata: metadataWith(
 		`"authorization_endpoint":"http://localhost:8001/settings/authorize","code_challenge_methods_supported":["S256"]`)}
