@@ -3489,14 +3489,16 @@
       "exclude",
       "name",
       "path",
-      "watch"
+      "watch",
+      "watch-debounce"
     ],
     "flag_values": {
       "dry-run": "true",
       "exclude": "probe-exclude",
       "name": "{name}",
       "path": "cmd/kosli/testdata/person-schema.json",
-      "watch": "false"
+      "watch": "false",
+      "watch-debounce": "2s"
     },
     "setup": [
       {
@@ -3532,12 +3534,14 @@
     "flags_to_test": [
       "dry-run",
       "paths-file",
-      "watch"
+      "watch",
+      "watch-debounce"
     ],
     "flag_values": {
       "dry-run": "true",
       "paths-file": "hack/empty-flag-audit/paths.yml",
-      "watch": "false"
+      "watch": "false",
+      "watch-debounce": "2s"
     },
     "setup": [
       {
