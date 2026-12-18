@@ -61,7 +61,7 @@ defined in a paths file which can be provided using ^--paths-file^.
 - A change to the paths file is picked up without a restart: the file is read again, added artifacts are watched and reported, and removed ones are dropped.
 - If the changed paths file is invalid or names a path that does not exist, a warning is logged and the artifacts of the last valid paths file are still reported.
 - A change under any watched path reports all artifacts in the paths file again.
-- A new match of a glob pattern is reported and watched, and a match that is removed is dropped. For this, the directory the pattern is expanded under is watched.
+- A new match of a glob pattern is reported and watched, and a match that is removed is dropped. For this, the directory the pattern is expanded under (^/opt/apps^ for ^/opt/apps/*^) is watched with everything below it, so keep the fixed part of a pattern as long as possible.
 - While watching, a pattern that matches nothing is a warning: the match is reported once it appears. The directory the pattern is expanded under has to exist. Two artifacts with the same name are a warning too, and the artifacts found before are still reported.
 
 ` + pathSpecFileDesc
