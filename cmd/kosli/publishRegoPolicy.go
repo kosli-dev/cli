@@ -26,7 +26,9 @@ more than once, so a policy and a shared library are published together from
 wherever each is kept. Every ^--path^ joins one bundle, by the same rules as
 ^kosli evaluate policy --path^: files in dot-directories are left out, a link
 that leads outside a directory is refused, and the bundle can hold at most 100
-files and 1 MiB.
+files and 1 MiB. A ^--path^ in a git repository, or else below the directory
+the command runs in, is refused when a link along it
+leads outside that repository or directory.
 
 Each publish stores the next version, with ^--comment^ kept on it. A change to
 the files or to ^--input-schema^ makes a new version. When the files and the

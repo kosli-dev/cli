@@ -32,3 +32,23 @@ func (suite *EvaluatePolicyCommandTestSuite) TestANamedPipeIsRefusedWithoutBeing
 		suite.T().Fatal("the command is still reading the pipe")
 	}
 }
+
+func (suite *EvaluatePolicyCommandTestSuite) TestAPathThatIsANamedPipeIsRefusedWithoutBeingRead() {
+	pipe := filepath.Join(suite.T().TempDir(), "policy.rego")
+	require.NoError(suite.T(), syscall.Mkfifo(pipe, 0644))
+	server, fake := newFakeEvaluations(suite.T(), verdictAllowed)
+
+	refused := make(chan error, 1)
+	go func() {
+		_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, pipe))
+		refused <- err
+	}()
+
+	select {
+	case err := <-refused:
+		require.EqualError(suite.T(), err, "policy path "+pipe+" is not a regular file or a directory, so it is not read")
+		require.Empty(suite.T(), fake.created)
+	case <-time.After(5 * time.Second):
+		suite.T().Fatal("the command is still reading the pipe")
+	}
+}
