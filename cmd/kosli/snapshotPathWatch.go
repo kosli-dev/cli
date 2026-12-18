@@ -209,6 +209,10 @@ type pathsWatch struct {
 	// specLink is the paths file as it was named, in the directory it was named
 	// in, when a symlink makes that another file than specFile. Empty otherwise.
 	specLink string
+	// specTarget is the file specLink led to when that was last looked at. It
+	// is not specFile after a link was pointed at a file that could not be
+	// loaded, and is empty while the link leads nowhere.
+	specTarget string
 	// reload reads the paths file again and watches what it now names.
 	reload func() error
 }
@@ -307,24 +311,39 @@ func (w *pathsWatch) watchSpecFile(specFile string) error {
 			return fmt.Errorf("error setting up watcher for paths file %s: %v", specFile, err)
 		}
 	}
-	w.specFile = resolved
+	w.specFile, w.specTarget = resolved, resolved
 	return nil
 }
 
 // specFileChanged reports whether a change to path is one to the paths file:
-// to the file itself, or to a link that now leads to another file.
+// to the file itself, or to a link that now leads to another file. A link's
+// new target counts once, so a target that cannot be loaded is not tried again
+// on every change near the link, only when the target itself changes.
 func (w *pathsWatch) specFileChanged(path string) bool {
 	if w.specFile == "" {
 		return false
 	}
-	if path == w.specFile {
+	if path == w.specFile || path == w.specTarget {
 		return true
 	}
 	if w.specLink == "" || !isUnder(filepath.Dir(w.specLink), path) {
 		return false
 	}
-	resolved, err := filepath.EvalSymlinks(w.specLink)
-	return err != nil || resolved != w.specFile
+	target, err := filepath.EvalSymlinks(w.specLink)
+	if err != nil {
+		target = ""
+	}
+	if target == w.specTarget {
+		return false
+	}
+	w.specTarget = target
+	if target != "" {
+		// Should the reload fail, this is what sees the target being corrected.
+		if err := notify.Watch(filepath.Dir(target), w.events, notify.All); err != nil {
+			logger.Warn("failed to watch the paths file %s: %v", target, err)
+		}
+	}
+	return true
 }
 
 // replaceWith makes w watch what next watches. The changes w had seen but
@@ -336,7 +355,7 @@ func (w *pathsWatch) replaceWith(next *pathsWatch) {
 		next.events <- <-w.events
 	}
 	w.paths, w.artifacts, w.events = next.paths, next.artifacts, next.events
-	w.specFile, w.specLink = next.specFile, next.specLink
+	w.specFile, w.specLink, w.specTarget = next.specFile, next.specLink, next.specTarget
 	w.watchNewDir = next.watchNewDir
 }
 
@@ -348,8 +367,10 @@ func (w *pathsWatch) affectsReport(path string) bool {
 	}
 	// As a file artifact, the paths file counts and its neighbours do not.
 	watched := append(slices.Clone(w.artifacts), watchedArtifact{root: w.specFile, isFile: true})
-	if w.specLink != "" {
-		watched = append(watched, watchedArtifact{root: w.specLink, isFile: true})
+	for _, file := range []string{w.specLink, w.specTarget} {
+		if file != "" {
+			watched = append(watched, watchedArtifact{root: file, isFile: true})
+		}
 	}
 	return changeAffectsFingerprint(watched, path)
 }
