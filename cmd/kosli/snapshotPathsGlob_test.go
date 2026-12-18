@@ -201,3 +201,24 @@ func TestSnapshotPathsWatchKeepsRunningWhenGlobMatchesCollide(t *testing.T) {
 		require.Equal(t, 2, w.lastReportedArtifacts())
 	})
 }
+
+func TestSnapshotPathsWatchFailsWhenAGlobsDirectoryIsMissing(t *testing.T) {
+	srv, _ := newFakeSnapshotServer(t)
+	reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
+	specFile := filepath.Join(t.TempDir(), "paths.yml")
+	missing := filepath.Join(t.TempDir(), "missing")
+	require.NoError(t, os.WriteFile(specFile, []byte(globPathsFile(filepath.Join(missing, "*"))), 0o600))
+	o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true, watchDebounce: reloadDebounce}
+	done := make(chan error, 1)
+	stop := make(chan struct{})
+	defer close(stop)
+
+	go func() { done <- o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop }) }()
+
+	select {
+	case err := <-done:
+		require.ErrorContains(t, err, missing)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the watch started without the directory its pattern is expanded under")
+	}
+}

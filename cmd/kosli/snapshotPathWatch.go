@@ -139,7 +139,8 @@ func watchPaths(paths watchedPaths, source *pathsSource, stop <-chan struct{}, r
 		if source == nil {
 			return watch, nil
 		}
-		if err := watch.watchSpecFile(source.specFile); err == nil {
+		err = watch.watchSpecFile(source.specFile)
+		if err == nil {
 			err = watch.watchGlobDirs(paths.globDirs)
 		}
 		if err != nil {
