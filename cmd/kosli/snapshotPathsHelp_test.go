@@ -28,7 +28,7 @@ func TestSnapshotPathCommandsDescribeHowWatchRuns(t *testing.T) {
 	for _, name := range snapshotPathCommandNames {
 		t.Run(name, func(t *testing.T) {
 			cmd := snapshotHelpCommand(t, name)
-			require.Contains(t, cmd.Long, "runs in the foreground and blocks until interrupted")
+			require.Contains(t, cmd.Long, "runs in the foreground and blocks until it is stopped with Ctrl+C or SIGTERM")
 			require.Contains(t, cmd.Long, "does not start a background process")
 			require.Contains(t, cmd.Long, "Each invocation is independent")
 			require.Contains(t, cmd.Long, "does not survive a reboot")
