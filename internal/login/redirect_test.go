@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -678,6 +679,57 @@ func TestAFlowAsksAgainForMetadataItCouldNotReach(t *testing.T) {
 	_, err = flow.Start(context.Background())
 
 	require.NoError(t, err)
+}
+
+func TestAFlowAsksAgainForMetadataWhoseAnswerWasInterrupted(t *testing.T) {
+	server := &logintest.Server{Metadata: logintest.Interrupted(`{"device_authorization_endpoint":`), Device: logintest.DeviceAuthorization}
+	flow := NewFlow(logintest.Host, server.Client())
+
+	_, err := flow.Listen(context.Background())
+	var unreachable *UnreachableError
+	require.ErrorAs(t, err, &unreachable)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	server.Metadata = logintest.Metadata
+	_, err = flow.Start(context.Background())
+
+	require.NoError(t, err)
+	require.Len(t, server.UserAgents(logintest.MetadataPath), 2)
+}
+
+func TestAFlowAsksOnceForMetadataTheServerDoesNotHave(t *testing.T) {
+	server := &logintest.Server{Metadata: logintest.HTML(http.StatusOK), Device: logintest.DeviceAuthorization}
+	flow := NewFlow(logintest.Host, server.Client())
+
+	_, err := flow.Listen(context.Background())
+	var noRedirect *RedirectNotOfferedError
+	require.ErrorAs(t, err, &noRedirect)
+	_, err = flow.Start(context.Background())
+
+	var notOffered *NotOfferedError
+	require.ErrorAs(t, err, &notOffered)
+	require.Len(t, server.UserAgents(logintest.MetadataPath), 1)
+}
+
+// interruptingTransport cancels the login once the server has answered.
+type interruptingTransport struct {
+	next      http.RoundTripper
+	interrupt context.CancelFunc
+}
+
+func (t interruptingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	response, err := t.next.RoundTrip(req)
+	t.interrupt()
+	return response, err
+}
+
+func TestListenInterruptedWhileTheMetadataIsReadIsCancelled(t *testing.T) {
+	server := &logintest.Server{Metadata: logintest.Interrupted(`{"device_authorization_endpoint":`)}
+	ctx, interrupt := context.WithCancel(context.Background())
+	client := &http.Client{Transport: interruptingTransport{next: server, interrupt: interrupt}}
+
+	_, err := NewFlow(logintest.Host, client).Listen(ctx)
+
+	require.ErrorIs(t, err, ErrCancelled)
 }
 
 func TestListenNeverSendsTheBrowserToAnotherHost(t *testing.T) {

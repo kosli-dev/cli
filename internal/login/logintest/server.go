@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"sync"
+	"testing/iotest"
 	"time"
 )
 
@@ -52,6 +53,8 @@ type Answer struct {
 	ContentType string
 	Body        string
 	Err         error
+	// BodyErr, when set, is what reading the answer fails with after Body.
+	BodyErr error
 }
 
 // JSON is an answer with a JSON body.
@@ -67,6 +70,12 @@ func OAuthError(code string) Answer {
 // HTML is an answer that is a web page.
 func HTML(status int) Answer {
 	return Answer{Status: status, ContentType: "text/html", Body: "<html>a web page</html>"}
+}
+
+// Interrupted is a successful answer whose connection is lost once body has
+// been read.
+func Interrupted(body string) Answer {
+	return Answer{Status: http.StatusOK, ContentType: "application/json", Body: body, BodyErr: io.ErrUnexpectedEOF}
 }
 
 // Unreachable is no answer at all: the request fails with reason.
@@ -243,6 +252,9 @@ func (s *Server) RoundTrip(req *http.Request) (*http.Response, error) {
 	_, _ = recorder.WriteString(answer.Body)
 	response := recorder.Result()
 	response.Request = req
+	if answer.BodyErr != nil {
+		response.Body = io.NopCloser(io.MultiReader(response.Body, iotest.ErrReader(answer.BodyErr)))
+	}
 	return response, nil
 }
 
