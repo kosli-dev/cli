@@ -75,6 +75,14 @@ func TestSnapshotPathCommandsSayExcludedChangesAreNotReported(t *testing.T) {
 	}
 }
 
+func TestSnapshotPathCommandsSayASymlinkIsResolvedOnce(t *testing.T) {
+	for _, name := range snapshotPathCommandNames {
+		t.Run(name, func(t *testing.T) {
+			require.Contains(t, snapshotHelpCommand(t, name).Long, "A path that is a symbolic link is resolved once, when the command starts")
+		})
+	}
+}
+
 func TestSnapshotPathsSaysAChangeReportsAllArtifacts(t *testing.T) {
 	require.Contains(t, snapshotHelpCommand(t, "paths").Long, "reports all artifacts in the paths file")
 }

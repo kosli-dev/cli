@@ -19,13 +19,15 @@ import (
 const defaultWatchDebounce = 2 * time.Second
 
 // interrupted is a channel closed on the first Ctrl+C or SIGTERM, which is what
-// a process supervisor sends to stop a service.
+// a process supervisor sends to stop a service. A second signal ends the
+// process, for when it is slow to stop.
 func interrupted() <-chan struct{} {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	stop := make(chan struct{})
 	go func() {
 		<-signals
+		signal.Stop(signals)
 		close(stop)
 	}()
 	return stop
@@ -173,6 +175,40 @@ type pathsWatch struct {
 	paths     []string
 	artifacts []watchedArtifact
 	events    chan notify.EventInfo
+	// watchNewDir starts watching a directory created under a watched path.
+	watchNewDir func(dir string) error
+}
+
+// watchTarget is a directory to watch for the changes to one or more artifacts.
+type watchTarget struct {
+	dir string
+	// recursive is whether the directories under dir are watched too.
+	recursive bool
+}
+
+// watchTargets is what to watch to see the changes to artifacts, each
+// directory once however many artifacts share it or however they spell it.
+// A file is watched through its directory: a watch on the file itself would be
+// lost when a deployment replaces the file by renaming a new one into place.
+func watchTargets(artifacts []watchedArtifact) []watchTarget {
+	targets := []watchTarget{}
+	for _, artifact := range artifacts {
+		target := watchTarget{dir: artifact.root, recursive: true}
+		if artifact.isFile {
+			target = watchTarget{dir: filepath.Dir(artifact.root)}
+		}
+		if !slices.Contains(targets, target) {
+			targets = append(targets, target)
+		}
+	}
+	return targets
+}
+
+func (t watchTarget) watch(events chan notify.EventInfo) error {
+	if t.recursive {
+		return watchRecursive(t.dir, events)
+	}
+	return notify.Watch(t.dir, events, notify.All)
 }
 
 // startPathsWatch watches the paths of artifacts. Changes made after it returns are seen.
@@ -186,27 +222,21 @@ func startPathsWatch(specs []server.ArtifactPathSpec) (*pathsWatch, error) {
 	// the rest of the buffer is for the directories created meanwhile, which
 	// have to be seen to be watched.
 	watch := &pathsWatch{artifacts: artifacts, events: make(chan notify.EventInfo, 1024)}
-	for i, artifact := range artifacts {
-		if slices.Contains(watch.paths, specs[i].Path) {
-			continue
+	watch.watchNewDir = func(dir string) error {
+		return notify.Watch(dir+"/...", watch.events, notify.All)
+	}
+	for _, spec := range specs {
+		if !slices.Contains(watch.paths, spec.Path) {
+			watch.paths = append(watch.paths, spec.Path)
 		}
-		watch.paths = append(watch.paths, specs[i].Path)
-		if err := artifact.watch(watch.events); err != nil {
+	}
+	for _, target := range watchTargets(artifacts) {
+		if err := target.watch(watch.events); err != nil {
 			watch.close()
-			return nil, fmt.Errorf("error setting up watcher for path %s: %v", specs[i].Path, err)
+			return nil, fmt.Errorf("error setting up watcher for path %s: %v", target.dir, err)
 		}
 	}
 	return watch, nil
-}
-
-// watch sends the artifact's changes to events. A file is watched through its
-// directory: a watch on the file itself would be lost when a deployment
-// replaces the file by renaming a new one into place.
-func (a watchedArtifact) watch(events chan notify.EventInfo) error {
-	if a.isFile {
-		return notify.Watch(filepath.Dir(a.root), events, notify.All)
-	}
-	return watchRecursive(a.root, events)
 }
 
 func (w *pathsWatch) close() {
@@ -255,9 +285,10 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 				info, err := os.Stat(event.Path())
 				if err == nil && info.IsDir() {
 					logger.Debug("new directory detected: %s. Adding to watcher.", event.Path())
-					err = notify.Watch(event.Path()+"/...", w.events, notify.All)
-					if err != nil {
-						return err
+					// The directory can be gone again already, as a temporary one
+					// often is, and the report below covers whatever is left.
+					if err := w.watchNewDir(event.Path()); err != nil {
+						logger.Warn("failed to watch the new directory %s: %v", event.Path(), err)
 					}
 				}
 			}
