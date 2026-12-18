@@ -22,19 +22,36 @@ func isGlob(path string) bool {
 	return err != nil
 }
 
-// Expand returns the spec with each glob entry replaced by one artifact per
-// match, named after the base name of the match and with the entry's
-// exclusions. Entries with a literal path are kept as they are.
+// Expansion is a paths spec with its glob patterns expanded.
+type Expansion struct {
+	// Spec names every artifact by a literal path.
+	Spec *PathsSpec
+	// Unmatched lists the patterns that matched nothing.
+	Unmatched []string
+	// GlobDirs lists the directory each pattern is expanded under: the part of
+	// its path before the first pattern character. What a pattern matches can
+	// only change through a change below that directory.
+	GlobDirs []string
+}
+
+// Expand replaces each glob entry of the spec by one artifact per match, named
+// after the base name of the match and with the entry's exclusions. Entries
+// with a literal path are kept as they are.
 //
-// unmatched lists the patterns that matched nothing, which the caller may or
-// may not accept. Two artifacts with one name are an error.
-func (ps *PathsSpec) Expand() (expanded *PathsSpec, unmatched []string, err error) {
-	expanded = &PathsSpec{Version: ps.Version, Artifacts: map[string]ArtifactPathSpec{}}
+// As in a shell, a pattern matches a hidden path only when it names the leading
+// dot, so that /opt/apps/* does not report /opt/apps/.git. A pattern that
+// matches nothing is listed as unmatched, which the caller may or may not
+// accept. Two artifacts with one name are an error.
+func (ps *PathsSpec) Expand() (*Expansion, error) {
+	expansion := &Expansion{
+		Spec:     &PathsSpec{Version: ps.Version, Artifacts: map[string]ArtifactPathSpec{}},
+		GlobDirs: []string{},
+	}
 	add := func(name string, artifact ArtifactPathSpec) error {
-		if existing, taken := expanded.Artifacts[name]; taken {
+		if existing, taken := expansion.Spec.Artifacts[name]; taken {
 			return fmt.Errorf("artifact name %q is given to both %s and %s", name, existing.Path, artifact.Path)
 		}
-		expanded.Artifacts[name] = artifact
+		expansion.Spec.Artifacts[name] = artifact
 		return nil
 	}
 
@@ -42,43 +59,40 @@ func (ps *PathsSpec) Expand() (expanded *PathsSpec, unmatched []string, err erro
 		entry := ps.Artifacts[name]
 		if !isGlob(entry.Path) {
 			if err := add(name, entry); err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			continue
+		}
+		if dir := globDir(entry.Path); !slices.Contains(expansion.GlobDirs, dir) {
+			expansion.GlobDirs = append(expansion.GlobDirs, dir)
 		}
 		matches, err := filepathx.Glob(entry.Path)
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to expand path %s of [%s]: %v", entry.Path, name, err)
+			return nil, fmt.Errorf("failed to expand path %s of [%s]: %v", entry.Path, name, err)
+		}
+		if !strings.HasPrefix(filepath.Base(entry.Path), ".") {
+			matches = slices.DeleteFunc(matches, func(match string) bool {
+				return strings.HasPrefix(filepath.Base(match), ".")
+			})
 		}
 		if len(matches) == 0 {
-			unmatched = append(unmatched, entry.Path)
+			expansion.Unmatched = append(expansion.Unmatched, entry.Path)
 		}
 		for _, match := range matches {
 			if err := add(filepath.Base(match), ArtifactPathSpec{Path: match, Exclude: entry.Exclude}); err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 		}
 	}
-	return expanded, unmatched, nil
+	slices.Sort(expansion.GlobDirs)
+	return expansion, nil
 }
 
-// GlobDirs lists, for the glob entries, the directory each pattern is expanded
-// under: the part of its path before the first pattern. What a pattern matches
-// can only change through a change below that directory.
-func (ps *PathsSpec) GlobDirs() []string {
-	dirs := []string{}
-	for _, entry := range ps.Artifacts {
-		if !isGlob(entry.Path) {
-			continue
-		}
-		dir := entry.Path
-		for strings.ContainsAny(dir, "*?[") {
-			dir = filepath.Dir(dir)
-		}
-		if !slices.Contains(dirs, dir) {
-			dirs = append(dirs, dir)
-		}
+// globDir is the part of pattern before its first pattern character.
+func globDir(pattern string) string {
+	dir := pattern
+	for strings.ContainsAny(dir, "*?[") {
+		dir = filepath.Dir(dir)
 	}
-	slices.Sort(dirs)
-	return dirs
+	return dir
 }

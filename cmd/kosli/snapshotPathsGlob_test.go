@@ -222,3 +222,19 @@ func TestSnapshotPathsWatchFailsWhenAGlobsDirectoryIsMissing(t *testing.T) {
 		t.Fatal("the watch started without the directory its pattern is expanded under")
 	}
 }
+
+func TestSnapshotPathsWatchSkipsAnUnreadableDirectoryNextToTheMatches(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read every directory")
+	}
+	apps := appDirs(t, "app-billing")
+	locked := filepath.Join(apps, "locked")
+	require.NoError(t, os.Mkdir(locked, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+
+	w := startGlobWatch(t, false, filepath.Join(apps, "app-billing", "app"), filepath.Join(apps, "app-*"))
+
+	w.settle()
+	addAppDir(t, apps, "app-portal")
+	require.Eventually(t, func() bool { return w.lastReportedArtifacts() == 2 }, 10*time.Second, 20*time.Millisecond)
+}

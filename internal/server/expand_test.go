@@ -1,8 +1,10 @@
 package server
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -25,14 +27,14 @@ func TestExpand(t *testing.T) {
 			"apps": {Path: filepath.Join(apps, "*"), Exclude: []string{"logs"}},
 		}}
 
-		expanded, unmatched, err := ps.Expand()
+		expansion, err := ps.Expand()
 
 		require.NoError(t, err)
-		require.Empty(t, unmatched)
+		require.Empty(t, expansion.Unmatched)
 		require.Equal(t, &PathsSpec{Version: 1, Artifacts: map[string]ArtifactPathSpec{
 			"billing": {Path: filepath.Join(apps, "billing"), Exclude: []string{"logs"}},
 			"portal":  {Path: filepath.Join(apps, "portal"), Exclude: []string{"logs"}},
-		}}, expanded)
+		}}, expansion.Spec)
 	})
 
 	t.Run("a literal entry is unchanged", func(t *testing.T) {
@@ -42,11 +44,11 @@ func TestExpand(t *testing.T) {
 			"missing":   {Path: filepath.Join(apps, "missing")},
 		}}
 
-		expanded, unmatched, err := ps.Expand()
+		expansion, err := ps.Expand()
 
 		require.NoError(t, err)
-		require.Empty(t, unmatched)
-		require.Equal(t, ps, expanded)
+		require.Empty(t, expansion.Unmatched)
+		require.Equal(t, ps, expansion.Spec)
 	})
 
 	t.Run("an existing path with glob characters in its name is literal", func(t *testing.T) {
@@ -55,10 +57,10 @@ func TestExpand(t *testing.T) {
 			"first": {Path: filepath.Join(apps, "app[1]")},
 		}}
 
-		expanded, _, err := ps.Expand()
+		expansion, err := ps.Expand()
 
 		require.NoError(t, err)
-		require.Equal(t, ps, expanded)
+		require.Equal(t, ps, expansion.Spec)
 	})
 
 	t.Run("two globs matching the same base name fail", func(t *testing.T) {
@@ -68,7 +70,7 @@ func TestExpand(t *testing.T) {
 			"srv": {Path: filepath.Join(srv, "*")},
 		}}
 
-		_, _, err := ps.Expand()
+		_, err := ps.Expand()
 
 		require.ErrorContains(t, err, `artifact name "billing"`)
 		require.ErrorContains(t, err, filepath.Join(opt, "billing"))
@@ -82,7 +84,7 @@ func TestExpand(t *testing.T) {
 			"billing": {Path: filepath.Join(other, "invoicing")},
 		}}
 
-		_, _, err := ps.Expand()
+		_, err := ps.Expand()
 
 		require.ErrorContains(t, err, `artifact name "billing"`)
 	})
@@ -94,22 +96,57 @@ func TestExpand(t *testing.T) {
 			"other": {Path: filepath.Join(empty, "*")},
 		}}
 
-		expanded, unmatched, err := ps.Expand()
+		expansion, err := ps.Expand()
 
 		require.NoError(t, err)
-		require.Equal(t, []string{filepath.Join(empty, "*")}, unmatched)
-		require.Equal(t, map[string]ArtifactPathSpec{"billing": {Path: filepath.Join(apps, "billing")}}, expanded.Artifacts)
+		require.Equal(t, []string{filepath.Join(empty, "*")}, expansion.Unmatched)
+		require.Equal(t, map[string]ArtifactPathSpec{"billing": {Path: filepath.Join(apps, "billing")}}, expansion.Spec.Artifacts)
 	})
 }
 
-func TestGlobDirs(t *testing.T) {
+func TestExpandSkipsHiddenMatches(t *testing.T) {
+	apps := appsDir(t, "billing", ".git")
+	require.NoError(t, os.WriteFile(filepath.Join(apps, ".DS_Store"), nil, 0o600))
+
+	t.Run("unless the pattern asks for them", func(t *testing.T) {
+		for pattern, names := range map[string][]string{
+			"*":  {"billing"},
+			".*": {".DS_Store", ".git"},
+		} {
+			ps := &PathsSpec{Version: 1, Artifacts: map[string]ArtifactPathSpec{"apps": {Path: filepath.Join(apps, pattern)}}}
+
+			expansion, err := ps.Expand()
+
+			require.NoError(t, err)
+			require.ElementsMatch(t, names, slices.Collect(maps.Keys(expansion.Spec.Artifacts)), pattern)
+		}
+	})
+
+	t.Run("a pattern matching only hidden paths is unmatched", func(t *testing.T) {
+		hidden := appsDir(t, ".cache")
+		ps := &PathsSpec{Version: 1, Artifacts: map[string]ArtifactPathSpec{"apps": {Path: filepath.Join(hidden, "*")}}}
+
+		expansion, err := ps.Expand()
+
+		require.NoError(t, err)
+		require.Equal(t, []string{filepath.Join(hidden, "*")}, expansion.Unmatched)
+	})
+}
+
+func TestExpandGivesTheDirectoryEachPatternIsExpandedUnder(t *testing.T) {
 	apps := appsDir(t, "billing")
+	t.Chdir(apps)
 	ps := &PathsSpec{Version: 1, Artifacts: map[string]ArtifactPathSpec{
-		"apps":     {Path: filepath.Join(apps, "*")},
-		"prefixed": {Path: filepath.Join(apps, "app-*")},
-		"nested":   {Path: filepath.Join(apps, "billing", "*", "current")},
-		"literal":  {Path: filepath.Join(apps, "billing")},
+		"apps":      {Path: filepath.Join(apps, "*")},
+		"prefixed":  {Path: filepath.Join(apps, "app-*")},
+		"nested":    {Path: filepath.Join(apps, "billing", "*", "current")},
+		"recursive": {Path: filepath.Join(apps, "billing", "**", "current")},
+		"relative":  {Path: "app-*"},
+		"literal":   {Path: filepath.Join(apps, "billing")},
 	}}
 
-	require.Equal(t, []string{apps, filepath.Join(apps, "billing")}, ps.GlobDirs())
+	expansion, err := ps.Expand()
+
+	require.NoError(t, err)
+	require.Equal(t, []string{".", apps, filepath.Join(apps, "billing")}, expansion.GlobDirs)
 }
