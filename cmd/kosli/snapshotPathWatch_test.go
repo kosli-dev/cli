@@ -334,3 +334,84 @@ func TestInterruptedIsClosedBySIGTERM(t *testing.T) {
 		t.Fatal("SIGTERM did not close the stop channel")
 	}
 }
+
+func TestChangeAffectsFingerprintOfAFileArtifact(t *testing.T) {
+	dir := t.TempDir()
+	file := writeWatchedFile(t, dir, "app.jar")
+	artifacts, err := watchedArtifacts([]server.ArtifactPathSpec{{Path: file}})
+	require.NoError(t, err)
+	resolved := artifacts[0].root
+
+	for _, tc := range []struct {
+		name    string
+		path    string
+		affects bool
+	}{
+		{"the file", resolved, true},
+		{"another file in its directory", filepath.Join(filepath.Dir(resolved), "other.jar"), false},
+		{"a file in a directory next to it", filepath.Join(filepath.Dir(resolved), "lib", "dep.jar"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.affects, changeAffectsFingerprint(artifacts, tc.path))
+		})
+	}
+}
+
+func TestPathsWatchReportsAChangeToAFileArtifact(t *testing.T) {
+	dir := t.TempDir()
+	file := writeWatchedFile(t, dir, "app.jar")
+	report := &failingReport{}
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: file}}, report.report, watchTiming{debounce: 50 * time.Millisecond})
+
+	require.NoError(t, os.WriteFile(file, []byte("v2"), 0o600))
+
+	require.Eventually(t, func() bool { return report.count() == 1 }, 10*time.Second, 20*time.Millisecond)
+	stopAndWait()
+}
+
+// Deployments often write a new file next to the old one and rename it into place.
+func TestPathsWatchReportsAFileArtifactReplacedByRename(t *testing.T) {
+	dir, staging := t.TempDir(), t.TempDir()
+	file := writeWatchedFile(t, dir, "app.jar")
+	replacement := writeWatchedFile(t, staging, "app.jar.new")
+	report := &failingReport{}
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: file}}, report.report, watchTiming{debounce: 50 * time.Millisecond})
+
+	require.NoError(t, os.Rename(replacement, file))
+
+	require.Eventually(t, func() bool { return report.count() == 1 }, 10*time.Second, 20*time.Millisecond)
+	stopAndWait()
+}
+
+func TestPathsWatchDoesNotReportAChangeNextToAFileArtifact(t *testing.T) {
+	dir := t.TempDir()
+	file := writeWatchedFile(t, dir, "app.jar")
+	report := &failingReport{}
+	debounce := 100 * time.Millisecond
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: file}}, report.report, watchTiming{debounce: debounce})
+
+	// A change to the artifact first, so that silence afterwards is not a watch that sees nothing.
+	require.NoError(t, os.WriteFile(file, []byte("v2"), 0o600))
+	require.Eventually(t, func() bool { return report.count() == 1 }, 10*time.Second, 20*time.Millisecond)
+
+	writeWatchedFile(t, dir, "other.jar")
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "lib"), 0o700))
+	writeWatchedFile(t, filepath.Join(dir, "lib"), "dep.jar")
+	require.Never(t, func() bool { return report.count() > 1 }, 5*debounce, 20*time.Millisecond)
+	stopAndWait()
+}
+
+func TestSnapshotPathWatchReportsAFileArtifactUntilStopped(t *testing.T) {
+	for _, generic := range []bool{false, true} {
+		t.Run(fmt.Sprintf("generic=%t", generic), func(t *testing.T) {
+			srv, fake := newFakeSnapshotServer(t)
+			reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
+			file := writeWatchedFile(t, t.TempDir(), "app.jar")
+			o := &snapshotPathOptions{path: file, artifactName: "app", watch: true, generic: generic}
+
+			runWatchUntilRecorded(t, fake, []string{file}, 2, func(stop <-chan struct{}) error {
+				return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+			})
+		})
+	}
+}
