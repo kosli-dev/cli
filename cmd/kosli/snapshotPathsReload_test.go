@@ -267,3 +267,36 @@ func TestSnapshotPathsWatchReloadsAPathsFileBehindARepointedSymlink(t *testing.T
 		})
 	}
 }
+
+func TestSnapshotPathsWatchTriesAnInvalidLinkTargetOnceUntilItIsSaved(t *testing.T) {
+	forTypedAndGeneric(t, func(t *testing.T, generic bool) {
+		configDir, binDir, dir := t.TempDir(), t.TempDir(), t.TempDir()
+		v1, v2 := filepath.Join(dir, "v1"), filepath.Join(dir, "v2")
+		for target, content := range map[string]string{
+			v1: pathsFileContent(configDir),
+			v2: "version: 1\nartifacts: [\n",
+		} {
+			require.NoError(t, os.Mkdir(target, 0o700))
+			require.NoError(t, os.WriteFile(filepath.Join(target, "paths.yml"), []byte(content), 0o600))
+		}
+		link := filepath.Join(dir, "paths.yml")
+		require.NoError(t, os.Symlink(filepath.Join(v1, "paths.yml"), link))
+		w := startWatchOnPathsFile(t, generic, link)
+		w.eventually(
+			func() { writeWatchedFile(t, configDir, "app.conf") },
+			func() bool { return recordedCount(w.fake) >= 2 },
+		)
+
+		sent := w.settle()
+		replaceSymlink(t, filepath.Join(v2, "paths.yml"), link)
+		require.Eventually(t, func() bool { return recordedCount(w.fake) > sent }, 10*time.Second, 20*time.Millisecond)
+		require.Equal(t, 1, w.lastReportedArtifacts())
+
+		sent = w.settle()
+		writeWatchedFile(t, dir, "notes.txt")
+		w.requireNoReportAfter(sent)
+
+		require.NoError(t, os.WriteFile(filepath.Join(v2, "paths.yml"), []byte(pathsFileContent(configDir, binDir)), 0o600))
+		require.Eventually(t, func() bool { return w.lastReportedArtifacts() == 2 }, 10*time.Second, 20*time.Millisecond)
+	})
+}
