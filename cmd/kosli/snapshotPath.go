@@ -3,11 +3,6 @@ package main
 import (
 	"fmt"
 	"io"
-	"os"
-	"os/signal"
-	"path/filepath"
-
-	"github.com/rjeczalik/notify"
 
 	"github.com/kosli-dev/cli/internal/server"
 	"github.com/spf13/cobra"
@@ -119,12 +114,17 @@ func newSnapshotPathCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *snapshotPathOptions) run(args []string) error {
-	if o.generic {
-		return o.runGeneric(args)
-	}
+	return o.runUntil(newSnapshotReporter(), args, interrupted)
+}
+
+// runUntil is run through reporter; with --watch it watches until the channel
+// stopWhen makes is closed. It is separate from run so a test can pass a
+// reporter for a fake server and a stop channel it controls.
+// stopWhen is called only when watching, as listening for Ctrl+C turns off its
+// default exit.
+func (o *snapshotPathOptions) runUntil(reporter *snapshotReporter, args []string, stopWhen func() <-chan struct{}) error {
 	envName := args[0]
 
-	// load path spec from flags
 	ps := &server.PathsSpec{
 		Version: 1,
 		Artifacts: map[string]server.ArtifactPathSpec{
@@ -135,20 +135,25 @@ func (o *snapshotPathOptions) run(args []string) error {
 		},
 	}
 
-	reporter := newSnapshotReporter()
-	err := reportArtifacts(reporter, ps, envName)
-	if err != nil {
+	report := pathsReport(reporter, ps, envName, o.generic)
+	if err := report(); err != nil {
 		return err
 	}
 
 	if o.watch {
-		err := watchPath(reporter, ps, o.path, envName)
-		if err != nil {
-			return err
-		}
+		return watchPath(o.path, stopWhen(), report)
 	}
 
 	return nil
+}
+
+// pathsReport is a report of the spec's named paths to envName: a version 1
+// report when generic, otherwise a server environment report.
+func pathsReport(reporter *snapshotReporter, ps *server.PathsSpec, envName string, generic bool) func() error {
+	if generic {
+		return func() error { return reportArtifactsGeneric(reporter, ps, envName) }
+	}
+	return func() error { return reportArtifacts(reporter, ps, envName) }
 }
 
 func reportArtifacts(reporter *snapshotReporter, ps *server.PathsSpec, envName string) error {
@@ -159,65 +164,5 @@ func reportArtifacts(reporter *snapshotReporter, ps *server.PathsSpec, envName s
 		}
 		reported := fmt.Sprintf("[%d] artifacts were reported to environment %s", len(artifacts), envName)
 		return &server.ServerEnvRequest{Artifacts: artifacts}, reported, nil
-	})
-}
-
-func watchPath(reporter *snapshotReporter, ps *server.PathsSpec, path, envName string) error {
-	events := make(chan notify.EventInfo, 1)
-	if err := watchRecursive(path, events); err != nil {
-		return fmt.Errorf("error setting up watcher: %v", err)
-	}
-	defer notify.Stop(events)
-
-	logger.Info("watching for file changes in [%s]. Press Ctrl+C to exit...", path)
-
-	// Handle system interrupts (Ctrl+C)
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt)
-
-	for {
-		select {
-		case event := <-events:
-			logger.Info("event detected: %s on %s", event.Event().String(), event.Path())
-
-			err := reportArtifacts(reporter, ps, envName)
-			if err != nil {
-				return err
-			}
-
-			// If a new directory is created, start watching it
-			// github.com/rjeczalik/notify does not automatically watch new subdirs
-			if event.Event() == notify.Create {
-				info, err := os.Stat(event.Path())
-				if err == nil && info.IsDir() {
-					logger.Debug("new directory detected: %s. Adding to watcher.", event.Path())
-					err = notify.Watch(event.Path()+"/...", events, notify.All)
-					if err != nil {
-						return err
-					}
-				}
-			}
-		case <-stop:
-			logger.Info("\nstopping file watcher for [%s] ...", path)
-			return nil
-		}
-	}
-}
-
-// Watches a directory recursively and detects new subdirectories
-func watchRecursive(root string, events chan notify.EventInfo) error {
-	return filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		// Watch all directories, including existing and newly created ones
-		if info.IsDir() {
-			if err := notify.Watch(path+"/...", events, notify.All); err != nil {
-				return fmt.Errorf("failed to watch %s: %v", path, err)
-			} else {
-				logger.Debug("watching: %s", path)
-			}
-		}
-		return nil
 	})
 }

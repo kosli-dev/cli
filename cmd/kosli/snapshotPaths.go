@@ -5,7 +5,6 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	validator "github.com/go-playground/validator/v10"
 	"github.com/kosli-dev/cli/internal/server"
@@ -117,36 +116,29 @@ func newSnapshotPathsCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *snapshotPathsOptions) run(args []string) error {
-	if o.generic {
-		return o.runGeneric(args)
-	}
+	return o.runUntil(newSnapshotReporter(), args, interrupted)
+}
+
+// runUntil is run through reporter; with --watch it watches until the channel
+// stopWhen makes is closed. It is separate from run so a test can pass a
+// reporter for a fake server and a stop channel it controls.
+// stopWhen is called only when watching, as listening for Ctrl+C turns off its
+// default exit.
+func (o *snapshotPathsOptions) runUntil(reporter *snapshotReporter, args []string, stopWhen func() <-chan struct{}) error {
 	envName := args[0]
 
-	// load path spec from file
 	ps, err := processPathSpecFile(o.pathSpecFile)
 	if err != nil {
 		return err
 	}
 
-	reporter := newSnapshotReporter()
-	err = reportArtifacts(reporter, ps, envName)
-	if err != nil {
+	report := pathsReport(reporter, ps, envName, o.generic)
+	if err := report(); err != nil {
 		return err
 	}
 
 	if o.watch {
-		var wg sync.WaitGroup
-		for _, artifactSpec := range ps.Artifacts {
-			wg.Add(1)
-			go func(path string) {
-				defer wg.Done()
-				err := watchPath(reporter, ps, path, envName)
-				if err != nil {
-					logger.Error("error watching path %s: %v", path, err)
-				}
-			}(artifactSpec.Path)
-		}
-		wg.Wait() // Wait for all watchers to complete before exiting
+		watchPaths(ps, stopWhen(), report)
 	}
 
 	return nil
