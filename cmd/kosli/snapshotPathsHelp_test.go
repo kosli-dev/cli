@@ -37,11 +37,10 @@ func TestSnapshotPathCommandsDescribeHowWatchRuns(t *testing.T) {
 	}
 }
 
-func TestSnapshotPathCommandsSayOnlyDirectoriesAreWatched(t *testing.T) {
+func TestSnapshotPathCommandsDoNotLimitWatchingToDirectories(t *testing.T) {
 	for _, name := range snapshotPathCommandNames {
 		t.Run(name, func(t *testing.T) {
-			cmd := snapshotHelpCommand(t, name)
-			require.Contains(t, cmd.Long, "Only directories are watched")
+			require.NotContains(t, snapshotHelpCommand(t, name).Long, "Only directories are watched")
 		})
 	}
 }

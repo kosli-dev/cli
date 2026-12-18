@@ -88,7 +88,9 @@ func watchPaths(artifacts []server.ArtifactPathSpec, stop <-chan struct{}, repor
 type watchedArtifact struct {
 	// root is the artifact's path, absolute and with symlinks resolved, which
 	// is how the paths of its events are spelled.
-	root    string
+	root string
+	// isFile is whether the artifact is a single file rather than a directory.
+	isFile  bool
 	exclude []string
 }
 
@@ -103,7 +105,11 @@ func watchedArtifacts(specs []server.ArtifactPathSpec) ([]watchedArtifact, error
 		if err != nil {
 			return nil, err
 		}
-		artifacts = append(artifacts, watchedArtifact{root: root, exclude: spec.Exclude})
+		info, err := os.Stat(root)
+		if err != nil {
+			return nil, err
+		}
+		artifacts = append(artifacts, watchedArtifact{root: root, isFile: !info.IsDir(), exclude: spec.Exclude})
 	}
 	return artifacts, nil
 }
@@ -114,6 +120,17 @@ func watchedArtifacts(specs []server.ArtifactPathSpec) ([]watchedArtifact, error
 func changeAffectsFingerprint(artifacts []watchedArtifact, path string) bool {
 	insideAnArtifact := false
 	for _, artifact := range artifacts {
+		if artifact.isFile {
+			if path == artifact.root {
+				return true
+			}
+			// A file is watched through its directory, so what else changes
+			// there is seen but is not the artifact.
+			if isUnder(filepath.Dir(artifact.root), path) {
+				insideAnArtifact = true
+			}
+			continue
+		}
 		rel, err := filepath.Rel(artifact.root, path)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			continue
@@ -124,6 +141,12 @@ func changeAffectsFingerprint(artifacts []watchedArtifact, path string) bool {
 		}
 	}
 	return !insideAnArtifact
+}
+
+// isUnder reports whether path is dir or a path below it.
+func isUnder(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // fingerprints reports whether the artifact's fingerprint covers rel, a
@@ -168,12 +191,22 @@ func startPathsWatch(specs []server.ArtifactPathSpec) (*pathsWatch, error) {
 			continue
 		}
 		watch.paths = append(watch.paths, specs[i].Path)
-		if err := watchRecursive(artifact.root, watch.events); err != nil {
+		if err := artifact.watch(watch.events); err != nil {
 			watch.close()
 			return nil, fmt.Errorf("error setting up watcher for path %s: %v", specs[i].Path, err)
 		}
 	}
 	return watch, nil
+}
+
+// watch sends the artifact's changes to events. A file is watched through its
+// directory: a watch on the file itself would be lost when a deployment
+// replaces the file by renaming a new one into place.
+func (a watchedArtifact) watch(events chan notify.EventInfo) error {
+	if a.isFile {
+		return notify.Watch(filepath.Dir(a.root), events, notify.All)
+	}
+	return watchRecursive(a.root, events)
 }
 
 func (w *pathsWatch) close() {
@@ -212,6 +245,11 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 		case event := <-w.events:
 			logger.Debug("event detected: %s on %s", event.Event().String(), event.Path())
 
+			if !changeAffectsFingerprint(w.artifacts, event.Path()) {
+				logger.Debug("not reporting the change to %s: it is not part of a fingerprint", event.Path())
+				continue
+			}
+
 			// github.com/rjeczalik/notify does not automatically watch new subdirs
 			if event.Event() == notify.Create {
 				info, err := os.Stat(event.Path())
@@ -224,10 +262,6 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 				}
 			}
 
-			if !changeAffectsFingerprint(w.artifacts, event.Path()) {
-				logger.Debug("not reporting the change to %s: it is excluded from the fingerprint", event.Path())
-				continue
-			}
 			quiet.Reset(timing.debounce)
 		case <-quiet.C:
 			logger.Info("change detected in [%s], reporting", watched)
