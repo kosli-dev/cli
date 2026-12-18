@@ -16,10 +16,11 @@ import (
 const snapshotPathsShortDesc = `Report a snapshot of artifacts running in specific filesystem paths to Kosli.  `
 
 const pathSpecFileDesc = `Paths files can be in YAML, JSON or TOML formats.
-They specify a list of artifacts to fingerprint. For each artifact, the file specifies a base path to look for the artifact in 
-and (optionally) a list of paths to exclude. Excluded paths are relative to the artifact path(s) and can be literal paths or
-glob patterns.  
-The supported glob pattern syntax is documented here: https://pkg.go.dev/path/filepath#Match ,
+They specify a list of artifacts to fingerprint. For each artifact, the file specifies a base path to look for the artifact in (^path^)
+and (optionally) a list of paths to exclude (^exclude^).  
+^path^ is a literal path: glob patterns in it are not expanded.  
+^exclude^ entries are relative to the artifact's ^path^ and can be literal paths or glob patterns.  
+The glob pattern syntax supported by ^exclude^ is documented here: https://pkg.go.dev/path/filepath#Match ,
 plus the ability to use recursive globs "**"
 
 ` + kosliIgnoreDesc + `
@@ -39,6 +40,9 @@ You can report directory or file artifacts in one or more filesystem paths.
 Artifacts names and the paths to include and exclude when fingerprinting them can be 
 defined in a paths file which can be provided using ^--paths-file^.
 
+` + pathsWatchDesc + `
+- The paths file is read once at startup. Restart the command to pick up changes to it.
+
 ` + pathSpecFileDesc
 
 const snapshotPathsExample = `
@@ -48,6 +52,27 @@ kosli snapshot paths yourEnvironmentName \
 	--api-token yourAPIToken \
 	--org yourOrgName
 
+# report the artifacts, then report again on every change until interrupted:
+kosli snapshot paths yourEnvironmentName \
+	--paths-file path/to/your/paths/file \
+	--watch \
+	--api-token yourAPIToken \
+	--org yourOrgName
+
+# keep the watcher running with a systemd unit (KOSLI_API_TOKEN and KOSLI_ORG are set in the EnvironmentFile):
+[Unit]
+Description=Kosli snapshot paths watcher
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+EnvironmentFile=/etc/kosli/kosli.env
+ExecStart=/usr/local/bin/kosli snapshot paths yourEnvironmentName --paths-file /etc/kosli/paths.yml --watch
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
 `
 
 type snapshotPathsOptions struct {
