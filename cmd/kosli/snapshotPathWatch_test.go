@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kosli-dev/cli/internal/digest"
+	"github.com/kosli-dev/cli/internal/server"
 	"github.com/stretchr/testify/require"
 )
 
@@ -76,11 +78,11 @@ func (r *failingReport) count() int {
 	return r.calls
 }
 
-// startWatch watches dirs, which is set up when it returns, and returns what
+// startWatch watches artifacts, which is set up when it returns, and returns what
 // ends the watch: closing stop and requiring a clean return.
-func startWatch(t *testing.T, dirs []string, report func() error, timing watchTiming) (stopAndWait func()) {
+func startWatch(t *testing.T, artifacts []server.ArtifactPathSpec, report func() error, timing watchTiming) (stopAndWait func()) {
 	t.Helper()
-	watch, err := startPathsWatch(dirs)
+	watch, err := startPathsWatch(artifacts)
 	require.NoError(t, err)
 	stop := make(chan struct{})
 	done := make(chan error, 1)
@@ -104,7 +106,7 @@ func TestPathsWatchReportsABurstOfChangesOnce(t *testing.T) {
 	dir := t.TempDir()
 	report := &failingReport{}
 	debounce := 300 * time.Millisecond
-	stopAndWait := startWatch(t, []string{dir}, report.report, watchTiming{debounce: debounce})
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir}}, report.report, watchTiming{debounce: debounce})
 
 	for i := range 20 {
 		writeWatchedFile(t, dir, fmt.Sprintf("file-%d", i))
@@ -118,7 +120,7 @@ func TestPathsWatchReportsABurstOfChangesOnce(t *testing.T) {
 func TestPathsWatchReportsAgainAfterALaterChange(t *testing.T) {
 	dir := t.TempDir()
 	report := &failingReport{}
-	stopAndWait := startWatch(t, []string{dir}, report.report, watchTiming{debounce: 50 * time.Millisecond})
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir}}, report.report, watchTiming{debounce: 50 * time.Millisecond})
 
 	writeWatchedFile(t, dir, "first")
 	require.Eventually(t, func() bool { return report.count() == 1 }, 10*time.Second, 20*time.Millisecond)
@@ -201,7 +203,7 @@ func TestPathsWatchKeepsWatchingAfterAFailedReport(t *testing.T) {
 	dir := t.TempDir()
 	file := writeWatchedFile(t, dir, "app.conf")
 	report := &failingReport{failures: 1}
-	stopAndWait := startWatch(t, []string{dir}, report.report, watchTiming{retry: watchRetry{first: time.Hour, max: time.Hour}})
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir}}, report.report, watchTiming{retry: watchRetry{first: time.Hour, max: time.Hour}})
 
 	require.Eventually(t, func() bool {
 		require.NoError(t, os.WriteFile(file, []byte(time.Now().String()), 0o600))
@@ -216,7 +218,7 @@ func TestPathsWatchTriesAFailedReportAgainWithoutAChange(t *testing.T) {
 	file := writeWatchedFile(t, dir, "app.conf")
 	// More failures than one write has events, so only retries can get past them.
 	report := &failingReport{failures: 20}
-	stopAndWait := startWatch(t, []string{dir}, report.report, watchTiming{retry: watchRetry{first: time.Millisecond, max: 5 * time.Millisecond}})
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir}}, report.report, watchTiming{retry: watchRetry{first: time.Millisecond, max: 5 * time.Millisecond}})
 
 	// The watch is set up asynchronously, so write until the first report is seen.
 	require.Eventually(t, func() bool {
@@ -237,4 +239,82 @@ func TestWatchRetryDoublesTheWaitUpToItsMax(t *testing.T) {
 	require.Equal(t, 40*time.Second, retry.wait(4))
 	require.Equal(t, time.Minute, retry.wait(5))
 	require.Equal(t, time.Minute, retry.wait(500))
+}
+
+func TestChangeAffectsFingerprint(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, digest.IgnoreFileName), []byte("cache\n"), 0o600))
+	artifacts, err := watchedArtifacts([]server.ArtifactPathSpec{{Path: root, Exclude: []string{"logs", "**/*.tmp"}}})
+	require.NoError(t, err)
+	// Events carry resolved paths, which a temp dir's own spelling may not be.
+	resolved := artifacts[0].root
+
+	for _, tc := range []struct {
+		name    string
+		path    string
+		affects bool
+	}{
+		{"a file of the artifact", filepath.Join(resolved, "app.conf"), true},
+		{"a file in a subdirectory", filepath.Join(resolved, "bin", "app"), true},
+		{"the artifact directory itself", resolved, true},
+		{"an excluded directory", filepath.Join(resolved, "logs"), false},
+		{"a file under an excluded directory", filepath.Join(resolved, "logs", "app.log"), false},
+		{"a file matching an excluded glob", filepath.Join(resolved, "work", "build.tmp"), false},
+		{"a file under a directory the ignore file lists", filepath.Join(resolved, "cache", "entry"), false},
+		{"the ignore file", filepath.Join(resolved, digest.IgnoreFileName), true},
+		{"a path outside every artifact", filepath.Join(t.TempDir(), "elsewhere"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.affects, changeAffectsFingerprint(artifacts, tc.path))
+		})
+	}
+}
+
+// One path can be named twice with different excludes; a change counts when it
+// counts for either.
+func TestChangeAffectsFingerprintWhenAnyArtifactIncludesIt(t *testing.T) {
+	root := t.TempDir()
+	artifacts, err := watchedArtifacts([]server.ArtifactPathSpec{
+		{Path: root, Exclude: []string{"logs"}},
+		{Path: root},
+	})
+	require.NoError(t, err)
+
+	require.True(t, changeAffectsFingerprint(artifacts, filepath.Join(artifacts[0].root, "logs", "app.log")))
+}
+
+func TestPathsWatchDoesNotReportAChangeUnderAnExcludedPath(t *testing.T) {
+	dir := t.TempDir()
+	logs := filepath.Join(dir, "logs")
+	require.NoError(t, os.Mkdir(logs, 0o700))
+	report := &failingReport{}
+	debounce := 100 * time.Millisecond
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir, Exclude: []string{"logs"}}}, report.report, watchTiming{debounce: debounce})
+
+	// An included change first, so that silence afterwards is not a watch that sees nothing.
+	writeWatchedFile(t, dir, "app.conf")
+	require.Eventually(t, func() bool { return report.count() == 1 }, 10*time.Second, 20*time.Millisecond)
+
+	// One write and then silence: repeated writes would also hold a report back
+	// by never letting the quiet window pass.
+	writeWatchedFile(t, logs, "app.log")
+	require.Never(t, func() bool { return report.count() > 1 }, 5*debounce, 20*time.Millisecond)
+	stopAndWait()
+}
+
+// A steady stream of excluded changes, such as a log being written, must not
+// keep pushing back the report of an included one.
+func TestPathsWatchReportsAnIncludedChangeWhileExcludedOnesContinue(t *testing.T) {
+	dir := t.TempDir()
+	logs := filepath.Join(dir, "logs")
+	require.NoError(t, os.Mkdir(logs, 0o700))
+	report := &failingReport{}
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir, Exclude: []string{"logs"}}}, report.report, watchTiming{debounce: 200 * time.Millisecond})
+
+	writeWatchedFile(t, dir, "app.conf")
+	require.Eventually(t, func() bool {
+		writeWatchedFile(t, logs, "app.log")
+		return report.count() == 1
+	}, 10*time.Second, 20*time.Millisecond)
+	stopAndWait()
 }
