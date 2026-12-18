@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
 	"syscall"
@@ -413,5 +415,114 @@ func TestSnapshotPathWatchReportsAFileArtifactUntilStopped(t *testing.T) {
 				return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
 			})
 		})
+	}
+}
+
+func TestPathsWatchKeepsRunningWhenANewDirectoryCannotBeWatched(t *testing.T) {
+	dir := t.TempDir()
+	watch, err := startPathsWatch([]server.ArtifactPathSpec{{Path: dir}})
+	require.NoError(t, err)
+	// A directory removed straight after it was created is gone before it can be watched.
+	watch.watchNewDir = func(string) error { return errors.New("no such file or directory") }
+
+	reports := make(chan struct{}, 16)
+	stop := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		defer watch.close()
+		done <- watch.run(stop, func() error { reports <- struct{}{}; return nil },
+			watchTiming{debounce: 50 * time.Millisecond, retry: watchRetry{first: time.Minute, max: time.Minute}})
+	}()
+
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o700))
+
+	select {
+	case <-reports:
+	case err := <-done:
+		t.Fatalf("the watcher stopped: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the new directory was not reported")
+	}
+	close(stop)
+	require.NoError(t, <-done)
+}
+
+func TestWatchTargetsNameEachWatchedDirectoryOnce(t *testing.T) {
+	dir := t.TempDir()
+	first := writeWatchedFile(t, dir, "a.jar")
+	second := writeWatchedFile(t, dir, "b.jar")
+	sub := filepath.Join(dir, "app")
+	require.NoError(t, os.Mkdir(sub, 0o700))
+
+	artifacts, err := watchedArtifacts([]server.ArtifactPathSpec{
+		{Path: first}, {Path: second}, {Path: sub}, {Path: sub + string(filepath.Separator) + "."},
+	})
+	require.NoError(t, err)
+	resolvedDir := filepath.Dir(artifacts[0].root)
+
+	require.Equal(t, []watchTarget{
+		{dir: resolvedDir},
+		{dir: filepath.Join(resolvedDir, "app"), recursive: true},
+	}, watchTargets(artifacts))
+}
+
+const interruptedHelperVar = "KOSLI_TEST_INTERRUPTED_HELPER"
+
+// TestInterruptedHelper is the process TestASecondSignalEndsTheProcess signals:
+// one that, like a watcher in the middle of a slow report, does not exit when
+// its stop channel closes.
+func TestInterruptedHelper(t *testing.T) {
+	if os.Getenv(interruptedHelperVar) == "" {
+		t.Skip("only run as a subprocess")
+	}
+	stop := interrupted()
+	fmt.Println("ready")
+	<-stop
+	fmt.Println("stopped")
+	time.Sleep(time.Minute)
+}
+
+func TestASecondSignalEndsTheProcess(t *testing.T) {
+	helper := exec.Command(os.Args[0], "-test.run=^TestInterruptedHelper$")
+	helper.Env = append(os.Environ(), interruptedHelperVar+"=1")
+	stdout, err := helper.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, helper.Start())
+	exited := make(chan error, 1)
+	lines := make(chan string, 16)
+	go func() {
+		scanner := bufio.NewScanner(stdout)
+		for scanner.Scan() {
+			lines <- scanner.Text()
+		}
+		exited <- helper.Wait()
+	}()
+	t.Cleanup(func() { _ = helper.Process.Kill() })
+	waitForLine := func(want string) {
+		t.Helper()
+		for {
+			select {
+			case line := <-lines:
+				if line == want {
+					return
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatalf("the helper did not print %q", want)
+			}
+		}
+	}
+
+	waitForLine("ready")
+	require.NoError(t, helper.Process.Signal(syscall.SIGTERM))
+	waitForLine("stopped")
+	require.NoError(t, helper.Process.Signal(syscall.SIGTERM))
+
+	select {
+	case err := <-exited:
+		var exitErr *exec.ExitError
+		require.ErrorAs(t, err, &exitErr)
+		require.True(t, exitErr.Sys().(syscall.WaitStatus).Signaled(), "the helper was not ended by the signal: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second SIGTERM did not end the process")
 	}
 }

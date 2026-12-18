@@ -20,7 +20,8 @@ A burst of changes is one report: it is sent once nothing has changed for the ti
 - The watcher does not survive a reboot. To keep it running, run it under a process supervisor such as systemd (see the examples).
 - A change to a path that is left out of the fingerprint does not trigger a report. That covers the excluded paths and the paths a ^.kosli_ignore^ file lists.
 - A failed report is logged and tried again after the next change, or after a wait that starts at 5 seconds and doubles on each further failure up to 5 minutes. The watcher keeps running.
-- If the first report fails, the command exits with an error before it starts watching.`
+- If the first report fails, the command exits with an error before it starts watching.
+- A path that is a symbolic link is resolved once, when the command starts. If the link is later pointed at another target, as some deployments do with a ^current^ link, the change is not reported: restart the command to watch the new target.`
 
 const snapshotPathLongDesc = snapshotPathShortDesc + `
 You can report a directory or file artifact. For reporting multiple artifacts in one go, use "kosli snapshot paths".
