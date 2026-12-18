@@ -76,13 +76,18 @@ func (r *failingReport) count() int {
 	return r.calls
 }
 
-// startWatch runs watchPath on dir and returns what ends it: closing stop and
-// requiring a clean return.
-func startWatch(t *testing.T, dir string, report func() error, retry watchRetry) (stopAndWait func()) {
+// startWatch watches dirs, which is set up when it returns, and returns what
+// ends the watch: closing stop and requiring a clean return.
+func startWatch(t *testing.T, dirs []string, report func() error, timing watchTiming) (stopAndWait func()) {
 	t.Helper()
+	watch, err := startPathsWatch(dirs)
+	require.NoError(t, err)
 	stop := make(chan struct{})
 	done := make(chan error, 1)
-	go func() { done <- watchPath(dir, stop, report, retry) }()
+	go func() {
+		defer watch.close()
+		done <- watch.run(stop, report, timing)
+	}()
 	return func() {
 		t.Helper()
 		close(stop)
@@ -95,11 +100,108 @@ func startWatch(t *testing.T, dir string, report func() error, retry watchRetry)
 	}
 }
 
-func TestWatchPathKeepsWatchingAfterAFailedReport(t *testing.T) {
+func TestPathsWatchReportsABurstOfChangesOnce(t *testing.T) {
+	dir := t.TempDir()
+	report := &failingReport{}
+	debounce := 300 * time.Millisecond
+	stopAndWait := startWatch(t, []string{dir}, report.report, watchTiming{debounce: debounce})
+
+	for i := range 20 {
+		writeWatchedFile(t, dir, fmt.Sprintf("file-%d", i))
+	}
+
+	require.Eventually(t, func() bool { return report.count() == 1 }, 10*time.Second, 20*time.Millisecond)
+	require.Never(t, func() bool { return report.count() > 1 }, 3*debounce, 20*time.Millisecond)
+	stopAndWait()
+}
+
+func TestPathsWatchReportsAgainAfterALaterChange(t *testing.T) {
+	dir := t.TempDir()
+	report := &failingReport{}
+	stopAndWait := startWatch(t, []string{dir}, report.report, watchTiming{debounce: 50 * time.Millisecond})
+
+	writeWatchedFile(t, dir, "first")
+	require.Eventually(t, func() bool { return report.count() == 1 }, 10*time.Second, 20*time.Millisecond)
+	writeWatchedFile(t, dir, "second")
+	require.Eventually(t, func() bool { return report.count() == 2 }, 10*time.Second, 20*time.Millisecond)
+
+	stopAndWait()
+}
+
+// One deployment that touches several artifacts is one report, not one per path.
+func TestSnapshotPathsWatchReportsChangesInTwoPathsOnce(t *testing.T) {
+	for _, generic := range []bool{false, true} {
+		t.Run(fmt.Sprintf("generic=%t", generic), func(t *testing.T) {
+			srv, fake := newFakeSnapshotServer(t)
+			reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
+			configDir, binDir := t.TempDir(), t.TempDir()
+			specFile := filepath.Join(t.TempDir(), "paths.yml")
+			spec := fmt.Sprintf("version: 1\nartifacts:\n  app-config:\n    path: %s\n  app-binary:\n    path: %s\n", configDir, binDir)
+			require.NoError(t, os.WriteFile(specFile, []byte(spec), 0o600))
+			debounce := 300 * time.Millisecond
+			o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true, generic: generic, watchDebounce: debounce}
+			stop := make(chan struct{})
+			done := make(chan error, 1)
+			go func() {
+				done <- o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+			}()
+
+			// The first report is sent before the watch is set up, so the burst is
+			// written again until it is seen. The tick is longer than the quiet
+			// window, which a faster rewrite would never let pass.
+			require.Eventually(t, func() bool {
+				if recordedCount(fake) < 2 {
+					writeWatchedFile(t, configDir, "app.conf")
+					writeWatchedFile(t, binDir, "app")
+				}
+				return recordedCount(fake) == 2
+			}, 20*time.Second, 3*debounce)
+			require.Never(t, func() bool { return recordedCount(fake) > 2 }, 3*debounce, 20*time.Millisecond)
+
+			close(stop)
+			require.NoError(t, <-done)
+		})
+	}
+}
+
+func TestSnapshotPathCommandsHaveAWatchDebounceFlag(t *testing.T) {
+	for _, name := range snapshotPathCommandNames {
+		t.Run(name, func(t *testing.T) {
+			flag := snapshotHelpCommand(t, name).Flags().Lookup("watch-debounce")
+			require.NotNil(t, flag)
+			require.Equal(t, "2s", flag.DefValue)
+		})
+	}
+}
+
+func TestSnapshotPathCommandsRejectANegativeWatchDebounce(t *testing.T) {
+	t.Run("path", func(t *testing.T) {
+		srv, fake := newFakeSnapshotServer(t)
+		reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
+		o := &snapshotPathOptions{path: t.TempDir(), artifactName: "app", watch: true, watchDebounce: -time.Second}
+
+		err := o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return nil })
+
+		require.EqualError(t, err, "--watch-debounce must not be negative, got -1s")
+		require.Zero(t, recordedCount(fake))
+	})
+	t.Run("paths", func(t *testing.T) {
+		srv, fake := newFakeSnapshotServer(t)
+		reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
+		o := &snapshotPathsOptions{pathSpecFile: "unread.yml", watch: true, watchDebounce: -time.Second}
+
+		err := o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return nil })
+
+		require.EqualError(t, err, "--watch-debounce must not be negative, got -1s")
+		require.Zero(t, recordedCount(fake))
+	})
+}
+
+func TestPathsWatchKeepsWatchingAfterAFailedReport(t *testing.T) {
 	dir := t.TempDir()
 	file := writeWatchedFile(t, dir, "app.conf")
 	report := &failingReport{failures: 1}
-	stopAndWait := startWatch(t, dir, report.report, watchRetry{first: time.Hour, max: time.Hour})
+	stopAndWait := startWatch(t, []string{dir}, report.report, watchTiming{retry: watchRetry{first: time.Hour, max: time.Hour}})
 
 	require.Eventually(t, func() bool {
 		require.NoError(t, os.WriteFile(file, []byte(time.Now().String()), 0o600))
@@ -109,12 +211,12 @@ func TestWatchPathKeepsWatchingAfterAFailedReport(t *testing.T) {
 	stopAndWait()
 }
 
-func TestWatchPathTriesAFailedReportAgainWithoutAChange(t *testing.T) {
+func TestPathsWatchTriesAFailedReportAgainWithoutAChange(t *testing.T) {
 	dir := t.TempDir()
 	file := writeWatchedFile(t, dir, "app.conf")
 	// More failures than one write has events, so only retries can get past them.
 	report := &failingReport{failures: 20}
-	stopAndWait := startWatch(t, dir, report.report, watchRetry{first: time.Millisecond, max: 5 * time.Millisecond})
+	stopAndWait := startWatch(t, []string{dir}, report.report, watchTiming{retry: watchRetry{first: time.Millisecond, max: 5 * time.Millisecond}})
 
 	// The watch is set up asynchronously, so write until the first report is seen.
 	require.Eventually(t, func() bool {

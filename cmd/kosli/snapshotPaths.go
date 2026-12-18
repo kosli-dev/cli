@@ -5,6 +5,7 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"time"
 
 	validator "github.com/go-playground/validator/v10"
 	"github.com/kosli-dev/cli/internal/server"
@@ -76,9 +77,10 @@ WantedBy=multi-user.target
 `
 
 type snapshotPathsOptions struct {
-	pathSpecFile string
-	watch        bool
-	generic      bool
+	pathSpecFile  string
+	watch         bool
+	watchDebounce time.Duration
+	generic       bool
 }
 
 func newSnapshotPathsCmd(out io.Writer) *cobra.Command {
@@ -104,6 +106,7 @@ func newSnapshotPathsCmd(out io.Writer) *cobra.Command {
 
 	cmd.Flags().StringVar(&o.pathSpecFile, "paths-file", "", pathsSpecFileFlag)
 	cmd.Flags().BoolVar(&o.watch, "watch", false, pathsWatchFlag)
+	cmd.Flags().DurationVar(&o.watchDebounce, "watch-debounce", defaultWatchDebounce, pathsWatchDebounceFlag)
 	addDryRunFlag(cmd)
 	addGenericFlag(cmd, &o.generic)
 
@@ -125,6 +128,9 @@ func (o *snapshotPathsOptions) run(args []string) error {
 // default exit.
 func (o *snapshotPathsOptions) runUntil(reporter *snapshotReporter, args []string, stopWhen func() <-chan struct{}) error {
 	envName := args[0]
+	if err := validateWatchDebounce(o.watchDebounce); err != nil {
+		return err
+	}
 
 	ps, err := processPathSpecFile(o.pathSpecFile)
 	if err != nil {
@@ -137,7 +143,7 @@ func (o *snapshotPathsOptions) runUntil(reporter *snapshotReporter, args []strin
 	}
 
 	if o.watch {
-		watchPaths(ps, stopWhen(), report, defaultWatchRetry)
+		return watchPaths(specPaths(ps), stopWhen(), report, defaultWatchTiming(o.watchDebounce))
 	}
 
 	return nil

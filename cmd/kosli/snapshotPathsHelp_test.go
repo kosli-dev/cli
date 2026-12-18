@@ -58,6 +58,16 @@ func TestSnapshotPathCommandsSayWhatAFailedReportDoes(t *testing.T) {
 	}
 }
 
+func TestSnapshotPathCommandsDescribeTheQuietWindow(t *testing.T) {
+	for _, name := range snapshotPathCommandNames {
+		t.Run(name, func(t *testing.T) {
+			long := snapshotHelpCommand(t, name).Long
+			require.Contains(t, long, "once nothing has changed for the time set by ^--watch-debounce^")
+			require.NotContains(t, long, "again every time something changes")
+		})
+	}
+}
+
 func TestSnapshotPathsSaysAChangeReportsAllArtifacts(t *testing.T) {
 	require.Contains(t, snapshotHelpCommand(t, "paths").Long, "reports all artifacts in the paths file")
 }

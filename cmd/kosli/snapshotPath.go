@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/kosli-dev/cli/internal/server"
 	"github.com/spf13/cobra"
@@ -11,13 +12,14 @@ import (
 const snapshotPathShortDesc = `Report a snapshot of a single artifact running in a specific filesystem path to Kosli.  `
 
 // pathsWatchDesc is shared by snapshot path and snapshot paths.
-const pathsWatchDesc = `With ^--watch^, the command reports a snapshot once and then again every time something changes under a watched path.
+const pathsWatchDesc = `With ^--watch^, the command reports a snapshot once and then again after each change under a watched path.
+A burst of changes is one report: it is sent once nothing has changed for the time set by ^--watch-debounce^ (2 seconds by default).
 
 - It runs in the foreground and blocks until interrupted (Ctrl+C). It does not start a background process.
 - Each invocation is independent. Running the command twice on the same path gives two watchers.
 - The watcher does not survive a reboot. To keep it running, run it under a process supervisor such as systemd (see the examples).
 - Only directories are watched. For a file artifact, the command reports once and then waits without reporting again.
-- A failed report is logged and tried again on the next change, or after a wait that starts at 5 seconds and doubles on each further failure up to 5 minutes. The watcher keeps running.
+- A failed report is logged and tried again after the next change, or after a wait that starts at 5 seconds and doubles on each further failure up to 5 minutes. The watcher keeps running.
 - If the first report fails, the command exits with an error before it starts watching.`
 
 const snapshotPathLongDesc = snapshotPathShortDesc + `
@@ -72,11 +74,12 @@ WantedBy=multi-user.target
 `
 
 type snapshotPathOptions struct {
-	path         string
-	artifactName string
-	exclude      []string
-	watch        bool
-	generic      bool
+	path          string
+	artifactName  string
+	exclude       []string
+	watch         bool
+	watchDebounce time.Duration
+	generic       bool
 }
 
 func newSnapshotPathCmd(out io.Writer) *cobra.Command {
@@ -104,6 +107,7 @@ func newSnapshotPathCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringVar(&o.artifactName, "name", "", snapshotPathArtifactNameFlag)
 	cmd.Flags().StringSliceVarP(&o.exclude, "exclude", "x", []string{}, snapshotPathExcludeFlag)
 	cmd.Flags().BoolVar(&o.watch, "watch", false, pathsWatchFlag)
+	cmd.Flags().DurationVar(&o.watchDebounce, "watch-debounce", defaultWatchDebounce, pathsWatchDebounceFlag)
 	addDryRunFlag(cmd)
 	addGenericFlag(cmd, &o.generic)
 
@@ -125,6 +129,9 @@ func (o *snapshotPathOptions) run(args []string) error {
 // default exit.
 func (o *snapshotPathOptions) runUntil(reporter *snapshotReporter, args []string, stopWhen func() <-chan struct{}) error {
 	envName := args[0]
+	if err := validateWatchDebounce(o.watchDebounce); err != nil {
+		return err
+	}
 
 	ps := &server.PathsSpec{
 		Version: 1,
@@ -142,7 +149,7 @@ func (o *snapshotPathOptions) runUntil(reporter *snapshotReporter, args []string
 	}
 
 	if o.watch {
-		return watchPath(o.path, stopWhen(), report, defaultWatchRetry)
+		return watchPaths(specPaths(ps), stopWhen(), report, defaultWatchTiming(o.watchDebounce))
 	}
 
 	return nil
