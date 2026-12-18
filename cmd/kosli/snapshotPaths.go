@@ -134,21 +134,44 @@ func (o *snapshotPathsOptions) runUntil(reporter *snapshotReporter, args []strin
 		return err
 	}
 
-	ps, err := processPathSpecFile(o.pathSpecFile)
+	paths, err := loadPaths(o.pathSpecFile, o.watch)
 	if err != nil {
 		return err
 	}
 
 	report := pathsReport(reporter, envName, o.generic)
-	if err := report(ps); err != nil {
+	if err := report(paths.spec); err != nil {
 		return err
 	}
 
 	if o.watch {
-		return watchPaths(ps, o.pathSpecFile, stopWhen(), report, defaultWatchTiming(o.watchDebounce))
+		source := &pathsSource{specFile: o.pathSpecFile, load: func() (watchedPaths, error) { return loadPaths(o.pathSpecFile, true) }}
+		return watchPaths(paths, source, stopWhen(), report, defaultWatchTiming(o.watchDebounce))
 	}
 
 	return nil
+}
+
+// loadPaths reads a paths file and expands the glob patterns in it. A pattern
+// that matches nothing is an error, as a mistyped one would otherwise report
+// that nothing is running. When awaitMatches it is a warning instead: a watch
+// reports the match once it appears.
+func loadPaths(pathsSpecFile string, awaitMatches bool) (watchedPaths, error) {
+	ps, err := processPathSpecFile(pathsSpecFile)
+	if err != nil {
+		return watchedPaths{}, err
+	}
+	expanded, unmatched, err := ps.Expand()
+	if err != nil {
+		return watchedPaths{}, fmt.Errorf("path spec file [%s] is invalid: %v", pathsSpecFile, err)
+	}
+	for _, pattern := range unmatched {
+		if !awaitMatches {
+			return watchedPaths{}, fmt.Errorf("no matches found for path %s in path spec file [%s]", pattern, pathsSpecFile)
+		}
+		logger.Warn("no matches found for path %s in path spec file [%s]", pattern, pathsSpecFile)
+	}
+	return watchedPaths{spec: expanded, globDirs: ps.GlobDirs()}, nil
 }
 
 func processPathSpecFile(pathsSpecFile string) (*server.PathsSpec, error) {
