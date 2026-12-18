@@ -3,12 +3,11 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
-
-const isALink = " is a link, so it is not read: give the path it leads to"
 
 func leadsOutside(path, boundary string) string {
 	return "policy path " + path + " leads outside " + boundary + " through a link, so it is not read: give the path it leads to"
@@ -19,6 +18,8 @@ func leadsOutside(path, boundary string) string {
 func workingDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.Getwd()
+	require.NoError(t, err)
+	dir, err = filepath.EvalSymlinks(dir)
 	require.NoError(t, err)
 	return dir
 }
@@ -185,25 +186,104 @@ func (suite *EvaluatePolicyCommandTestSuite) TestAPathLinkedWithinItsRepositoryI
 	require.Equal(suite.T(), []string{"policy.rego"}, sortedKeys(files))
 }
 
-// A path outside the working directory is the caller's own choice of place,
-// so only a link standing in for the file or directory itself is refused.
-func (suite *EvaluatePolicyCommandTestSuite) TestAPathElsewhereThatIsALinkIsRefused() {
+// A path in no repository and outside the working directory has its own
+// directory as the boundary, so a link beside what it leads to is read.
+func (suite *EvaluatePolicyCommandTestSuite) TestAPathElsewhereIsHeldToItsOwnDirectory() {
 	elsewhere := suite.T().TempDir()
-	writeFile(suite.T(), filepath.Join(elsewhere, "real", "policy.rego"), "package policy\n")
-	symlink(suite.T(), "real", filepath.Join(elsewhere, "current"))
-	symlink(suite.T(), filepath.Join("real", "policy.rego"), filepath.Join(elsewhere, "linked.rego"))
+	writeFile(suite.T(), filepath.Join(elsewhere, "outside", "policy.rego"), "package outside\n")
+	writeFile(suite.T(), filepath.Join(elsewhere, "dir", "real", "policy.rego"), "package policy\n")
+	symlink(suite.T(), "real", filepath.Join(elsewhere, "dir", "current"))
+	symlink(suite.T(), filepath.Join("real", "policy.rego"), filepath.Join(elsewhere, "dir", "linked.rego"))
+	symlink(suite.T(), filepath.Join("..", "outside"), filepath.Join(elsewhere, "dir", "away"))
+	symlink(suite.T(), filepath.Join("..", "outside", "policy.rego"), filepath.Join(elsewhere, "dir", "away.rego"))
 
-	for _, name := range []string{"current", "linked.rego"} {
-		suite.Run(name, func() {
+	for name, sent := range map[string]string{"current": "policy.rego", "linked.rego": "linked.rego"} {
+		suite.Run(name+" is read", func() {
 			server, fake := newFakeEvaluations(suite.T(), verdictAllowed)
-			link := filepath.Join(elsewhere, name)
+
+			_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, filepath.Join(elsewhere, "dir", name)))
+
+			require.NoError(suite.T(), err)
+			files := fake.created[0]["policy"].(map[string]any)["files"].(map[string]any)
+			require.Equal(suite.T(), map[string]any{sent: "package policy\n"}, files)
+		})
+	}
+	for _, name := range []string{"away", "away.rego"} {
+		suite.Run(name+" is refused", func() {
+			server, fake := newFakeEvaluations(suite.T(), verdictAllowed)
+			link := filepath.Join(elsewhere, "dir", name)
 
 			_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, link))
 
-			require.EqualError(suite.T(), err, "policy path "+link+isALink)
+			require.EqualError(suite.T(), err, leadsOutside(link, filepath.Join(elsewhere, "dir")))
 			require.Empty(suite.T(), fake.created)
 		})
 	}
+}
+
+// A Kubernetes ConfigMap is mounted as links: each file to ..data/<file>, and
+// ..data to a dated directory beside it.
+func (suite *EvaluatePolicyCommandTestSuite) configMapMount() string {
+	mount := suite.T().TempDir()
+	writeFile(suite.T(), filepath.Join(mount, "..2026_12_18", "policy.rego"), "package policy\n")
+	symlink(suite.T(), "..2026_12_18", filepath.Join(mount, "..data"))
+	symlink(suite.T(), filepath.Join("..data", "policy.rego"), filepath.Join(mount, "policy.rego"))
+	return mount
+}
+
+func (suite *EvaluatePolicyCommandTestSuite) TestAConfigMapMountIsRead() {
+	mount := suite.configMapMount()
+
+	for name, path := range map[string]string{"the file": filepath.Join(mount, "policy.rego"), "the directory": mount} {
+		suite.Run(name, func() {
+			server, fake := newFakeEvaluations(suite.T(), verdictAllowed)
+
+			_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, path))
+
+			require.NoError(suite.T(), err)
+			files := fake.created[0]["policy"].(map[string]any)["files"].(map[string]any)
+			require.Equal(suite.T(), map[string]any{"policy.rego": "package policy\n"}, files)
+		})
+	}
+}
+
+// The working directory is where the command was started, not something a
+// checkout's author wrote, so a link on the way to it moves no boundary.
+func (suite *EvaluatePolicyCommandTestSuite) TestARelativePathIsReadFromALinkedWorkingDirectory() {
+	base := suite.T().TempDir()
+	writeFile(suite.T(), filepath.Join(base, "home", ".git", "HEAD"), "ref: refs/heads/main\n")
+	checkout := filepath.Join(base, "disk", "checkout")
+	writeFile(suite.T(), filepath.Join(checkout, ".git", "HEAD"), "ref: refs/heads/main\n")
+	writeFile(suite.T(), filepath.Join(checkout, "policy.rego"), "package policy\n")
+	symlink(suite.T(), filepath.Join("..", "disk"), filepath.Join(base, "home", "work"))
+	suite.T().Chdir(filepath.Join(base, "home", "work", "checkout"))
+	server, fake := newFakeEvaluations(suite.T(), verdictAllowed)
+
+	_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, "policy.rego"))
+
+	require.NoError(suite.T(), err)
+	require.Len(suite.T(), fake.created, 1)
+}
+
+func (suite *EvaluatePolicyCommandTestSuite) TestAFileOverTheBundleLimitGivenAsAPathIsNamed() {
+	big := filepath.Join(suite.T().TempDir(), "big.rego")
+	writeFile(suite.T(), big, strings.Repeat("#", 6<<20))
+	server, fake := newFakeEvaluations(suite.T(), verdictAllowed)
+
+	_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, big))
+
+	require.EqualError(suite.T(), err, "policy file "+big+" is over the 1048576 byte limit of a policy bundle")
+	require.Empty(suite.T(), fake.created)
+}
+
+func (suite *EvaluatePolicyCommandTestSuite) TestLocalEvaluationNamesADirectoryGivenAsThePolicy() {
+	directory := suite.T().TempDir()
+	input := filepath.Join(suite.T().TempDir(), "input.json")
+	writeFile(suite.T(), input, "{}")
+
+	_, _, _, _, err := executeCommandC("evaluate input --input-file " + input + " --policy " + directory)
+
+	require.EqualError(suite.T(), err, "policy path "+directory+" is a directory, and --policy takes one file")
 }
 
 func (suite *EvaluatePolicyCommandTestSuite) TestAPathAboveTheWorkingDirectoryIsRead() {
@@ -223,8 +303,7 @@ func (suite *EvaluatePolicyCommandTestSuite) TestAMissingPathIsNamed() {
 
 	_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, "no-such.rego"))
 
-	require.ErrorContains(suite.T(), err, "failed to read policy file: ")
-	require.ErrorContains(suite.T(), err, "no-such.rego")
+	require.ErrorContains(suite.T(), err, "failed to read policy file: open no-such.rego: ")
 	require.ErrorIs(suite.T(), err, os.ErrNotExist)
 }
 

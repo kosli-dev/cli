@@ -179,7 +179,10 @@ func loadPolicy(ref string) ([]byte, error) {
 		return nil, err
 	}
 	defer local.Close()
-	return local.read()
+	if local.isDir {
+		return nil, fmt.Errorf("policy path %s is a directory, and --policy takes one file", ref)
+	}
+	return local.read(policyMaxBytes, fmt.Errorf("policy file %s exceeds %d-byte limit", ref, policyMaxBytes))
 }
 
 func isRemotePolicyRef(ref string) bool {
@@ -635,7 +638,8 @@ func collectPolicyRoot(ref string, add func(ref, name, source string) error) err
 		return policyDirectory(directory, ref, add)
 	}
 
-	source, err := local.read()
+	source, err := local.read(serverPolicyMaxBytes,
+		fmt.Errorf("policy file %s is over the %d byte limit of a policy bundle", ref, serverPolicyMaxBytes))
 	if err != nil {
 		return err
 	}
@@ -661,6 +665,13 @@ func policyDirectory(confined *os.Root, root string, add func(ref, name, source 
 				return fs.SkipDir
 			}
 			return nil
+		}
+		// A dot-directory reached by a link is left out as one named
+		// directly is: a mounted Kubernetes ConfigMap holds a ..data link.
+		if strings.HasPrefix(entry.Name(), ".") && entry.Type()&fs.ModeSymlink != 0 {
+			if target, err := confined.Stat(name); err == nil && target.IsDir() {
+				return nil
+			}
 		}
 		source, err := policyDirectoryFile(confined, root, name, entry)
 		if err != nil {

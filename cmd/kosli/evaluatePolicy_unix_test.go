@@ -3,6 +3,8 @@
 package main
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
 	"syscall"
 	"time"
@@ -74,4 +76,22 @@ func (suite *EvaluatePolicyCommandTestSuite) TestAPathInARepositoryThatIsANamedP
 	case <-time.After(5 * time.Second):
 		suite.T().Fatal("the command is still reading the pipe")
 	}
+}
+
+// A policy can be handed over as a stream: --policy /dev/stdin, or the
+// /dev/fd/N a shell's process substitution passes.
+func (suite *EvaluatePolicyCommandTestSuite) TestLocalEvaluationReadsAPolicyHandedAsAStream() {
+	reader, writer, err := os.Pipe()
+	require.NoError(suite.T(), err)
+	defer func() { _ = reader.Close() }()
+	_, err = writer.WriteString("package policy\n\nallow := true\n")
+	require.NoError(suite.T(), err)
+	require.NoError(suite.T(), writer.Close())
+	input := filepath.Join(suite.T().TempDir(), "input.json")
+	writeFile(suite.T(), input, "{}")
+
+	_, output, _, _, err := executeCommandC(fmt.Sprintf("evaluate input --input-file %s --policy /dev/fd/%d", input, reader.Fd()))
+
+	require.NoError(suite.T(), err, output)
+	require.Contains(suite.T(), output, "ALLOWED")
 }
