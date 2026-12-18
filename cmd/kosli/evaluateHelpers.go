@@ -64,7 +64,7 @@ A policy evaluated on this machine cannot reach the network or inspect the machi
 
 A ` + "`--policy`" + ` file in a git repository, or else below the directory the
 command runs in, is refused when a link along it leads outside that repository
-or directory.`
+or directory: give the path the link leads to instead.`
 
 type commonEvaluateOptions struct {
 	flowName     string

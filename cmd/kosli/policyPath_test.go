@@ -312,6 +312,15 @@ func (suite *EvaluatePolicyCommandTestSuite) TestTheHelpSaysAPathLeadingElsewher
 	require.Contains(suite.T(), help, "is refused when a link along it leads outside that repository\nor directory")
 }
 
+func (suite *EvaluatePolicyCommandTestSuite) TestTheHelpSaysWhatToGiveInPlaceOfARefusedPath() {
+	for _, command := range []string{"evaluate policy", "evaluate trail", "publish rego-policy"} {
+		_, help, _, _, err := executeCommandC(command + " --help")
+
+		require.NoError(suite.T(), err)
+		require.Contains(suite.T(), strings.Join(strings.Fields(help), " "), "give the path the link leads to instead", command)
+	}
+}
+
 // A parse error prints the failing line, so a link's target must not be read.
 func (suite *EvaluatePolicyCommandTestSuite) TestLocalEvaluationRefusesAPolicyLeadingOutOfTheWorkingDirectory() {
 	suite.untrustedCheckout()
