@@ -555,19 +555,24 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 // to events. With skipUnreadable, a directory that may not be read is logged
 // and left out instead of being an error.
 func watchRecursive(root string, events chan notify.EventInfo, skipUnreadable bool) error {
+	err := watchTree(root, events, "/...", skipUnreadable)
+	if skipUnreadable && errors.Is(err, fs.ErrPermission) {
+		// Where a watch on "dir/..." reads what is below dir, it fails as a
+		// whole on a directory that may not be read. Watching each directory
+		// on its own is what lets that one be left out.
+		return watchTree(root, events, "", true)
+	}
+	return err
+}
+
+// watchTree watches root and each directory in it, as path+below.
+func watchTree(root string, events chan notify.EventInfo, below string, skipUnreadable bool) error {
 	skip := func(path string, err error) bool {
 		if !skipUnreadable || path == root || !errors.Is(err, fs.ErrPermission) {
 			return false
 		}
 		logger.Warn("not watching %s: %v", path, err)
 		return true
-	}
-	// A watch on "dir/..." covers what is below dir, and fails as a whole when
-	// some directory there may not be read. To leave such a directory out,
-	// each directory is watched on its own instead.
-	below := "/..."
-	if skipUnreadable {
-		below = ""
 	}
 	return filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -581,7 +586,7 @@ func watchRecursive(root string, events chan notify.EventInfo, skipUnreadable bo
 				if skip(path, err) {
 					return filepath.SkipDir
 				}
-				return fmt.Errorf("failed to watch %s: %v", path, err)
+				return fmt.Errorf("failed to watch %s: %w", path, err)
 			}
 			logger.Debug("watching: %s", path)
 		}
