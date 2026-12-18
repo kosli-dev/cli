@@ -597,6 +597,13 @@ func watchRecursive(root string, events chan notify.EventInfo, skipUnreadable bo
 		logger.Warn("not watching %s: %v", path, err)
 		return true
 	}
+	// A watch on "dir/..." covers what is below dir, and fails as a whole when
+	// some directory there may not be read. To leave such a directory out,
+	// each directory is watched on its own instead.
+	below := "/..."
+	if skipUnreadable {
+		below = ""
+	}
 	return filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			if skip(path, err) {
@@ -605,7 +612,7 @@ func watchRecursive(root string, events chan notify.EventInfo, skipUnreadable bo
 			return err
 		}
 		if info.IsDir() {
-			if err := notify.Watch(path+"/...", events, notify.All); err != nil {
+			if err := notify.Watch(path+below, events, notify.All); err != nil {
 				if skip(path, err) {
 					return filepath.SkipDir
 				}
