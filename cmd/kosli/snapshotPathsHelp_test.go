@@ -49,8 +49,11 @@ func TestSnapshotPathCommandsSayOnlyDirectoriesAreWatched(t *testing.T) {
 func TestSnapshotPathCommandsSayWhatAFailedReportDoes(t *testing.T) {
 	for _, name := range snapshotPathCommandNames {
 		t.Run(name, func(t *testing.T) {
-			cmd := snapshotHelpCommand(t, name)
-			require.Contains(t, cmd.Long, "A failed report ends the command with an error")
+			long := snapshotHelpCommand(t, name).Long
+			require.Contains(t, long, "A failed report is logged and tried again")
+			require.Contains(t, long, "The watcher keeps running")
+			require.Contains(t, long, "If the first report fails, the command exits with an error before it starts watching")
+			require.NotContains(t, long, "ends the command with an error")
 		})
 	}
 }

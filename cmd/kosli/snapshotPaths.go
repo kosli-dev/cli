@@ -42,7 +42,6 @@ defined in a paths file which can be provided using ^--paths-file^.
 ` + pathsWatchDesc + `
 - The paths file is read once at startup. Restart the command to pick up changes to it.
 - A change under any watched path reports all artifacts in the paths file again.
-- A failed report ends the command with an error.
 
 ` + pathSpecFileDesc
 
@@ -138,7 +137,7 @@ func (o *snapshotPathsOptions) runUntil(reporter *snapshotReporter, args []strin
 	}
 
 	if o.watch {
-		watchPaths(ps, stopWhen(), report)
+		watchPaths(ps, stopWhen(), report, defaultWatchRetry)
 	}
 
 	return nil
