@@ -35,15 +35,23 @@ func pathsFileContent(dirs ...string) string {
 // the first report was sent.
 func startPathsFileWatch(t *testing.T, generic bool, content string) *pathsFileWatch {
 	t.Helper()
+	specFile := filepath.Join(t.TempDir(), "paths.yml")
+	require.NoError(t, os.WriteFile(specFile, []byte(content), 0o600))
+	return startWatchOnPathsFile(t, generic, specFile)
+}
+
+// startWatchOnPathsFile watches the existing paths file specFile and returns
+// once the first report was sent.
+func startWatchOnPathsFile(t *testing.T, generic bool, specFile string) *pathsFileWatch {
+	t.Helper()
 	srv, fake := newFakeSnapshotServer(t)
 	reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
 	w := &pathsFileWatch{
 		t: t, fake: fake, generic: generic,
-		specFile: filepath.Join(t.TempDir(), "paths.yml"),
+		specFile: specFile,
 		stop:     make(chan struct{}),
 		done:     make(chan error, 1),
 	}
-	w.write(content)
 	o := &snapshotPathsOptions{pathSpecFile: w.specFile, watch: true, generic: generic, watchDebounce: reloadDebounce}
 	go func() {
 		w.done <- o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return w.stop })
@@ -199,4 +207,63 @@ func TestSnapshotPathsWatchDoesNotReportAChangeNextToThePathsFile(t *testing.T) 
 		writeWatchedFile(t, filepath.Dir(w.specFile), "notes.txt")
 		w.requireNoReportAfter(sent)
 	})
+}
+
+// replaceSymlink points link at target the way a deployment does: by renaming a
+// new link over the old one, so that the link never goes missing.
+func replaceSymlink(t *testing.T, target, link string) {
+	t.Helper()
+	next := link + ".next"
+	require.NoError(t, os.Symlink(target, next))
+	require.NoError(t, os.Rename(next, link))
+}
+
+func TestSnapshotPathsWatchReloadsAPathsFileBehindARepointedSymlink(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// layout gives the paths file to watch and the link to re-point, which
+		// first leads to the file in v1 and is then pointed at the one in v2.
+		layout func(t *testing.T, dir string) (specFile, link, v2Target string)
+	}{
+		{"the paths file is the link", func(t *testing.T, dir string) (string, string, string) {
+			link := filepath.Join(dir, "paths.yml")
+			require.NoError(t, os.Symlink(filepath.Join(dir, "v1", "paths.yml"), link))
+			return link, link, filepath.Join(dir, "v2", "paths.yml")
+		}},
+		{"a ConfigMap mount, where the link is a directory next to the paths file", func(t *testing.T, dir string) (string, string, string) {
+			data := filepath.Join(dir, "..data")
+			require.NoError(t, os.Symlink("v1", data))
+			specFile := filepath.Join(dir, "paths.yml")
+			require.NoError(t, os.Symlink(filepath.Join("..data", "paths.yml"), specFile))
+			return specFile, data, "v2"
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			forTypedAndGeneric(t, func(t *testing.T, generic bool) {
+				configDir, binDir, dir := t.TempDir(), t.TempDir(), t.TempDir()
+				for version, content := range map[string]string{
+					"v1": pathsFileContent(configDir),
+					"v2": pathsFileContent(configDir, binDir),
+				} {
+					require.NoError(t, os.Mkdir(filepath.Join(dir, version), 0o700))
+					require.NoError(t, os.WriteFile(filepath.Join(dir, version, "paths.yml"), []byte(content), 0o600))
+				}
+				specFile, link, v2Target := tc.layout(t, dir)
+				w := startWatchOnPathsFile(t, generic, specFile)
+
+				w.eventually(
+					func() { replaceSymlink(t, v2Target, link) },
+					func() bool { return w.lastReportedArtifacts() == 2 },
+				)
+
+				// The watch has moved to the new target: an edit there is picked up.
+				w.eventually(
+					func() {
+						require.NoError(t, os.WriteFile(filepath.Join(dir, "v2", "paths.yml"), []byte(pathsFileContent(binDir)), 0o600))
+					},
+					func() bool { return w.lastReportedArtifacts() == 1 },
+				)
+			})
+		})
+	}
 }
