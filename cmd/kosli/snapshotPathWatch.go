@@ -609,9 +609,12 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 				changed, err := w.reload(reloadAlways || repointed)
 				if err != nil {
 					retry := "It is tried again after the next change under a pattern's directory or to the paths file"
-					if reloadAlways {
+					switch {
+					case reloadAlways:
 						retry = "Save the paths file again to retry"
-					} else if repointed {
+					case repointed && reloadDue:
+						retry = "It is tried again when a watched path leads somewhere else, or after the next change under a pattern's directory or to the paths file"
+					case repointed:
 						retry = "It is tried again when a watched path leads somewhere else"
 					}
 					logger.Warn("failed to load the paths again: %v. Still reporting the artifacts found before. %s", err, retry)

@@ -26,6 +26,10 @@ func TestDirSha256OfASymlinkIsThatOfTheDirectoryItLeadsTo(t *testing.T) {
 		throughLink, err := DirSha256(current, exclude, log)
 		require.NoError(t, err)
 		require.Equal(t, direct, throughLink, "exclude %v", exclude)
+		// With a trailing slash the link was always followed.
+		withSlash, err := DirSha256(current+string(filepath.Separator), exclude, log)
+		require.NoError(t, err)
+		require.Equal(t, direct, withSlash, "exclude %v", exclude)
 	}
 
 	all, err := DirSha256(current, nil, log)
