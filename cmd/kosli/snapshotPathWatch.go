@@ -48,13 +48,17 @@ type watchTiming struct {
 	// changes keep arriving. Zero is no limit.
 	maxDelay time.Duration
 	retry    watchRetry
+	// repointCheck is how often the watched paths are looked at for a symlink
+	// that now leads somewhere else. Zero is never.
+	repointCheck time.Duration
 }
 
 func defaultWatchTiming(debounce time.Duration) watchTiming {
 	return watchTiming{
-		debounce: debounce,
-		maxDelay: watchMaxDelayDebounces * debounce,
-		retry:    watchRetry{first: 5 * time.Second, max: 5 * time.Minute},
+		debounce:     debounce,
+		maxDelay:     watchMaxDelayDebounces * debounce,
+		retry:        watchRetry{first: 5 * time.Second, max: 5 * time.Minute},
+		repointCheck: time.Second,
 	}
 }
 
@@ -129,7 +133,9 @@ type pathsSource struct {
 }
 
 // watchPaths calls report after each change that can alter the fingerprint of
-// one of the artifacts of paths, until stop is closed. With a source, a change
+// one of the artifacts of paths, until stop is closed. A path that leads
+// somewhere else, because a symlink on it was pointed at another target, is such
+// a change, and its new target is watched from then on. With a source, a change
 // to its file or to what its patterns match is one too: the paths are loaded
 // again, and report is from then on called with what they name.
 func watchPaths(paths watchedPaths, source *pathsSource, stop <-chan struct{}, report func(*server.PathsSpec) error, timing watchTiming) error {
@@ -157,32 +163,38 @@ func watchPaths(paths watchedPaths, source *pathsSource, stop <-chan struct{}, r
 		return err
 	}
 	defer watch.close()
-	if source != nil {
-		watch.reload = func(always bool) (bool, error) {
-			next, err := source.load()
-			if err != nil {
+	watch.reload = func(always bool) (bool, error) {
+		next := paths
+		if source != nil {
+			if next, err = source.load(); err != nil {
 				return false, err
 			}
-			changed := !reflect.DeepEqual(next, paths)
-			if !changed && !always {
-				return false, nil
-			}
-			// The new paths are watched before the old ones are let go, so
-			// paths that cannot be used leave the watch as it was.
-			replacement, err := start(next)
-			if err != nil {
-				return false, err
-			}
-			watch.replaceWith(replacement)
-			paths = next
-			return changed, nil
 		}
+		changed := !reflect.DeepEqual(next, paths)
+		if !changed && !always {
+			return false, nil
+		}
+		// The new paths are watched before the old ones are let go, so
+		// paths that cannot be used leave the watch as it was.
+		replacement, err := start(next)
+		if err != nil {
+			return false, err
+		}
+		watch.replaceWith(replacement)
+		paths = next
+		return changed, nil
 	}
 	return watch.run(stop, func() error { return report(paths.spec) }, timing)
 }
 
 // watchedArtifact is an artifact as the watch compares changes against it.
 type watchedArtifact struct {
+	// path is the artifact's path as it was named, absolute.
+	path string
+	// leadsTo is what path resolved to when that was last looked at. It is not
+	// root after a symlink on path was pointed at another target, and is empty
+	// while path leads nowhere.
+	leadsTo string
 	// root is the artifact's path, absolute and with symlinks resolved, which
 	// is how the paths of its events are spelled.
 	root string
@@ -206,7 +218,7 @@ func watchedArtifacts(specs []server.ArtifactPathSpec) ([]watchedArtifact, error
 		if err != nil {
 			return nil, err
 		}
-		artifacts = append(artifacts, watchedArtifact{root: root, isFile: !info.IsDir(), exclude: spec.Exclude})
+		artifacts = append(artifacts, watchedArtifact{path: abs, leadsTo: root, root: root, isFile: !info.IsDir(), exclude: spec.Exclude})
 	}
 	return artifacts, nil
 }
@@ -453,6 +465,25 @@ func (w *pathsWatch) specFileChanged(path string) bool {
 	return true
 }
 
+// repointed reports whether an artifact's path leads somewhere else than when
+// it was last looked at. A new target counts once, so one that cannot be
+// watched is not tried again until the path leads somewhere else again.
+func (w *pathsWatch) repointed() bool {
+	repointed := false
+	for i := range w.artifacts {
+		artifact := &w.artifacts[i]
+		leadsTo, err := filepath.EvalSymlinks(artifact.path)
+		if err != nil {
+			leadsTo = ""
+		}
+		if leadsTo != artifact.leadsTo {
+			artifact.leadsTo = leadsTo
+			repointed = true
+		}
+	}
+	return repointed
+}
+
 // replaceWith makes w watch what next watches. The changes w had seen but
 // not handled are handed over, as one of them can be a further edit to the
 // paths file.
@@ -518,10 +549,19 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 		retryDue = nil
 	}
 
+	// repointCheck is nil, and so never ready, when timing has no such check.
+	var repointCheck <-chan time.Time
+	if timing.repointCheck > 0 {
+		ticker := time.NewTicker(timing.repointCheck)
+		defer ticker.Stop()
+		repointCheck = ticker.C
+	}
+
 	// reportDue is whether a change since the last report can have altered a
 	// fingerprint. reloadDue is whether one can have altered which artifacts
 	// there are, and reloadAlways whether it was a change to the paths file.
-	reportDue, reloadDue, reloadAlways := false, false, false
+	// repointed is whether a path leads somewhere else than what is watched.
+	reportDue, reloadDue, reloadAlways, repointed := false, false, false, false
 
 	for {
 		select {
@@ -555,21 +595,34 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 			}
 
 			quiet.Reset(pending.wait(time.Now()))
+		case <-repointCheck:
+			if !w.repointed() {
+				continue
+			}
+			logger.Debug("a watched path leads somewhere else than before")
+			// Reported even when the new target cannot be watched, so that a
+			// path that leads nowhere is seen as a failing report.
+			repointed, reportDue = true, true
+			quiet.Reset(pending.wait(time.Now()))
 		case <-quiet.C:
-			if reloadDue {
-				changed, err := w.reload(reloadAlways)
+			if (reloadDue || repointed) && w.reload != nil {
+				changed, err := w.reload(reloadAlways || repointed)
 				if err != nil {
 					retry := "It is tried again after the next change under a pattern's directory or to the paths file"
 					if reloadAlways {
 						retry = "Save the paths file again to retry"
+					} else if repointed {
+						retry = "It is tried again when a watched path leads somewhere else"
 					}
 					logger.Warn("failed to load the paths again: %v. Still reporting the artifacts found before. %s", err, retry)
 				} else if changed {
 					logger.Info("the artifacts to report changed, now watching [%s]", watched())
 					reportDue = true
+				} else if repointed {
+					logger.Info("a symbolic link was pointed at another target, now watching it")
 				}
 			}
-			reloadDue, reloadAlways = false, false
+			reloadDue, reloadAlways, repointed = false, false, false
 			if !reportDue {
 				continue
 			}
