@@ -79,6 +79,17 @@ type Client struct {
 	sourcedToken  string
 	tokenSource   func(context.Context) (string, error)
 	renewToken    func(ctx context.Context, rejected string) (string, error)
+	closeIdle     func()
+}
+
+// CloseIdleConnections closes the connections kept open for a next request, so
+// that the next request opens a new one. A long-lived process calls it when
+// its next request can be a long time away: a kept connection can die meanwhile
+// without the client knowing, and a request sent on it waits instead of failing.
+func (c *Client) CloseIdleConnections() {
+	if c.closeIdle != nil {
+		c.closeIdle()
+	}
 }
 
 // RenewSourcedToken has a request whose sourced token is rejected with a 401
@@ -219,7 +230,8 @@ func NewKosliClient(httpProxyURL string, maxAPIRetries int, debug bool, logger *
 		retryClient.Logger = nil // this silences logging each individual attempt
 	}
 
-	retryClient.HTTPClient.Transport.(*http.Transport).DialContext = loopbackGuardDialer().DialContext
+	transport := retryClient.HTTPClient.Transport.(*http.Transport)
+	transport.DialContext = loopbackGuardDialer().DialContext
 	retryClient.HTTPClient.CheckRedirect = checkMarkedRedirect
 
 	client := retryClient.StandardClient() // return a standard *http.Client from the retryable client
@@ -238,6 +250,7 @@ func NewKosliClient(httpProxyURL string, maxAPIRetries int, debug bool, logger *
 		Debug:         debug,
 		Logger:        logger,
 		HttpClient:    client,
+		closeIdle:     transport.CloseIdleConnections,
 	}
 	// Wrapped below the retry client, since its inner http.Client is the one
 	// that follows redirects.

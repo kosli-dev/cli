@@ -128,6 +128,7 @@ func (o *snapshotPathsOptions) run(args []string) error {
 // default exit.
 func (o *snapshotPathsOptions) runUntil(reporter *snapshotReporter, args []string, stopWhen func() <-chan struct{}) error {
 	envName := args[0]
+	reporter.newConnectionPerReport = o.watch
 	if err := validateWatchDebounce(o.watchDebounce); err != nil {
 		return err
 	}

@@ -4,10 +4,14 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -524,5 +528,70 @@ func TestASecondSignalEndsTheProcess(t *testing.T) {
 		require.True(t, exitErr.Sys().(syscall.WaitStatus).Signaled(), "the helper was not ended by the signal: %v", err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("the second SIGTERM did not end the process")
+	}
+}
+
+// requireAConnectionPerReport runs a watch on file's artifact against a server
+// that counts connections, and requires one for each report.
+func requireAConnectionPerReport(t *testing.T, file string, run func(*snapshotReporter, <-chan struct{}) error) {
+	t.Helper()
+	var requests, connections atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusCreated)
+	}))
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			connections.Add(1)
+		}
+	}
+	srv.Start()
+	t.Cleanup(srv.Close)
+	reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
+
+	stop := make(chan struct{})
+	done := make(chan error, 1)
+	go func() { done <- run(reporter, stop) }()
+	require.Eventually(t, func() bool {
+		require.NoError(t, os.WriteFile(file, []byte(time.Now().String()), 0o600))
+		return requests.Load() >= 3
+	}, 10*time.Second, 100*time.Millisecond)
+	close(stop)
+	require.NoError(t, <-done)
+
+	require.Equal(t, requests.Load(), connections.Load())
+}
+
+// A watcher can run for days between reports. A connection kept open from the
+// last report can have died meanwhile without the client knowing, and a request
+// sent on it waits instead of failing.
+func TestSnapshotPathWatchOpensAConnectionForEachReport(t *testing.T) {
+	for _, generic := range []bool{false, true} {
+		t.Run(fmt.Sprintf("generic=%t", generic), func(t *testing.T) {
+			dir := t.TempDir()
+			file := writeWatchedFile(t, dir, "app.conf")
+			o := &snapshotPathOptions{path: dir, artifactName: "app-config", watch: true, generic: generic}
+
+			requireAConnectionPerReport(t, file, func(reporter *snapshotReporter, stop <-chan struct{}) error {
+				return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+			})
+		})
+	}
+}
+
+func TestSnapshotPathsWatchOpensAConnectionForEachReport(t *testing.T) {
+	for _, generic := range []bool{false, true} {
+		t.Run(fmt.Sprintf("generic=%t", generic), func(t *testing.T) {
+			dir := t.TempDir()
+			file := writeWatchedFile(t, dir, "app.conf")
+			specFile := filepath.Join(t.TempDir(), "paths.yml")
+			spec := fmt.Sprintf("version: 1\nartifacts:\n  app-config:\n    path: %s\n", dir)
+			require.NoError(t, os.WriteFile(specFile, []byte(spec), 0o600))
+			o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true, generic: generic}
+
+			requireAConnectionPerReport(t, file, func(reporter *snapshotReporter, stop <-chan struct{}) error {
+				return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+			})
+		})
 	}
 }
