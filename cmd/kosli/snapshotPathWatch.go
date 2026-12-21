@@ -617,12 +617,18 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 					case repointed:
 						retry = "It is tried again when a watched path leads somewhere else"
 					}
-					logger.Warn("failed to load the paths again: %v. Still reporting the artifacts found before. %s", err, retry)
+					if repointed && !reloadDue {
+						// Nothing was loaded: the same paths lead somewhere that
+						// cannot be watched, most often nowhere.
+						logger.Warn("failed to watch what a watched path now leads to: %v. Still watching what it led to before. %s", err, retry)
+					} else {
+						logger.Warn("failed to load the paths again: %v. Still reporting the artifacts found before. %s", err, retry)
+					}
 				} else if changed {
 					logger.Info("the artifacts to report changed, now watching [%s]", watched())
 					reportDue = true
 				} else if repointed {
-					logger.Info("a symbolic link was pointed at another target, now watching it")
+					logger.Info("a watched path leads somewhere else than before, now watching what it leads to")
 				}
 			}
 			reloadDue, reloadAlways, repointed = false, false, false
