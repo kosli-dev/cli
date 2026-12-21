@@ -29,6 +29,7 @@ jobs:
       tag: ${{ steps.tag.outputs.tag }}
       trail_name: ${{ steps.prep.outputs.trail_name }}
       trail_template_file: ${{ steps.prep.outputs.trail_template_file }}
+      go_version: ${{ steps.go-version.outputs.version }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -64,6 +65,19 @@ jobs:
 
           echo "TRAIL_TEMPLATE_FILE=release-flow-template.yml" >> $GITHUB_STATE
           echo "trail_template_file=release-flow-template.yml" >> $GITHUB_OUTPUT
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: '.go-version'
+          check-latest: true
+          cache: false
+
+      # Resolved once: the warm-up and goreleaser jobs only share a build
+      # cache if they compile with the same patch release.
+      - name: Resolve the exact Go version
+        id: go-version
+        run: echo "version=$(go env GOVERSION | sed 's/^go//')" >> "$GITHUB_OUTPUT"
 
   init-kosli:
     needs: [pre-build]
@@ -146,6 +160,8 @@ jobs:
   warm-build-cache:
     needs: [pre-build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     continue-on-error: true
     timeout-minutes: 15
     strategy:
@@ -173,8 +189,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: '.go-version'
-          check-latest: true
+          go-version: ${{ needs.pre-build.outputs.go_version }}
 
       # The environment has to match what GoReleaser builds with, or the
       # entries written here are never looked up.
@@ -201,7 +216,7 @@ jobs:
           retention-days: 1
 
   goreleaser:
-    needs: [test, warm-build-cache]
+    needs: [pre-build, test, warm-build-cache]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -223,8 +238,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: '.go-version'
-          check-latest: true
+          go-version: ${{ needs.pre-build.outputs.go_version }}
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -263,18 +277,25 @@ jobs:
           pattern: go-build-cache-*
           merge-multiple: true
 
+      # With nothing to unpack, GoReleaser keeps the cache setup-go restored.
       - name: Unpack the warmed build cache
         continue-on-error: true
         run: |
-          # GoReleaser reads the warmed cache instead of the one setup-go
-          # restored; dropping that one leaves disk room for all eight targets.
+          shopt -s nullglob
+          archives=("$RUNNER_TEMP"/go-build-cache/*.tar.zst)
+          if [ ${#archives[@]} -eq 0 ]; then
+            echo "::warning::No warmed build cache found; GoReleaser will compile cold."
+            exit 0
+          fi
+          # Dropping setup-go's build cache leaves disk room for all eight
+          # targets.
           go clean -cache
           mkdir -p "$RUNNER_TEMP/go-build-cross"
-          shopt -s nullglob
-          for archive in "$RUNNER_TEMP"/go-build-cache/*.tar.zst; do
+          for archive in "${archives[@]}"; do
             tar -C "$RUNNER_TEMP/go-build-cross" --zstd -xf "$archive"
             rm "$archive"
           done
+          echo "GOCACHE=$RUNNER_TEMP/go-build-cross" >> "$GITHUB_ENV"
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
@@ -283,7 +304,6 @@ jobs:
           version: '~> v2' # latest
           args: release --clean
         env:
-          GOCACHE: ${{ runner.temp }}/go-build-cross
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FURY_TOKEN: ${{ secrets.FURY_TOKEN }}
 
