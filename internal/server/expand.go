@@ -28,6 +28,9 @@ type Expansion struct {
 	Spec *PathsSpec
 	// Unmatched lists the patterns that matched nothing.
 	Unmatched []string
+	// SkippedHidden lists the hidden paths that a pattern matched but did not
+	// ask for, and that are left out for that reason.
+	SkippedHidden []string
 	// GlobDirs lists the directory each pattern is expanded under: the part of
 	// its path before the first pattern character. What a pattern matches can
 	// only change through a change below that directory.
@@ -71,7 +74,13 @@ func (ps *PathsSpec) Expand() (*Expansion, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to expand path %s of [%s]: %v", entry.Path, name, err)
 		}
-		matches = slices.DeleteFunc(matches, func(match string) bool { return hiddenUnasked(entry.Path, match) })
+		matches = slices.DeleteFunc(matches, func(match string) bool {
+			if !hiddenUnasked(entry.Path, match) {
+				return false
+			}
+			expansion.SkippedHidden = append(expansion.SkippedHidden, match)
+			return true
+		})
 		if len(matches) == 0 {
 			expansion.Unmatched = append(expansion.Unmatched, entry.Path)
 		}

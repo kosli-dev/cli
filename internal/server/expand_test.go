@@ -150,6 +150,15 @@ func TestExpandSkipsHiddenMatches(t *testing.T) {
 		}
 	})
 
+	t.Run("and lists what it skipped", func(t *testing.T) {
+		ps := &PathsSpec{Version: 1, Artifacts: map[string]ArtifactPathSpec{"apps": {Path: filepath.Join(apps, "*")}}}
+
+		expansion, err := ps.Expand()
+
+		require.NoError(t, err)
+		require.ElementsMatch(t, []string{filepath.Join(apps, ".git"), filepath.Join(apps, ".DS_Store")}, expansion.SkippedHidden)
+	})
+
 	t.Run("a pattern matching only hidden paths is unmatched", func(t *testing.T) {
 		hidden := appsDir(t, ".cache")
 		ps := &PathsSpec{Version: 1, Artifacts: map[string]ArtifactPathSpec{"apps": {Path: filepath.Join(hidden, "*")}}}

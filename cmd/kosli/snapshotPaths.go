@@ -28,7 +28,7 @@ When ^path^ is a glob pattern:
 - Each match of a pattern is reported as its own artifact, named after the base name of the match. The entry's name is then only a label.
 - ^exclude^ applies to each match.
 - Two artifacts with the same name are an error, whether they come from patterns or from entries with a literal path. A pattern whose matches share a base name, such as ^/opt/*/current^, is not supported for that reason.
-- A pattern matches a hidden path only when it names the leading dot, as in a shell: ^/opt/apps/*^ does not report ^/opt/apps/.git^, and ^/opt/*/app^ reports nothing inside ^/opt/.cache^. With ^**^, hidden directories are skipped unless the pattern names one.
+- A pattern matches a hidden path only when it names the leading dot, as in a shell: ^/opt/apps/*^ does not report ^/opt/apps/.git^, and ^/opt/*/app^ reports nothing inside ^/opt/.cache^. With ^**^, hidden directories are skipped unless the pattern names one. With ^--debug^, each hidden match that is left out is logged.
 - A pattern that matches nothing is an error.
 - A path that exists exactly as written is used as it is, even if its name contains pattern characters.
 
@@ -230,6 +230,9 @@ func loadPaths(pathsSpecFile string, unmatched func(patterns []string) error) (w
 	expansion, err := ps.Expand()
 	if err != nil {
 		return watchedPaths{}, fmt.Errorf("path spec file [%s] is invalid: %v", pathsSpecFile, err)
+	}
+	for _, path := range expansion.SkippedHidden {
+		logger.Debug("not reporting %s: it is hidden, and the pattern that matches it in path spec file [%s] does not name the leading dot", path, pathsSpecFile)
 	}
 	if err := unmatched(expansion.Unmatched); err != nil {
 		return watchedPaths{}, err
