@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,10 +19,18 @@ const snapshotPathsShortDesc = `Report a snapshot of artifacts running in specif
 const pathSpecFileDesc = `Paths files can be in YAML, JSON or TOML formats.
 They specify a list of artifacts to fingerprint. For each artifact, the file specifies a base path to look for the artifact in (^path^)
 and (optionally) a list of paths to exclude (^exclude^).  
-^path^ is a literal path: glob patterns in it are not expanded.  
+^path^ is a literal path or a glob pattern.  
 ^exclude^ entries are relative to the artifact's ^path^ and can be literal paths or glob patterns.  
-The glob pattern syntax supported by ^exclude^ is documented here: https://pkg.go.dev/path/filepath#Match ,
+The glob pattern syntax supported by ^path^ and ^exclude^ is documented here: https://pkg.go.dev/path/filepath#Match ,
 plus the ability to use recursive globs "**"
+
+When ^path^ is a glob pattern:
+- Each match of a pattern is reported as its own artifact, named after the base name of the match. The entry's name is then only a label.
+- ^exclude^ applies to each match.
+- Two artifacts with the same name are an error, whether they come from patterns or from entries with a literal path. A pattern whose matches share a base name, such as ^/opt/*/current^, is not supported for that reason.
+- A pattern matches a hidden path only when it names the leading dot, as in a shell: ^/opt/apps/*^ does not report ^/opt/apps/.git^, and ^/opt/*/app^ reports nothing inside ^/opt/.cache^. With ^**^, hidden directories are skipped unless the pattern names one. With ^--debug^, each hidden match that is left out is logged.
+- A pattern that matches nothing is an error.
+- A path that exists exactly as written is used as it is, even if its name contains pattern characters.
 
 ` + kosliIgnoreDesc + `
 
@@ -33,6 +42,16 @@ artifacts:
   artifact_name_a:
     path: dir1
     exclude: [subdir1, **/log]` +
+	"\n```" + `
+
+This paths spec file reports each directory in ^/opt/apps^ as an artifact, such as ^billing^ for ^/opt/apps/billing^:
+` +
+	"```yaml\n" +
+	`version: 1
+artifacts:
+  apps:
+    path: /opt/apps/*
+    exclude: [logs]` +
 	"\n```"
 
 const snapshotPathsLongDesc = snapshotPathsShortDesc + `
@@ -44,6 +63,8 @@ defined in a paths file which can be provided using ^--paths-file^.
 - A change to the paths file is picked up without a restart: the file is read again, added artifacts are watched and reported, and removed ones are dropped.
 - If the changed paths file is invalid or names a path that does not exist, a warning is logged and the artifacts of the last valid paths file are still reported.
 - A change under any watched path reports all artifacts in the paths file again.
+- A new match of a glob pattern is reported and watched, and a match that is removed is dropped. For this, the directory the pattern is expanded under (^/opt/apps^ for ^/opt/apps/*^) is watched with everything below it, so keep the fixed part of a pattern as long as possible.
+- While watching, a pattern that matches nothing is a warning: the match is reported once it appears. The directory the pattern is expanded under has to exist. If that directory is removed while watching, new matches are not noticed after it is created again: save the paths file again or restart the command. Two artifacts with the same name are a warning too, and the artifacts found before are still reported.
 
 ` + pathSpecFileDesc
 
@@ -134,21 +155,89 @@ func (o *snapshotPathsOptions) runUntil(reporter *snapshotReporter, args []strin
 		return err
 	}
 
-	ps, err := processPathSpecFile(o.pathSpecFile)
+	unmatched := failOnUnmatched(o.pathSpecFile)
+	if o.watch {
+		unmatched = warnOnNewlyUnmatched(o.pathSpecFile)
+	}
+	paths, err := loadPaths(o.pathSpecFile, unmatched)
 	if err != nil {
 		return err
 	}
 
 	report := pathsReport(reporter, envName, o.generic)
-	if err := report(ps); err != nil {
+	if err := report(paths.spec); err != nil {
 		return err
 	}
 
 	if o.watch {
-		return watchPaths(ps, o.pathSpecFile, stopWhen(), report, defaultWatchTiming(o.watchDebounce))
+		source := &pathsSource{specFile: o.pathSpecFile, load: func() (watchedPaths, error) { return loadPaths(o.pathSpecFile, unmatched) }}
+		return watchPaths(paths, source, stopWhen(), report, defaultWatchTiming(o.watchDebounce))
 	}
 
 	return nil
+}
+
+// failOnUnmatched makes a pattern that matches nothing an error, as a mistyped
+// one would otherwise report that nothing is running.
+func failOnUnmatched(pathsSpecFile string) func([]string) error {
+	return func(patterns []string) error {
+		if len(patterns) == 0 {
+			return nil
+		}
+		return fmt.Errorf("no matches found for path %s in path spec file [%s]", patterns[0], pathsSpecFile)
+	}
+}
+
+// warnOnNewlyUnmatched makes a pattern that matches nothing a warning, for a
+// watch, which reports the match once it appears. The paths are loaded again
+// after every change near a pattern, so a pattern is warned about when it
+// stops matching, not at every load.
+func warnOnNewlyUnmatched(pathsSpecFile string) func([]string) error {
+	seen := &unmatchedPatterns{}
+	return func(patterns []string) error {
+		for _, pattern := range seen.newIn(patterns) {
+			logger.Warn("no matches found for path %s in path spec file [%s]", pattern, pathsSpecFile)
+		}
+		return nil
+	}
+}
+
+// unmatchedPatterns is the patterns that matched nothing at the last load.
+type unmatchedPatterns struct {
+	last []string
+}
+
+// newIn returns the patterns of now that were not unmatched at the last load.
+func (u *unmatchedPatterns) newIn(now []string) []string {
+	added := []string{}
+	for _, pattern := range now {
+		if !slices.Contains(u.last, pattern) {
+			added = append(added, pattern)
+		}
+	}
+	u.last = slices.Clone(now)
+	return added
+}
+
+// loadPaths reads a paths file and expands the glob patterns in it. unmatched
+// is given the patterns that matched nothing, and an error from it fails the
+// load.
+func loadPaths(pathsSpecFile string, unmatched func(patterns []string) error) (watchedPaths, error) {
+	ps, err := processPathSpecFile(pathsSpecFile)
+	if err != nil {
+		return watchedPaths{}, err
+	}
+	expansion, err := ps.Expand()
+	if err != nil {
+		return watchedPaths{}, fmt.Errorf("path spec file [%s] is invalid: %v", pathsSpecFile, err)
+	}
+	for _, path := range expansion.SkippedHidden {
+		logger.Debug("not reporting %s: it is hidden, and the pattern that matches it in path spec file [%s] does not name the leading dot", path, pathsSpecFile)
+	}
+	if err := unmatched(expansion.Unmatched); err != nil {
+		return watchedPaths{}, err
+	}
+	return watchedPaths{spec: expansion.Spec, globDirs: expansion.GlobDirs}, nil
 }
 
 func processPathSpecFile(pathsSpecFile string) (*server.PathsSpec, error) {

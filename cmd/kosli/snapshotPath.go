@@ -152,7 +152,7 @@ func (o *snapshotPathOptions) runUntil(reporter *snapshotReporter, args []string
 	}
 
 	if o.watch {
-		return watchPaths(ps, "", stopWhen(), report, defaultWatchTiming(o.watchDebounce))
+		return watchPaths(watchedPaths{spec: ps}, nil, stopWhen(), report, defaultWatchTiming(o.watchDebounce))
 	}
 
 	return nil

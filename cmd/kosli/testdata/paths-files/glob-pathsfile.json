@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "artifacts": {
+    "folders": {
+      "path": "testdata/paths-files/apps/*",
+      "exclude": ["logs/*"]
+    }
+  }
+}
