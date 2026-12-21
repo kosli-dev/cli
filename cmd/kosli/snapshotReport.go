@@ -20,6 +20,9 @@ type snapshotReporter struct {
 	// ensure prepares the Environment before its first report, e.g. by
 	// creating it under --auto-environment.
 	ensure func(envName, envType string) error
+	// newConnectionPerReport is set when the next report can be a long time
+	// away, as when watching.
+	newConnectionPerReport bool
 	// ensured holds the Environment name and type pairs already prepared, so
 	// watch mode and multi-environment runs prepare each one only before its
 	// first report. A failed ensure is not recorded, so the next report retries.
@@ -46,6 +49,15 @@ func newSnapshotReporter() *snapshotReporter {
 // Environment type, and the line to log once Kosli has recorded it.
 type snapshotCollector func() (payload any, reported string, err error)
 
+// send makes the request of a report.
+func (r *snapshotReporter) send(params *requests.RequestParams) error {
+	_, err := r.client.Do(params)
+	if r.newConnectionPerReport {
+		r.client.CloseIdleConnections()
+	}
+	return err
+}
+
 func (r *snapshotReporter) report(envName, envType string, collect snapshotCollector) error {
 	if err := r.ensureOnce(envName, envType); err != nil {
 		return err
@@ -61,7 +73,7 @@ func (r *snapshotReporter) report(envName, envType string, collect snapshotColle
 		return err
 	}
 
-	_, err = r.client.Do(&requests.RequestParams{
+	err = r.send(&requests.RequestParams{
 		Method:  http.MethodPut,
 		URL:     endpoint,
 		Payload: payload,

@@ -1,0 +1,656 @@
+package main
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/kosli-dev/cli/internal/digest"
+	"github.com/kosli-dev/cli/internal/server"
+	"github.com/stretchr/testify/require"
+)
+
+// --watch reports the named path once, then on each change, until stopped.
+func TestSnapshotPathWatchReportsUntilStopped(t *testing.T) {
+	srv, fake := newFakeSnapshotServer(t)
+	reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
+	dir := t.TempDir()
+	file := writeWatchedFile(t, dir, "app.conf")
+	o := &snapshotPathOptions{path: dir, artifactName: "app-config", watch: true}
+
+	runWatchUntilRecorded(t, fake, []string{file}, 2, func(stop <-chan struct{}) error {
+		return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+	})
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	require.Equal(t, "/api/v2/environments/acme/prod/report/server", fake.recorded[0].path)
+	require.Len(t, fake.recorded[0].body["artifacts"], 1)
+}
+
+// --watch reports every named path once, then on each change, until stopped,
+// when every path's watcher ends.
+func TestSnapshotPathsWatchReportsUntilStopped(t *testing.T) {
+	srv, fake := newFakeSnapshotServer(t)
+	reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
+	configDir, binDir := t.TempDir(), t.TempDir()
+	configFile := writeWatchedFile(t, configDir, "app.conf")
+	binFile := writeWatchedFile(t, binDir, "app")
+	specFile := filepath.Join(t.TempDir(), "paths.yml")
+	spec := fmt.Sprintf("version: 1\nartifacts:\n  app-config:\n    path: %s\n  app-binary:\n    path: %s\n", configDir, binDir)
+	require.NoError(t, os.WriteFile(specFile, []byte(spec), 0o600))
+	o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true}
+
+	runWatchUntilRecorded(t, fake, []string{configFile, binFile}, 3, func(stop <-chan struct{}) error {
+		return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+	})
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	require.Equal(t, "/api/v2/environments/acme/prod/report/server", fake.recorded[0].path)
+	require.Len(t, fake.recorded[0].body["artifacts"], 2)
+}
+
+// failingReport is a report that fails its first failures calls and counts all of them.
+type failingReport struct {
+	mu       sync.Mutex
+	calls    int
+	failures int
+}
+
+func (r *failingReport) report() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls++
+	if r.calls <= r.failures {
+		return errors.New("network unreachable")
+	}
+	return nil
+}
+
+func (r *failingReport) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.calls
+}
+
+// startWatch watches artifacts, which is set up when it returns, and returns what
+// ends the watch: closing stop and requiring a clean return.
+func startWatch(t *testing.T, artifacts []server.ArtifactPathSpec, report func() error, timing watchTiming) (stopAndWait func()) {
+	t.Helper()
+	watch, err := startPathsWatch(artifacts)
+	require.NoError(t, err)
+	stop := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		defer watch.close()
+		done <- watch.run(stop, report, timing)
+	}()
+	return func() {
+		t.Helper()
+		close(stop)
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("the watcher did not stop")
+		}
+	}
+}
+
+func TestPathsWatchReportsABurstOfChangesOnce(t *testing.T) {
+	dir := t.TempDir()
+	report := &failingReport{}
+	debounce := 300 * time.Millisecond
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir}}, report.report, watchTiming{debounce: debounce})
+
+	for i := range 20 {
+		writeWatchedFile(t, dir, fmt.Sprintf("file-%d", i))
+	}
+
+	require.Eventually(t, func() bool { return report.count() == 1 }, 10*time.Second, 20*time.Millisecond)
+	require.Never(t, func() bool { return report.count() > 1 }, 3*debounce, 20*time.Millisecond)
+	stopAndWait()
+}
+
+func TestPathsWatchReportsAgainAfterALaterChange(t *testing.T) {
+	dir := t.TempDir()
+	report := &failingReport{}
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir}}, report.report, watchTiming{debounce: 50 * time.Millisecond})
+
+	writeWatchedFile(t, dir, "first")
+	require.Eventually(t, func() bool { return report.count() == 1 }, 10*time.Second, 20*time.Millisecond)
+	writeWatchedFile(t, dir, "second")
+	require.Eventually(t, func() bool { return report.count() == 2 }, 10*time.Second, 20*time.Millisecond)
+
+	stopAndWait()
+}
+
+// One deployment that touches several artifacts is one report, not one per path.
+func TestSnapshotPathsWatchReportsChangesInTwoPathsOnce(t *testing.T) {
+	for _, generic := range []bool{false, true} {
+		t.Run(fmt.Sprintf("generic=%t", generic), func(t *testing.T) {
+			srv, fake := newFakeSnapshotServer(t)
+			reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
+			configDir, binDir := t.TempDir(), t.TempDir()
+			specFile := filepath.Join(t.TempDir(), "paths.yml")
+			spec := fmt.Sprintf("version: 1\nartifacts:\n  app-config:\n    path: %s\n  app-binary:\n    path: %s\n", configDir, binDir)
+			require.NoError(t, os.WriteFile(specFile, []byte(spec), 0o600))
+			debounce := 300 * time.Millisecond
+			o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true, generic: generic, watchDebounce: debounce}
+			stop := make(chan struct{})
+			done := make(chan error, 1)
+			go func() {
+				done <- o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+			}()
+
+			// The first report is sent before the watch is set up, so the burst is
+			// written again until it is seen. The tick is longer than the quiet
+			// window, which a faster rewrite would never let pass.
+			require.Eventually(t, func() bool {
+				if recordedCount(fake) < 2 {
+					writeWatchedFile(t, configDir, "app.conf")
+					writeWatchedFile(t, binDir, "app")
+				}
+				return recordedCount(fake) == 2
+			}, 20*time.Second, 3*debounce)
+			require.Never(t, func() bool { return recordedCount(fake) > 2 }, 3*debounce, 20*time.Millisecond)
+
+			close(stop)
+			require.NoError(t, <-done)
+		})
+	}
+}
+
+func TestSnapshotPathCommandsHaveAWatchDebounceFlag(t *testing.T) {
+	for _, name := range snapshotPathCommandNames {
+		t.Run(name, func(t *testing.T) {
+			flag := snapshotHelpCommand(t, name).Flags().Lookup("watch-debounce")
+			require.NotNil(t, flag)
+			require.Equal(t, "2s", flag.DefValue)
+		})
+	}
+}
+
+func TestSnapshotPathCommandsRejectANegativeWatchDebounce(t *testing.T) {
+	t.Run("path", func(t *testing.T) {
+		srv, fake := newFakeSnapshotServer(t)
+		reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
+		o := &snapshotPathOptions{path: t.TempDir(), artifactName: "app", watch: true, watchDebounce: -time.Second}
+
+		err := o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return nil })
+
+		require.EqualError(t, err, "--watch-debounce must not be negative, got -1s")
+		require.Zero(t, recordedCount(fake))
+	})
+	t.Run("paths", func(t *testing.T) {
+		srv, fake := newFakeSnapshotServer(t)
+		reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
+		o := &snapshotPathsOptions{pathSpecFile: "unread.yml", watch: true, watchDebounce: -time.Second}
+
+		err := o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return nil })
+
+		require.EqualError(t, err, "--watch-debounce must not be negative, got -1s")
+		require.Zero(t, recordedCount(fake))
+	})
+}
+
+func TestPathsWatchKeepsWatchingAfterAFailedReport(t *testing.T) {
+	dir := t.TempDir()
+	file := writeWatchedFile(t, dir, "app.conf")
+	report := &failingReport{failures: 1}
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir}}, report.report, watchTiming{retry: watchRetry{first: time.Hour, max: time.Hour}})
+
+	require.Eventually(t, func() bool {
+		require.NoError(t, os.WriteFile(file, []byte(time.Now().String()), 0o600))
+		return report.count() >= 2
+	}, 10*time.Second, 100*time.Millisecond)
+
+	stopAndWait()
+}
+
+func TestPathsWatchTriesAFailedReportAgainWithoutAChange(t *testing.T) {
+	dir := t.TempDir()
+	file := writeWatchedFile(t, dir, "app.conf")
+	// More failures than one write has events, so only retries can get past them.
+	report := &failingReport{failures: 20}
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir}}, report.report, watchTiming{retry: watchRetry{first: time.Millisecond, max: 5 * time.Millisecond}})
+
+	// The watch is set up asynchronously, so write until the first report is seen.
+	require.Eventually(t, func() bool {
+		if report.count() == 0 {
+			require.NoError(t, os.WriteFile(file, []byte(time.Now().String()), 0o600))
+		}
+		return report.count() > report.failures
+	}, 10*time.Second, 20*time.Millisecond)
+
+	stopAndWait()
+}
+
+func TestWatchRetryDoublesTheWaitUpToItsMax(t *testing.T) {
+	retry := watchRetry{first: 5 * time.Second, max: time.Minute}
+
+	require.Equal(t, 5*time.Second, retry.wait(1))
+	require.Equal(t, 10*time.Second, retry.wait(2))
+	require.Equal(t, 40*time.Second, retry.wait(4))
+	require.Equal(t, time.Minute, retry.wait(5))
+	require.Equal(t, time.Minute, retry.wait(500))
+}
+
+func TestChangeAffectsFingerprint(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, digest.IgnoreFileName), []byte("cache\n"), 0o600))
+	artifacts, err := watchedArtifacts([]server.ArtifactPathSpec{{Path: root, Exclude: []string{"logs", "**/*.tmp"}}})
+	require.NoError(t, err)
+	// Events carry resolved paths, which a temp dir's own spelling may not be.
+	resolved := artifacts[0].root
+
+	for _, tc := range []struct {
+		name    string
+		path    string
+		affects bool
+	}{
+		{"a file of the artifact", filepath.Join(resolved, "app.conf"), true},
+		{"a file in a subdirectory", filepath.Join(resolved, "bin", "app"), true},
+		{"the artifact directory itself", resolved, true},
+		{"an excluded directory", filepath.Join(resolved, "logs"), false},
+		{"a file under an excluded directory", filepath.Join(resolved, "logs", "app.log"), false},
+		{"a file matching an excluded glob", filepath.Join(resolved, "work", "build.tmp"), false},
+		{"a file under a directory the ignore file lists", filepath.Join(resolved, "cache", "entry"), false},
+		{"the ignore file", filepath.Join(resolved, digest.IgnoreFileName), true},
+		{"a path outside every artifact", filepath.Join(t.TempDir(), "elsewhere"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.affects, changeAffectsFingerprint(artifacts, tc.path))
+		})
+	}
+}
+
+// One path can be named twice with different excludes; a change counts when it
+// counts for either.
+func TestChangeAffectsFingerprintWhenAnyArtifactIncludesIt(t *testing.T) {
+	root := t.TempDir()
+	artifacts, err := watchedArtifacts([]server.ArtifactPathSpec{
+		{Path: root, Exclude: []string{"logs"}},
+		{Path: root},
+	})
+	require.NoError(t, err)
+
+	require.True(t, changeAffectsFingerprint(artifacts, filepath.Join(artifacts[0].root, "logs", "app.log")))
+}
+
+func TestPathsWatchDoesNotReportAChangeUnderAnExcludedPath(t *testing.T) {
+	dir := t.TempDir()
+	logs := filepath.Join(dir, "logs")
+	require.NoError(t, os.Mkdir(logs, 0o700))
+	report := &failingReport{}
+	debounce := 100 * time.Millisecond
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir, Exclude: []string{"logs"}}}, report.report, watchTiming{debounce: debounce})
+
+	// An included change first, so that silence afterwards is not a watch that sees nothing.
+	writeWatchedFile(t, dir, "app.conf")
+	require.Eventually(t, func() bool { return report.count() == 1 }, 10*time.Second, 20*time.Millisecond)
+
+	// One write and then silence: repeated writes would also hold a report back
+	// by never letting the quiet window pass.
+	writeWatchedFile(t, logs, "app.log")
+	require.Never(t, func() bool { return report.count() > 1 }, 5*debounce, 20*time.Millisecond)
+	stopAndWait()
+}
+
+// A steady stream of excluded changes, such as a log being written, must not
+// keep pushing back the report of an included one.
+func TestPathsWatchReportsAnIncludedChangeWhileExcludedOnesContinue(t *testing.T) {
+	dir := t.TempDir()
+	logs := filepath.Join(dir, "logs")
+	require.NoError(t, os.Mkdir(logs, 0o700))
+	report := &failingReport{}
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir, Exclude: []string{"logs"}}}, report.report, watchTiming{debounce: 200 * time.Millisecond})
+
+	writeWatchedFile(t, dir, "app.conf")
+	require.Eventually(t, func() bool {
+		writeWatchedFile(t, logs, "app.log")
+		return report.count() == 1
+	}, 10*time.Second, 20*time.Millisecond)
+	stopAndWait()
+}
+
+// SIGTERM is what a process supervisor sends to stop a service.
+func TestInterruptedIsClosedBySIGTERM(t *testing.T) {
+	stop := interrupted()
+	self, err := os.FindProcess(os.Getpid())
+	require.NoError(t, err)
+
+	require.NoError(t, self.Signal(syscall.SIGTERM))
+
+	select {
+	case <-stop:
+	case <-time.After(5 * time.Second):
+		t.Fatal("SIGTERM did not close the stop channel")
+	}
+}
+
+func TestChangeAffectsFingerprintOfAFileArtifact(t *testing.T) {
+	dir := t.TempDir()
+	file := writeWatchedFile(t, dir, "app.jar")
+	artifacts, err := watchedArtifacts([]server.ArtifactPathSpec{{Path: file}})
+	require.NoError(t, err)
+	resolved := artifacts[0].root
+
+	for _, tc := range []struct {
+		name    string
+		path    string
+		affects bool
+	}{
+		{"the file", resolved, true},
+		{"another file in its directory", filepath.Join(filepath.Dir(resolved), "other.jar"), false},
+		{"a file in a directory next to it", filepath.Join(filepath.Dir(resolved), "lib", "dep.jar"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.affects, changeAffectsFingerprint(artifacts, tc.path))
+		})
+	}
+}
+
+func TestPathsWatchReportsAChangeToAFileArtifact(t *testing.T) {
+	dir := t.TempDir()
+	file := writeWatchedFile(t, dir, "app.jar")
+	report := &failingReport{}
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: file}}, report.report, watchTiming{debounce: 50 * time.Millisecond})
+
+	require.NoError(t, os.WriteFile(file, []byte("v2"), 0o600))
+
+	require.Eventually(t, func() bool { return report.count() == 1 }, 10*time.Second, 20*time.Millisecond)
+	stopAndWait()
+}
+
+// Deployments often write a new file next to the old one and rename it into place.
+func TestPathsWatchReportsAFileArtifactReplacedByRename(t *testing.T) {
+	dir, staging := t.TempDir(), t.TempDir()
+	file := writeWatchedFile(t, dir, "app.jar")
+	replacement := writeWatchedFile(t, staging, "app.jar.new")
+	report := &failingReport{}
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: file}}, report.report, watchTiming{debounce: 50 * time.Millisecond})
+
+	require.NoError(t, os.Rename(replacement, file))
+
+	require.Eventually(t, func() bool { return report.count() == 1 }, 10*time.Second, 20*time.Millisecond)
+	stopAndWait()
+}
+
+func TestPathsWatchDoesNotReportAChangeNextToAFileArtifact(t *testing.T) {
+	dir := t.TempDir()
+	file := writeWatchedFile(t, dir, "app.jar")
+	report := &failingReport{}
+	debounce := 100 * time.Millisecond
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: file}}, report.report, watchTiming{debounce: debounce})
+
+	// A change to the artifact first, so that silence afterwards is not a watch that sees nothing.
+	require.NoError(t, os.WriteFile(file, []byte("v2"), 0o600))
+	require.Eventually(t, func() bool { return report.count() == 1 }, 10*time.Second, 20*time.Millisecond)
+
+	writeWatchedFile(t, dir, "other.jar")
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "lib"), 0o700))
+	writeWatchedFile(t, filepath.Join(dir, "lib"), "dep.jar")
+	require.Never(t, func() bool { return report.count() > 1 }, 5*debounce, 20*time.Millisecond)
+	stopAndWait()
+}
+
+func TestSnapshotPathWatchReportsAFileArtifactUntilStopped(t *testing.T) {
+	for _, generic := range []bool{false, true} {
+		t.Run(fmt.Sprintf("generic=%t", generic), func(t *testing.T) {
+			srv, fake := newFakeSnapshotServer(t)
+			reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
+			file := writeWatchedFile(t, t.TempDir(), "app.jar")
+			o := &snapshotPathOptions{path: file, artifactName: "app", watch: true, generic: generic}
+
+			runWatchUntilRecorded(t, fake, []string{file}, 2, func(stop <-chan struct{}) error {
+				return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+			})
+		})
+	}
+}
+
+func TestPathsWatchKeepsRunningWhenANewDirectoryCannotBeWatched(t *testing.T) {
+	dir := t.TempDir()
+	watch, err := startPathsWatch([]server.ArtifactPathSpec{{Path: dir}})
+	require.NoError(t, err)
+	// A directory removed straight after it was created is gone before it can be watched.
+	watch.watchNewDir = func(string) error { return errors.New("no such file or directory") }
+
+	reports := make(chan struct{}, 16)
+	stop := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		defer watch.close()
+		done <- watch.run(stop, func() error { reports <- struct{}{}; return nil },
+			watchTiming{debounce: 50 * time.Millisecond, retry: watchRetry{first: time.Minute, max: time.Minute}})
+	}()
+
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o700))
+
+	select {
+	case <-reports:
+	case err := <-done:
+		t.Fatalf("the watcher stopped: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the new directory was not reported")
+	}
+	close(stop)
+	require.NoError(t, <-done)
+}
+
+func TestWatchTargetsNameEachWatchedDirectoryOnce(t *testing.T) {
+	dir := t.TempDir()
+	first := writeWatchedFile(t, dir, "a.jar")
+	second := writeWatchedFile(t, dir, "b.jar")
+	sub := filepath.Join(dir, "app")
+	require.NoError(t, os.Mkdir(sub, 0o700))
+
+	artifacts, err := watchedArtifacts([]server.ArtifactPathSpec{
+		{Path: first}, {Path: second}, {Path: sub}, {Path: sub + string(filepath.Separator) + "."},
+	})
+	require.NoError(t, err)
+	resolvedDir := filepath.Dir(artifacts[0].root)
+
+	require.Equal(t, []watchTarget{
+		{dir: resolvedDir},
+		{dir: filepath.Join(resolvedDir, "app"), recursive: true},
+	}, watchTargets(artifacts))
+}
+
+const interruptedHelperVar = "KOSLI_TEST_INTERRUPTED_HELPER"
+
+// TestInterruptedHelper is the process TestASecondSignalEndsTheProcess signals:
+// one that, like a watcher in the middle of a slow report, does not exit when
+// its stop channel closes.
+func TestInterruptedHelper(t *testing.T) {
+	if os.Getenv(interruptedHelperVar) == "" {
+		t.Skip("only run as a subprocess")
+	}
+	stop := interrupted()
+	fmt.Println("ready")
+	<-stop
+	fmt.Println("stopped")
+	time.Sleep(time.Minute)
+}
+
+func TestASecondSignalEndsTheProcess(t *testing.T) {
+	helper := exec.Command(os.Args[0], "-test.run=^TestInterruptedHelper$")
+	helper.Env = append(os.Environ(), interruptedHelperVar+"=1")
+	stdout, err := helper.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, helper.Start())
+	exited := make(chan error, 1)
+	lines := make(chan string, 16)
+	go func() {
+		scanner := bufio.NewScanner(stdout)
+		for scanner.Scan() {
+			lines <- scanner.Text()
+		}
+		exited <- helper.Wait()
+	}()
+	t.Cleanup(func() { _ = helper.Process.Kill() })
+	waitForLine := func(want string) {
+		t.Helper()
+		for {
+			select {
+			case line := <-lines:
+				if line == want {
+					return
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatalf("the helper did not print %q", want)
+			}
+		}
+	}
+
+	waitForLine("ready")
+	require.NoError(t, helper.Process.Signal(syscall.SIGTERM))
+	waitForLine("stopped")
+	require.NoError(t, helper.Process.Signal(syscall.SIGTERM))
+
+	select {
+	case err := <-exited:
+		var exitErr *exec.ExitError
+		require.ErrorAs(t, err, &exitErr)
+		require.True(t, exitErr.Sys().(syscall.WaitStatus).Signaled(), "the helper was not ended by the signal: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second SIGTERM did not end the process")
+	}
+}
+
+// requireAConnectionPerReport runs a watch on file's artifact against a server
+// that counts connections, and requires one for each report.
+func requireAConnectionPerReport(t *testing.T, file string, run func(*snapshotReporter, <-chan struct{}) error) {
+	t.Helper()
+	var requests, connections atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusCreated)
+	}))
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			connections.Add(1)
+		}
+	}
+	srv.Start()
+	t.Cleanup(srv.Close)
+	reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
+
+	stop := make(chan struct{})
+	done := make(chan error, 1)
+	go func() { done <- run(reporter, stop) }()
+	require.Eventually(t, func() bool {
+		require.NoError(t, os.WriteFile(file, []byte(time.Now().String()), 0o600))
+		return requests.Load() >= 3
+	}, 10*time.Second, 100*time.Millisecond)
+	close(stop)
+	require.NoError(t, <-done)
+
+	require.Equal(t, requests.Load(), connections.Load())
+}
+
+// A watcher can run for days between reports. A connection kept open from the
+// last report can have died meanwhile without the client knowing, and a request
+// sent on it waits instead of failing.
+func TestSnapshotPathWatchOpensAConnectionForEachReport(t *testing.T) {
+	for _, generic := range []bool{false, true} {
+		t.Run(fmt.Sprintf("generic=%t", generic), func(t *testing.T) {
+			dir := t.TempDir()
+			file := writeWatchedFile(t, dir, "app.conf")
+			o := &snapshotPathOptions{path: dir, artifactName: "app-config", watch: true, generic: generic}
+
+			requireAConnectionPerReport(t, file, func(reporter *snapshotReporter, stop <-chan struct{}) error {
+				return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+			})
+		})
+	}
+}
+
+func TestSnapshotPathsWatchOpensAConnectionForEachReport(t *testing.T) {
+	for _, generic := range []bool{false, true} {
+		t.Run(fmt.Sprintf("generic=%t", generic), func(t *testing.T) {
+			dir := t.TempDir()
+			file := writeWatchedFile(t, dir, "app.conf")
+			specFile := filepath.Join(t.TempDir(), "paths.yml")
+			spec := fmt.Sprintf("version: 1\nartifacts:\n  app-config:\n    path: %s\n", dir)
+			require.NoError(t, os.WriteFile(specFile, []byte(spec), 0o600))
+			o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true, generic: generic}
+
+			requireAConnectionPerReport(t, file, func(reporter *snapshotReporter, stop <-chan struct{}) error {
+				return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+			})
+		})
+	}
+}
+
+func TestPendingChangesWaitsForQuietButNotPastItsLimit(t *testing.T) {
+	timing := watchTiming{debounce: 2 * time.Second, maxDelay: 5 * time.Second}
+	start := time.Now()
+	pending := pendingChanges{timing: timing}
+
+	require.Equal(t, 2*time.Second, pending.wait(start))
+	require.Equal(t, 2*time.Second, pending.wait(start.Add(1*time.Second)))
+	require.Equal(t, 2*time.Second, pending.wait(start.Add(2*time.Second)))
+	require.Equal(t, 2*time.Second, pending.wait(start.Add(3*time.Second)))
+	// The first change is now four seconds old, so one second is left.
+	require.Equal(t, 1*time.Second, pending.wait(start.Add(4*time.Second)))
+
+	// That wait has passed, so the report was made and this change starts anew.
+	require.Equal(t, 2*time.Second, pending.wait(start.Add(6*time.Second)))
+}
+
+func TestPendingChangesWithoutALimitWaitForQuiet(t *testing.T) {
+	start := time.Now()
+	pending := pendingChanges{timing: watchTiming{debounce: 2 * time.Second}}
+
+	for i := range 10 {
+		require.Equal(t, 2*time.Second, pending.wait(start.Add(time.Duration(i)*time.Second)))
+	}
+}
+
+func TestDefaultWatchTimingLimitsTheWaitToTenDebounces(t *testing.T) {
+	require.Equal(t, 20*time.Second, defaultWatchTiming(2*time.Second).maxDelay)
+}
+
+// Something that rewrites a file more often than the debounce, such as a log
+// that is not excluded, must not hold a report back for ever.
+func TestPathsWatchReportsDuringChangesThatDoNotStop(t *testing.T) {
+	dir := t.TempDir()
+	file := writeWatchedFile(t, dir, "app.log")
+	report := &failingReport{}
+	debounce := 300 * time.Millisecond
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir}}, report.report,
+		watchTiming{debounce: debounce, maxDelay: 4 * debounce})
+
+	stopWriting := make(chan struct{})
+	written := make(chan struct{})
+	go func() {
+		defer close(written)
+		for {
+			select {
+			case <-stopWriting:
+				return
+			case <-time.After(debounce / 3):
+				_ = os.WriteFile(file, []byte(time.Now().String()), 0o600)
+			}
+		}
+	}()
+
+	require.Eventually(t, func() bool { return report.count() >= 1 }, 10*time.Second, 20*time.Millisecond)
+	close(stopWriting)
+	<-written
+	stopAndWait()
+}

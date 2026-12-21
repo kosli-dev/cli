@@ -3,11 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
-	"os"
-	"os/signal"
-	"path/filepath"
-
-	"github.com/rjeczalik/notify"
+	"time"
 
 	"github.com/kosli-dev/cli/internal/server"
 	"github.com/spf13/cobra"
@@ -16,12 +12,17 @@ import (
 const snapshotPathShortDesc = `Report a snapshot of a single artifact running in a specific filesystem path to Kosli.  `
 
 // pathsWatchDesc is shared by snapshot path and snapshot paths.
-const pathsWatchDesc = `With ^--watch^, the command reports a snapshot once and then again every time something changes under a watched path.
+const pathsWatchDesc = `With ^--watch^, the command reports a snapshot once and then again after each change under a watched path.
+A burst of changes is one report: it is sent once nothing has changed for the time set by ^--watch-debounce^ (2 seconds by default).
+If the changes do not stop, a report is sent anyway once the first of them is ten times that old.
 
-- It runs in the foreground and blocks until interrupted (Ctrl+C). It does not start a background process.
+- It runs in the foreground and blocks until it is stopped with Ctrl+C or SIGTERM. It does not start a background process.
 - Each invocation is independent. Running the command twice on the same path gives two watchers.
 - The watcher does not survive a reboot. To keep it running, run it under a process supervisor such as systemd (see the examples).
-- Only directories are watched. For a file artifact, the command reports once and then waits without reporting again.`
+- A change to a path that is left out of the fingerprint does not trigger a report. That covers the excluded paths and the paths a ^.kosli_ignore^ file lists.
+- A failed report is logged and tried again after the next change, or after a wait that starts at 5 seconds and doubles on each further failure up to 5 minutes. The watcher keeps running.
+- If the first report fails, the command exits with an error before it starts watching.
+- A path that is a symbolic link is resolved once, when the command starts. If the link is later pointed at another target, as some deployments do with a ^current^ link, the change is not reported: restart the command to watch the new target.`
 
 const snapshotPathLongDesc = snapshotPathShortDesc + `
 You can report a directory or file artifact. For reporting multiple artifacts in one go, use "kosli snapshot paths".
@@ -31,7 +32,6 @@ The glob pattern syntax supported by ^--exclude^ is documented here: https://pkg
 plus the ability to use recursive globs "**"
 
 ` + pathsWatchDesc + `
-- A failed report ends the command with an error.
 
 ` + kosliIgnoreDesc
 
@@ -76,11 +76,12 @@ WantedBy=multi-user.target
 `
 
 type snapshotPathOptions struct {
-	path         string
-	artifactName string
-	exclude      []string
-	watch        bool
-	generic      bool
+	path          string
+	artifactName  string
+	exclude       []string
+	watch         bool
+	watchDebounce time.Duration
+	generic       bool
 }
 
 func newSnapshotPathCmd(out io.Writer) *cobra.Command {
@@ -108,6 +109,7 @@ func newSnapshotPathCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringVar(&o.artifactName, "name", "", snapshotPathArtifactNameFlag)
 	cmd.Flags().StringSliceVarP(&o.exclude, "exclude", "x", []string{}, snapshotPathExcludeFlag)
 	cmd.Flags().BoolVar(&o.watch, "watch", false, pathsWatchFlag)
+	cmd.Flags().DurationVar(&o.watchDebounce, "watch-debounce", defaultWatchDebounce, pathsWatchDebounceFlag)
 	addDryRunFlag(cmd)
 	addGenericFlag(cmd, &o.generic)
 
@@ -119,12 +121,21 @@ func newSnapshotPathCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *snapshotPathOptions) run(args []string) error {
-	if o.generic {
-		return o.runGeneric(args)
-	}
-	envName := args[0]
+	return o.runUntil(newSnapshotReporter(), args, interrupted)
+}
 
-	// load path spec from flags
+// runUntil is run through reporter; with --watch it watches until the channel
+// stopWhen makes is closed. It is separate from run so a test can pass a
+// reporter for a fake server and a stop channel it controls.
+// stopWhen is called only when watching, as listening for Ctrl+C turns off its
+// default exit.
+func (o *snapshotPathOptions) runUntil(reporter *snapshotReporter, args []string, stopWhen func() <-chan struct{}) error {
+	envName := args[0]
+	reporter.newConnectionPerReport = o.watch
+	if err := validateWatchDebounce(o.watchDebounce); err != nil {
+		return err
+	}
+
 	ps := &server.PathsSpec{
 		Version: 1,
 		Artifacts: map[string]server.ArtifactPathSpec{
@@ -135,20 +146,25 @@ func (o *snapshotPathOptions) run(args []string) error {
 		},
 	}
 
-	reporter := newSnapshotReporter()
-	err := reportArtifacts(reporter, ps, envName)
-	if err != nil {
+	report := pathsReport(reporter, ps, envName, o.generic)
+	if err := report(); err != nil {
 		return err
 	}
 
 	if o.watch {
-		err := watchPath(reporter, ps, o.path, envName)
-		if err != nil {
-			return err
-		}
+		return watchPaths(specArtifacts(ps), stopWhen(), report, defaultWatchTiming(o.watchDebounce))
 	}
 
 	return nil
+}
+
+// pathsReport is a report of the spec's named paths to envName: a version 1
+// report when generic, otherwise a server environment report.
+func pathsReport(reporter *snapshotReporter, ps *server.PathsSpec, envName string, generic bool) func() error {
+	if generic {
+		return func() error { return reportArtifactsGeneric(reporter, ps, envName) }
+	}
+	return func() error { return reportArtifacts(reporter, ps, envName) }
 }
 
 func reportArtifacts(reporter *snapshotReporter, ps *server.PathsSpec, envName string) error {
@@ -159,65 +175,5 @@ func reportArtifacts(reporter *snapshotReporter, ps *server.PathsSpec, envName s
 		}
 		reported := fmt.Sprintf("[%d] artifacts were reported to environment %s", len(artifacts), envName)
 		return &server.ServerEnvRequest{Artifacts: artifacts}, reported, nil
-	})
-}
-
-func watchPath(reporter *snapshotReporter, ps *server.PathsSpec, path, envName string) error {
-	events := make(chan notify.EventInfo, 1)
-	if err := watchRecursive(path, events); err != nil {
-		return fmt.Errorf("error setting up watcher: %v", err)
-	}
-	defer notify.Stop(events)
-
-	logger.Info("watching for file changes in [%s]. Press Ctrl+C to exit...", path)
-
-	// Handle system interrupts (Ctrl+C)
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt)
-
-	for {
-		select {
-		case event := <-events:
-			logger.Info("event detected: %s on %s", event.Event().String(), event.Path())
-
-			err := reportArtifacts(reporter, ps, envName)
-			if err != nil {
-				return err
-			}
-
-			// If a new directory is created, start watching it
-			// github.com/rjeczalik/notify does not automatically watch new subdirs
-			if event.Event() == notify.Create {
-				info, err := os.Stat(event.Path())
-				if err == nil && info.IsDir() {
-					logger.Debug("new directory detected: %s. Adding to watcher.", event.Path())
-					err = notify.Watch(event.Path()+"/...", events, notify.All)
-					if err != nil {
-						return err
-					}
-				}
-			}
-		case <-stop:
-			logger.Info("\nstopping file watcher for [%s] ...", path)
-			return nil
-		}
-	}
-}
-
-// Watches a directory recursively and detects new subdirectories
-func watchRecursive(root string, events chan notify.EventInfo) error {
-	return filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		// Watch all directories, including existing and newly created ones
-		if info.IsDir() {
-			if err := notify.Watch(path+"/...", events, notify.All); err != nil {
-				return fmt.Errorf("failed to watch %s: %v", path, err)
-			} else {
-				logger.Debug("watching: %s", path)
-			}
-		}
-		return nil
 	})
 }

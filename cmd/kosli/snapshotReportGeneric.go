@@ -26,7 +26,7 @@ func (r *snapshotReporter) reportGeneric(envName, envType string, collect snapsh
 		return err
 	}
 
-	_, err = r.client.Do(&requests.RequestParams{
+	err = r.send(&requests.RequestParams{
 		Method:  http.MethodPut,
 		URL:     endpoint,
 		Payload: payload,
