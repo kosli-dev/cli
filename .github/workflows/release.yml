@@ -139,8 +139,69 @@ jobs:
       kosli_api_token: ${{ secrets.KOSLI_PUBLIC_API_TOKEN }}
       snyk_token: ${{ secrets.SNYK_TOKEN }}
 
+  # Compiles each release target on its own runner while the tests run, so
+  # GoReleaser starts from a full build cache. Handed over as artifacts, which
+  # only this run can write. Go's build cache is content-addressed, so a failed
+  # or missing leg only means that target compiles cold.
+  warm-build-cache:
+    needs: [pre-build]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Mirrors the build targets in .goreleaser.yml.
+        include:
+          - { goos: darwin, goarch: amd64 }
+          - { goos: darwin, goarch: arm64 }
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: linux, goarch: arm }
+          - { goos: linux, goarch: s390x }
+          - { goos: windows, goarch: amd64 }
+          - { goos: windows, goarch: arm64 }
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: '.go-version'
+          check-latest: true
+
+      # The environment has to match what GoReleaser builds with, or the
+      # entries written here are never looked up.
+      - name: Compile into a fresh build cache
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: 0
+          # GoReleaser's default for arm; Go's own is 7.
+          GOARM: 6
+          # A cache of its own, so the artifact holds this target only.
+          GOCACHE: ${{ runner.temp }}/go-build-cross
+        run: |
+          go build -o /dev/null ./cmd/kosli/
+          tar -C "$GOCACHE" -cf - . \
+            | zstd -T0 -3 -q -o "$RUNNER_TEMP/go-build-cache-$GOOS-$GOARCH.tar.zst"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-build-cache-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: ${{ runner.temp }}/go-build-cache-${{ matrix.goos }}-${{ matrix.goarch }}.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
   goreleaser:
-    needs: [test]
+    needs: [test, warm-build-cache]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -194,6 +255,27 @@ jobs:
             echo "$DELIM"
           } >> "$GITHUB_ENV"
 
+      - name: Download the warmed build cache
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/go-build-cache
+          pattern: go-build-cache-*
+          merge-multiple: true
+
+      - name: Unpack the warmed build cache
+        continue-on-error: true
+        run: |
+          # GoReleaser reads the warmed cache instead of the one setup-go
+          # restored; dropping that one leaves disk room for all eight targets.
+          go clean -cache
+          mkdir -p "$RUNNER_TEMP/go-build-cross"
+          shopt -s nullglob
+          for archive in "$RUNNER_TEMP"/go-build-cache/*.tar.zst; do
+            tar -C "$RUNNER_TEMP/go-build-cross" --zstd -xf "$archive"
+            rm "$archive"
+          done
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -201,6 +283,7 @@ jobs:
           version: '~> v2' # latest
           args: release --clean
         env:
+          GOCACHE: ${{ runner.temp }}/go-build-cross
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FURY_TOKEN: ${{ secrets.FURY_TOKEN }}
 
