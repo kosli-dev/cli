@@ -38,8 +38,9 @@ type Expansion struct {
 // after the base name of the match and with the entry's exclusions. Entries
 // with a literal path are kept as they are.
 //
-// As in a shell, a pattern matches a hidden path only when it names the leading
-// dot, so that /opt/apps/* does not report /opt/apps/.git. A pattern that
+// As in a shell, a pattern matches a hidden file or directory only when it
+// names the leading dot, so that /opt/apps/* does not report /opt/apps/.git,
+// nor /opt/*/app anything in /opt/.cache. A pattern that
 // matches nothing is listed as unmatched, which the caller may or may not
 // accept. Two artifacts with one name are an error.
 func (ps *PathsSpec) Expand() (*Expansion, error) {
@@ -70,11 +71,7 @@ func (ps *PathsSpec) Expand() (*Expansion, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to expand path %s of [%s]: %v", entry.Path, name, err)
 		}
-		if !strings.HasPrefix(filepath.Base(entry.Path), ".") {
-			matches = slices.DeleteFunc(matches, func(match string) bool {
-				return strings.HasPrefix(filepath.Base(match), ".")
-			})
-		}
+		matches = slices.DeleteFunc(matches, func(match string) bool { return hiddenUnasked(entry.Path, match) })
 		if len(matches) == 0 {
 			expansion.Unmatched = append(expansion.Unmatched, entry.Path)
 		}
@@ -95,4 +92,33 @@ func globDir(pattern string) string {
 		dir = filepath.Dir(dir)
 	}
 	return dir
+}
+
+// hiddenUnasked reports whether match is, or is inside, a hidden file or
+// directory that pattern does not ask for by naming the leading dot. Only the
+// part below the pattern's directory counts: what is above it was written out.
+func hiddenUnasked(pattern, match string) bool {
+	dir := filepath.Clean(globDir(pattern))
+	below := func(path string) []string {
+		rel, err := filepath.Rel(dir, filepath.Clean(path))
+		if err != nil {
+			rel = path
+		}
+		return strings.Split(rel, string(filepath.Separator))
+	}
+	hidden := func(part string) bool {
+		return strings.HasPrefix(part, ".") && part != "." && part != ".."
+	}
+	patternParts, matchParts := below(pattern), below(match)
+
+	if !slices.Contains(patternParts, "**") && len(patternParts) == len(matchParts) {
+		for i, part := range matchParts {
+			if hidden(part) && !hidden(patternParts[i]) {
+				return true
+			}
+		}
+		return false
+	}
+	// "**" stands for any number of directories, so the parts do not line up.
+	return slices.ContainsFunc(matchParts, hidden) && !slices.ContainsFunc(patternParts, hidden)
 }

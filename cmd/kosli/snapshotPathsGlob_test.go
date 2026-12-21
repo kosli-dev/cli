@@ -97,7 +97,7 @@ func TestSnapshotPathsFailsWhenAGlobMatchesNothing(t *testing.T) {
 func TestSnapshotPathsExpandsAGlobInEveryPathsFileFormat(t *testing.T) {
 	for _, format := range []string{"yml", "json", "toml"} {
 		t.Run(format, func(t *testing.T) {
-			paths, err := loadPaths("testdata/paths-files/glob-pathsfile."+format, false)
+			paths, err := loadPaths("testdata/paths-files/glob-pathsfile."+format, failOnUnmatched("glob-pathsfile."+format))
 
 			require.NoError(t, err)
 			require.Equal(t, map[string]server.ArtifactPathSpec{
@@ -253,4 +253,14 @@ func TestSnapshotPathsWatchReportsAGlobMatchInANewDirectory(t *testing.T) {
 
 		require.Eventually(t, func() bool { return w.lastReportedArtifacts() == 2 }, 10*time.Second, 20*time.Millisecond)
 	})
+}
+
+func TestUnmatchedPatternsAreNewOnlyWhenTheyWereMatchedBefore(t *testing.T) {
+	seen := &unmatchedPatterns{}
+
+	require.Equal(t, []string{"/opt/a/*", "/opt/b/*"}, seen.newIn([]string{"/opt/a/*", "/opt/b/*"}))
+	require.Empty(t, seen.newIn([]string{"/opt/a/*", "/opt/b/*"}))
+	require.Empty(t, seen.newIn([]string{"/opt/a/*"}))
+	// It matched at the last load, so that it stopped matching is news again.
+	require.Equal(t, []string{"/opt/b/*"}, seen.newIn([]string{"/opt/a/*", "/opt/b/*"}))
 }

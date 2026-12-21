@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,7 +28,7 @@ When ^path^ is a glob pattern:
 - Each match of a pattern is reported as its own artifact, named after the base name of the match. The entry's name is then only a label.
 - ^exclude^ applies to each match.
 - Two artifacts with the same name are an error, whether they come from patterns or from entries with a literal path. A pattern whose matches share a base name, such as ^/opt/*/current^, is not supported for that reason.
-- A pattern matches a hidden path only when it names the leading dot, as in a shell: ^/opt/apps/*^ does not report ^/opt/apps/.git^.
+- A pattern matches a hidden path only when it names the leading dot, as in a shell: ^/opt/apps/*^ does not report ^/opt/apps/.git^, and ^/opt/*/app^ reports nothing inside ^/opt/.cache^. With ^**^, hidden directories are skipped unless the pattern names one.
 - A pattern that matches nothing is an error.
 - A path that exists exactly as written is used as it is, even if its name contains pattern characters.
 
@@ -154,7 +155,11 @@ func (o *snapshotPathsOptions) runUntil(reporter *snapshotReporter, args []strin
 		return err
 	}
 
-	paths, err := loadPaths(o.pathSpecFile, o.watch)
+	unmatched := failOnUnmatched(o.pathSpecFile)
+	if o.watch {
+		unmatched = warnOnNewlyUnmatched(o.pathSpecFile)
+	}
+	paths, err := loadPaths(o.pathSpecFile, unmatched)
 	if err != nil {
 		return err
 	}
@@ -165,18 +170,59 @@ func (o *snapshotPathsOptions) runUntil(reporter *snapshotReporter, args []strin
 	}
 
 	if o.watch {
-		source := &pathsSource{specFile: o.pathSpecFile, load: func() (watchedPaths, error) { return loadPaths(o.pathSpecFile, true) }}
+		source := &pathsSource{specFile: o.pathSpecFile, load: func() (watchedPaths, error) { return loadPaths(o.pathSpecFile, unmatched) }}
 		return watchPaths(paths, source, stopWhen(), report, defaultWatchTiming(o.watchDebounce))
 	}
 
 	return nil
 }
 
-// loadPaths reads a paths file and expands the glob patterns in it. A pattern
-// that matches nothing is an error, as a mistyped one would otherwise report
-// that nothing is running. When awaitMatches it is a warning instead: a watch
-// reports the match once it appears.
-func loadPaths(pathsSpecFile string, awaitMatches bool) (watchedPaths, error) {
+// failOnUnmatched makes a pattern that matches nothing an error, as a mistyped
+// one would otherwise report that nothing is running.
+func failOnUnmatched(pathsSpecFile string) func([]string) error {
+	return func(patterns []string) error {
+		if len(patterns) == 0 {
+			return nil
+		}
+		return fmt.Errorf("no matches found for path %s in path spec file [%s]", patterns[0], pathsSpecFile)
+	}
+}
+
+// warnOnNewlyUnmatched makes a pattern that matches nothing a warning, for a
+// watch, which reports the match once it appears. The paths are loaded again
+// after every change near a pattern, so a pattern is warned about when it
+// stops matching, not at every load.
+func warnOnNewlyUnmatched(pathsSpecFile string) func([]string) error {
+	seen := &unmatchedPatterns{}
+	return func(patterns []string) error {
+		for _, pattern := range seen.newIn(patterns) {
+			logger.Warn("no matches found for path %s in path spec file [%s]", pattern, pathsSpecFile)
+		}
+		return nil
+	}
+}
+
+// unmatchedPatterns is the patterns that matched nothing at the last load.
+type unmatchedPatterns struct {
+	last []string
+}
+
+// newIn returns the patterns of now that were not unmatched at the last load.
+func (u *unmatchedPatterns) newIn(now []string) []string {
+	added := []string{}
+	for _, pattern := range now {
+		if !slices.Contains(u.last, pattern) {
+			added = append(added, pattern)
+		}
+	}
+	u.last = slices.Clone(now)
+	return added
+}
+
+// loadPaths reads a paths file and expands the glob patterns in it. unmatched
+// is given the patterns that matched nothing, and an error from it fails the
+// load.
+func loadPaths(pathsSpecFile string, unmatched func(patterns []string) error) (watchedPaths, error) {
 	ps, err := processPathSpecFile(pathsSpecFile)
 	if err != nil {
 		return watchedPaths{}, err
@@ -185,11 +231,8 @@ func loadPaths(pathsSpecFile string, awaitMatches bool) (watchedPaths, error) {
 	if err != nil {
 		return watchedPaths{}, fmt.Errorf("path spec file [%s] is invalid: %v", pathsSpecFile, err)
 	}
-	for _, pattern := range expansion.Unmatched {
-		if !awaitMatches {
-			return watchedPaths{}, fmt.Errorf("no matches found for path %s in path spec file [%s]", pattern, pathsSpecFile)
-		}
-		logger.Warn("no matches found for path %s in path spec file [%s]", pattern, pathsSpecFile)
+	if err := unmatched(expansion.Unmatched); err != nil {
+		return watchedPaths{}, err
 	}
 	return watchedPaths{spec: expansion.Spec, globDirs: expansion.GlobDirs}, nil
 }

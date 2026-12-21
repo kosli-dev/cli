@@ -122,6 +122,34 @@ func TestExpandSkipsHiddenMatches(t *testing.T) {
 		}
 	})
 
+	t.Run("in any part of the path", func(t *testing.T) {
+		dir := t.TempDir()
+		for _, app := range []string{"billing/app", ".cache/app", ".snapshots/old/app", "portal/.old/app"} {
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.FromSlash(app)), 0o700))
+		}
+		for pattern, paths := range map[string][]string{
+			"*/app":    {"billing/app"},
+			".*/app":   {".cache/app"},
+			"**/app":   {"billing/app"},
+			"*/.*/app": {"portal/.old/app"},
+			"*/.old/*": {"portal/.old/app"},
+			".cache/*": {".cache/app"},
+		} {
+			ps := &PathsSpec{Version: 1, Artifacts: map[string]ArtifactPathSpec{"apps": {Path: filepath.Join(dir, filepath.FromSlash(pattern))}}}
+
+			expansion, err := ps.Expand()
+
+			require.NoError(t, err, pattern)
+			matched := []string{}
+			for _, artifact := range expansion.Spec.Artifacts {
+				rel, err := filepath.Rel(dir, artifact.Path)
+				require.NoError(t, err)
+				matched = append(matched, filepath.ToSlash(rel))
+			}
+			require.ElementsMatch(t, paths, matched, pattern)
+		}
+	})
+
 	t.Run("a pattern matching only hidden paths is unmatched", func(t *testing.T) {
 		hidden := appsDir(t, ".cache")
 		ps := &PathsSpec{Version: 1, Artifacts: map[string]ArtifactPathSpec{"apps": {Path: filepath.Join(hidden, "*")}}}
