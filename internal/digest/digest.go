@@ -48,6 +48,12 @@ func DirSha256(dirPath string, excludePaths []string, logger *logger.Logger) (st
 	if !info.IsDir() {
 		return "", fmt.Errorf("%s is not a directory", dirPath)
 	}
+	// The walk below does not follow a symlink it is started on, and would find
+	// a directory given by one empty.
+	dirPath, err = filepath.EvalSymlinks(dirPath)
+	if err != nil {
+		return "", err
+	}
 
 	tmpDir, err := os.MkdirTemp("", "*")
 	if err != nil {

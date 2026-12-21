@@ -83,10 +83,12 @@ func TestSnapshotPathCommandsSayExcludedChangesAreNotReported(t *testing.T) {
 	}
 }
 
-func TestSnapshotPathCommandsSayASymlinkIsResolvedOnce(t *testing.T) {
+func TestSnapshotPathCommandsSayARepointedSymlinkIsFollowed(t *testing.T) {
 	for _, name := range snapshotPathCommandNames {
 		t.Run(name, func(t *testing.T) {
-			require.Contains(t, snapshotHelpCommand(t, name).Long, "A path that is a symbolic link is resolved once, when the command starts")
+			long := snapshotHelpCommand(t, name).Long
+			require.Contains(t, long, "a symbolic link is followed when the link is pointed at another target")
+			require.NotContains(t, long, "resolved once")
 		})
 	}
 }

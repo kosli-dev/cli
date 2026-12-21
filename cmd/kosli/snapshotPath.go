@@ -22,7 +22,7 @@ If the changes do not stop, a report is sent anyway once the first of them is te
 - A change to a path that is left out of the fingerprint does not trigger a report. That covers the excluded paths and the paths a ^.kosli_ignore^ file lists.
 - A failed report is logged and tried again after the next change, or after a wait that starts at 5 seconds and doubles on each further failure up to 5 minutes. The watcher keeps running.
 - If the first report fails, the command exits with an error before it starts watching.
-- A path that is a symbolic link is resolved once, when the command starts. If the link is later pointed at another target, as some deployments do with a ^current^ link, the change is not reported: restart the command to watch the new target.`
+- A path that is, or goes through, a symbolic link is followed when the link is pointed at another target, as some deployments do with a ^current^ link: the new target is reported and from then on watched. The paths are checked for this every second. While a link is missing, the report fails and is tried again.`
 
 const snapshotPathLongDesc = snapshotPathShortDesc + `
 You can report a directory or file artifact. For reporting multiple artifacts in one go, use "kosli snapshot paths".
