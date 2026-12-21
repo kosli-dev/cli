@@ -14,6 +14,7 @@ const snapshotPathShortDesc = `Report a snapshot of a single artifact running in
 // pathsWatchDesc is shared by snapshot path and snapshot paths.
 const pathsWatchDesc = `With ^--watch^, the command reports a snapshot once and then again after each change under a watched path.
 A burst of changes is one report: it is sent once nothing has changed for the time set by ^--watch-debounce^ (2 seconds by default).
+If the changes do not stop, a report is sent anyway once the first of them is ten times that old.
 
 - It runs in the foreground and blocks until it is stopped with Ctrl+C or SIGTERM. It does not start a background process.
 - Each invocation is independent. Running the command twice on the same path gives two watchers.

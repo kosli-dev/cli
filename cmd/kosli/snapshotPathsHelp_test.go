@@ -67,6 +67,14 @@ func TestSnapshotPathCommandsDescribeTheQuietWindow(t *testing.T) {
 	}
 }
 
+func TestSnapshotPathCommandsSayChangesThatDoNotStopAreStillReported(t *testing.T) {
+	for _, name := range snapshotPathCommandNames {
+		t.Run(name, func(t *testing.T) {
+			require.Contains(t, snapshotHelpCommand(t, name).Long, "If the changes do not stop, a report is sent anyway once the first of them is ten times that old")
+		})
+	}
+}
+
 func TestSnapshotPathCommandsSayExcludedChangesAreNotReported(t *testing.T) {
 	for _, name := range snapshotPathCommandNames {
 		t.Run(name, func(t *testing.T) {

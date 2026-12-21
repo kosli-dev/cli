@@ -595,3 +595,62 @@ func TestSnapshotPathsWatchOpensAConnectionForEachReport(t *testing.T) {
 		})
 	}
 }
+
+func TestPendingChangesWaitsForQuietButNotPastItsLimit(t *testing.T) {
+	timing := watchTiming{debounce: 2 * time.Second, maxDelay: 5 * time.Second}
+	start := time.Now()
+	pending := pendingChanges{timing: timing}
+
+	require.Equal(t, 2*time.Second, pending.wait(start))
+	require.Equal(t, 2*time.Second, pending.wait(start.Add(1*time.Second)))
+	require.Equal(t, 2*time.Second, pending.wait(start.Add(2*time.Second)))
+	require.Equal(t, 2*time.Second, pending.wait(start.Add(3*time.Second)))
+	// The first change is now four seconds old, so one second is left.
+	require.Equal(t, 1*time.Second, pending.wait(start.Add(4*time.Second)))
+
+	// That wait has passed, so the report was made and this change starts anew.
+	require.Equal(t, 2*time.Second, pending.wait(start.Add(6*time.Second)))
+}
+
+func TestPendingChangesWithoutALimitWaitForQuiet(t *testing.T) {
+	start := time.Now()
+	pending := pendingChanges{timing: watchTiming{debounce: 2 * time.Second}}
+
+	for i := range 10 {
+		require.Equal(t, 2*time.Second, pending.wait(start.Add(time.Duration(i)*time.Second)))
+	}
+}
+
+func TestDefaultWatchTimingLimitsTheWaitToTenDebounces(t *testing.T) {
+	require.Equal(t, 20*time.Second, defaultWatchTiming(2*time.Second).maxDelay)
+}
+
+// Something that rewrites a file more often than the debounce, such as a log
+// that is not excluded, must not hold a report back for ever.
+func TestPathsWatchReportsDuringChangesThatDoNotStop(t *testing.T) {
+	dir := t.TempDir()
+	file := writeWatchedFile(t, dir, "app.log")
+	report := &failingReport{}
+	debounce := 300 * time.Millisecond
+	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir}}, report.report,
+		watchTiming{debounce: debounce, maxDelay: 4 * debounce})
+
+	stopWriting := make(chan struct{})
+	written := make(chan struct{})
+	go func() {
+		defer close(written)
+		for {
+			select {
+			case <-stopWriting:
+				return
+			case <-time.After(debounce / 3):
+				_ = os.WriteFile(file, []byte(time.Now().String()), 0o600)
+			}
+		}
+	}()
+
+	require.Eventually(t, func() bool { return report.count() >= 1 }, 10*time.Second, 20*time.Millisecond)
+	close(stopWriting)
+	<-written
+	stopAndWait()
+}

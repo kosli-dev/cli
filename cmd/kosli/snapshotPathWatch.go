@@ -18,6 +18,9 @@ import (
 
 const defaultWatchDebounce = 2 * time.Second
 
+// watchMaxDelayDebounces is how many debounces a change waits at most.
+const watchMaxDelayDebounces = 10
+
 // interrupted is a channel closed on the first Ctrl+C or SIGTERM, which is what
 // a process supervisor sends to stop a service. A second signal ends the
 // process, for when it is slow to stop.
@@ -38,11 +41,42 @@ type watchTiming struct {
 	// debounce is how long the watched paths must be unchanged before a change
 	// is reported, so that a burst of changes is one report.
 	debounce time.Duration
+	// maxDelay is the longest a change waits to be reported while further
+	// changes keep arriving. Zero is no limit.
+	maxDelay time.Duration
 	retry    watchRetry
 }
 
 func defaultWatchTiming(debounce time.Duration) watchTiming {
-	return watchTiming{debounce: debounce, retry: watchRetry{first: 5 * time.Second, max: 5 * time.Minute}}
+	return watchTiming{
+		debounce: debounce,
+		maxDelay: watchMaxDelayDebounces * debounce,
+		retry:    watchRetry{first: 5 * time.Second, max: 5 * time.Minute},
+	}
+}
+
+// pendingChanges is the changes seen since the last report.
+type pendingChanges struct {
+	timing watchTiming
+	// since is when the first of them was seen, and reportAt when the wait
+	// given for the latest of them ends.
+	since, reportAt time.Time
+}
+
+// wait is how long to wait after a change seen at now before reporting: the
+// debounce, cut short so that the first pending change is not older than
+// timing.maxDelay. Something that changes more often than the debounce, such
+// as a log that is not excluded, would otherwise hold a report back for ever.
+func (p *pendingChanges) wait(now time.Time) time.Duration {
+	if p.since.IsZero() || !now.Before(p.reportAt) {
+		p.since = now
+	}
+	wait := p.timing.debounce
+	if p.timing.maxDelay > 0 {
+		wait = max(0, min(wait, p.since.Add(p.timing.maxDelay).Sub(now)))
+	}
+	p.reportAt = now.Add(wait)
+	return wait
 }
 
 func validateWatchDebounce(debounce time.Duration) error {
@@ -253,6 +287,7 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 	quiet := time.NewTimer(timing.debounce)
 	quiet.Stop()
 	defer quiet.Stop()
+	pending := pendingChanges{timing: timing}
 
 	// retryDue is nil, and so never ready, unless the last report failed.
 	var retryDue <-chan time.Time
@@ -293,7 +328,7 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 				}
 			}
 
-			quiet.Reset(timing.debounce)
+			quiet.Reset(pending.wait(time.Now()))
 		case <-quiet.C:
 			logger.Info("change detected in [%s], reporting", watched)
 			tryReport()
