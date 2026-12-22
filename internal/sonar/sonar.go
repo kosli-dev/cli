@@ -2,7 +2,9 @@ package sonar
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	log "github.com/kosli-dev/cli/internal/logger"
+	"github.com/kosli-dev/cli/internal/poll"
 )
 
 type SonarConfig struct {
@@ -349,56 +352,46 @@ func GetCETaskData(httpClient *http.Client, project *Project, sonarResults *Sona
 		return "", err
 	}
 
-	wait := 1    // start wait period
-	retries := 0 // number of retries so far
-	elapsed := 0 // seconds elapsed
+	// The last answer is kept, as a scan still being processed when the wait
+	// ends is reported from it.
 	taskResponseData := &TaskResponse{}
-
-	for elapsed < maxWait {
+	started := time.Now()
+	checks := 0
+	_, err = poll.Until(context.Background(), ceTaskWait(maxWait), func() (*TaskResponse, bool, error) {
+		checks++
 		taskResponse, err := httpClient.Do(taskRequest)
 		if err != nil {
-			return "", err
+			return nil, false, err
 		}
-		err = json.NewDecoder(taskResponse.Body).Decode(taskResponseData)
+		read := &TaskResponse{}
+		err = json.NewDecoder(taskResponse.Body).Decode(read)
 		if err != nil {
 			_ = taskResponse.Body.Close()
-			return "", sonarResponseError(taskResponse.StatusCode)
+			return nil, false, sonarResponseError(taskResponse.StatusCode)
 		}
 		// If the CETaskURL from the report-task.txt file gives a 404, the CE task does not exist, or SonarQube is down.
-		if taskResponseData.Errors != nil {
+		if read.Errors != nil {
 			_ = taskResponse.Body.Close()
-			return "", fmt.Errorf("%s on %s. \nSonarQube may be experiencing problems, please check https://status.sonarqube.com/ and try again later. \nOtherwise if you are attesting an older scan, the snapshot may have been deleted by SonarQube", taskResponseData.Errors[0].Msg, sonarResults.ServerUrl)
+			return nil, false, fmt.Errorf("%s on %s. \nSonarQube may be experiencing problems, please check https://status.sonarqube.com/ and try again later. \nOtherwise if you are attesting an older scan, the snapshot may have been deleted by SonarQube", read.Errors[0].Msg, sonarResults.ServerUrl)
 		}
-
 		if err := taskResponse.Body.Close(); err != nil {
 			logger.Warn("failed to close task response body: %v", err)
 		}
 
-		if taskResponseData.Task.Status == "PENDING" || taskResponseData.Task.Status == "IN_PROGRESS" {
-			// So that we don't wait longer than maxWait
-			if (elapsed + wait) > maxWait {
-				wait = maxWait - elapsed
-			}
-
-			logger.Info("retry %d: waiting %ds for SonarQube scan to be processed...", retries+1, wait)
-			time.Sleep(time.Duration(wait) * time.Second)
-
-			if elapsed > 300 { // If we've waited 5 minutes, we'll wait 300 seconds (5 minutes) before checking again. This is so that we don't end up with extremely long waiting intervals with the doubling approach.
-				elapsed += wait
-				retries++
-				wait += 300
-			} else { // Otherwise, we'll double the wait time each time
-				elapsed += wait
-				retries++
-				wait *= 2
-			}
-		} else {
-			break
+		taskResponseData = read
+		processing := read.Task.Status == "PENDING" || read.Task.Status == "IN_PROGRESS"
+		if processing {
+			logger.Info("check %d: the SonarQube scan is still being processed, waiting...", checks)
 		}
+		return read, !processing, nil
+	})
+	var expired *poll.ExpiredError
+	if err != nil && !errors.As(err, &expired) {
+		return "", err
 	}
 
-	if elapsed != 0 {
-		logger.Info("Waited for %d seconds for SonarQube scan to be processed. %d retries.\n", elapsed, retries)
+	if checks > 1 {
+		logger.Info("Waited for %s for SonarQube scan to be processed. %d checks.\n", time.Since(started).Round(time.Second), checks)
 	}
 
 	task := taskResponseData.Task
@@ -434,6 +427,18 @@ func GetCETaskData(httpClient *http.Client, project *Project, sonarResults *Sona
 	}
 
 	return analysisId, nil
+}
+
+// ceTaskWait is how a scan that is still being processed is waited for: checked
+// again after a second, then after twice as long each time up to 5 seconds, so
+// that one that finishes is seen within seconds, until maxWait seconds have
+// passed. With no maxWait it is checked once.
+func ceTaskWait(maxWait int) poll.Options {
+	return poll.Options{
+		Timeout: time.Duration(maxWait) * time.Second,
+		Initial: time.Second,
+		Max:     5 * time.Second,
+	}
 }
 
 func GetProjectAnalysisFromRevision(httpClient *http.Client, sonarResults *SonarResults, project *Project, revision string, logger *log.Logger) (string, error) {
