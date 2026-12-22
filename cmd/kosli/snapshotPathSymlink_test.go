@@ -86,6 +86,9 @@ func TestSnapshotPathWatchWatchesTheNewTargetOfARepointedSymlink(t *testing.T) {
 	forTypedAndGeneric(t, func(t *testing.T, generic bool) {
 		v1, v2, current := releases(t)
 		w := startPathWatch(t, generic, current)
+		// A report still on its way from start-up would name v2 before the link
+		// was followed.
+		w.settle()
 		replaceSymlink(t, v2, current)
 		w.requireReportOf(current)
 

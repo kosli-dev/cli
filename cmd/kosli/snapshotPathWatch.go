@@ -132,12 +132,21 @@ type pathsSource struct {
 	load func() (watchedPaths, error)
 }
 
-// watchPaths calls report after each change that can alter the fingerprint of
-// one of the artifacts of paths, until stop is closed. A path that leads
-// somewhere else, because a symlink on it was pointed at another target, is such
-// a change, and its new target is watched from then on. With a source, a change
-// to its file or to what its patterns match is one too: the paths are loaded
-// again, and report is from then on called with what they name.
+// watchPaths calls report once, and then after each change that can alter the
+// fingerprint of one of the artifacts of paths, until stop is closed.
+//
+// At the start, the watch is running before the first report reads the paths,
+// so a change made while that report is sent is reported after it. With a
+// source, the paths are loaded again before that report, as they were loaded
+// before the watch could see them change. A first report that fails is
+// returned. When the watch cannot be set up, the paths are reported once and
+// the watch's error is returned.
+//
+// After that, a path that leads somewhere else, because a symlink on it was
+// pointed at another target, is such a change, and its new target is watched
+// from then on. With a source, a change to its file or to what its patterns
+// match is one too: the paths are loaded again, and report is from then on
+// called with what they name.
 func watchPaths(paths watchedPaths, source *pathsSource, stop <-chan struct{}, report func(*server.PathsSpec) error, timing watchTiming) error {
 	start := func(paths watchedPaths) (*pathsWatch, error) {
 		watch, err := startPathsWatch(specArtifacts(paths.spec))
@@ -160,6 +169,11 @@ func watchPaths(paths watchedPaths, source *pathsSource, stop <-chan struct{}, r
 
 	watch, err := start(paths)
 	if err != nil {
+		// Reported all the same: a watcher that is started again and again
+		// while it cannot watch then still keeps the environment up to date.
+		if reportErr := report(paths.spec); reportErr != nil {
+			return reportErr
+		}
 		return err
 	}
 	defer watch.close()
@@ -183,6 +197,16 @@ func watchPaths(paths watchedPaths, source *pathsSource, stop <-chan struct{}, r
 		watch.replaceWith(replacement)
 		paths = next
 		return changed, nil
+	}
+	if source != nil {
+		// The paths were loaded before the watch ran, so no event tells of a
+		// change to them made in between.
+		if _, err := watch.reload(false); err != nil {
+			logger.Warn("failed to load the paths again: %v. Reporting the artifacts found before", err)
+		}
+	}
+	if err := report(paths.spec); err != nil {
+		return err
 	}
 	return watch.run(stop, func() error { return report(paths.spec) }, timing)
 }

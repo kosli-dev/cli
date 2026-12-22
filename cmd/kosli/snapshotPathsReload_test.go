@@ -1,12 +1,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/kosli-dev/cli/internal/server"
 	"github.com/stretchr/testify/require"
 )
 
@@ -93,8 +95,7 @@ func (w *pathsFileWatch) lastReportedArtifacts() int {
 	return len(artifacts)
 }
 
-// eventually runs change every few quiet windows until reached holds. The watch
-// is set up after the first report, so a change made only once could be missed.
+// eventually runs change every few quiet windows until reached holds.
 func (w *pathsFileWatch) eventually(change func(), reached func() bool) {
 	w.t.Helper()
 	require.Eventually(w.t, func() bool {
@@ -299,4 +300,98 @@ func TestSnapshotPathsWatchTriesAnInvalidLinkTargetOnceUntilItIsSaved(t *testing
 		require.NoError(t, os.WriteFile(filepath.Join(v2, "paths.yml"), []byte(pathsFileContent(configDir, binDir)), 0o600))
 		require.Eventually(t, func() bool { return w.lastReportedArtifacts() == 2 }, 10*time.Second, 20*time.Millisecond)
 	})
+}
+
+// pathsSpecOf is a spec naming each of dirs as an artifact.
+func pathsSpecOf(dirs ...string) *server.PathsSpec {
+	spec := &server.PathsSpec{Version: 1, Artifacts: map[string]server.ArtifactPathSpec{}}
+	for i, dir := range dirs {
+		spec.Artifacts[fmt.Sprintf("artifact-%d", i)] = server.ArtifactPathSpec{Path: dir}
+	}
+	return spec
+}
+
+// firstReportOfWatchPaths runs watchPaths on loaded with a source that loads
+// with load, and returns how many artifacts its first report names.
+func firstReportOfWatchPaths(t *testing.T, loaded watchedPaths, load func() (watchedPaths, error)) int {
+	t.Helper()
+	specFile := filepath.Join(t.TempDir(), "paths.yml")
+	require.NoError(t, os.WriteFile(specFile, []byte("version: 1\n"), 0o600))
+	reported := make(chan int, 64)
+	stop := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		report := func(spec *server.PathsSpec) error {
+			select {
+			case reported <- len(spec.Artifacts):
+			default:
+			}
+			return nil
+		}
+		done <- watchPaths(loaded, &pathsSource{specFile: specFile, load: load}, stop, report, defaultWatchTiming(reloadDebounce))
+	}()
+	t.Cleanup(func() {
+		close(stop)
+		require.NoError(t, <-done)
+	})
+
+	select {
+	case artifacts := <-reported:
+		return artifacts
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing was reported")
+		return 0
+	}
+}
+
+// The paths file is read before the watch on it runs, so no event tells of an
+// edit made in between.
+func TestWatchPathsFirstReportsThePathsFileAsItIsOnceTheWatchRuns(t *testing.T) {
+	first, second := t.TempDir(), t.TempDir()
+	editedSince := func() (watchedPaths, error) { return watchedPaths{spec: pathsSpecOf(first, second)}, nil }
+
+	artifacts := firstReportOfWatchPaths(t, watchedPaths{spec: pathsSpecOf(first)}, editedSince)
+
+	require.Equal(t, 2, artifacts)
+}
+
+func TestWatchPathsFirstReportsThePathsLoadedBeforeWhenTheyCannotBeLoadedAgain(t *testing.T) {
+	first := t.TempDir()
+	invalidSince := func() (watchedPaths, error) { return watchedPaths{}, errors.New("not a paths file") }
+
+	artifacts := firstReportOfWatchPaths(t, watchedPaths{spec: pathsSpecOf(first)}, invalidSince)
+
+	require.Equal(t, 1, artifacts)
+}
+
+// watchPathsThatCannotBeSetUp runs watchPaths on an artifact with a paths
+// file that is not there to be watched, and returns how many times it
+// reported and its error.
+func watchPathsThatCannotBeSetUp(t *testing.T, reportErr error) (reports int, err error) {
+	t.Helper()
+	source := &pathsSource{specFile: filepath.Join(t.TempDir(), "missing.yml")}
+	report := func(*server.PathsSpec) error {
+		reports++
+		return reportErr
+	}
+	err = watchPaths(watchedPaths{spec: pathsSpecOf(t.TempDir())}, source, make(chan struct{}), report, defaultWatchTiming(reloadDebounce))
+	return reports, err
+}
+
+// A supervisor that restarts a watcher which cannot watch still gets the
+// environment reported at each start.
+func TestWatchPathsReportsOnceWhenTheWatchCannotBeSetUp(t *testing.T) {
+	reports, err := watchPathsThatCannotBeSetUp(t, nil)
+
+	require.ErrorContains(t, err, "missing.yml")
+	require.Equal(t, 1, reports)
+}
+
+func TestWatchPathsReturnsTheReportErrorWhenTheWatchCannotBeSetUpEither(t *testing.T) {
+	reportErr := errors.New("the environment does not exist")
+
+	reports, err := watchPathsThatCannotBeSetUp(t, reportErr)
+
+	require.ErrorIs(t, err, reportErr)
+	require.Equal(t, 1, reports)
 }

@@ -155,17 +155,17 @@ func TestSnapshotPathsWatchReportsChangesInTwoPathsOnce(t *testing.T) {
 				done <- o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
 			}()
 
-			// The first report is sent before the watch is set up, so the burst is
-			// written again until it is seen. The tick is longer than the quiet
-			// window, which a faster rewrite would never let pass.
-			require.Eventually(t, func() bool {
-				if recordedCount(fake) < 2 {
-					writeWatchedFile(t, configDir, "app.conf")
-					writeWatchedFile(t, binDir, "app")
-				}
-				return recordedCount(fake) == 2
-			}, 20*time.Second, 3*debounce)
-			require.Never(t, func() bool { return recordedCount(fake) > 2 }, 3*debounce, 20*time.Millisecond)
+			// A report still on its way from start-up would be counted as one
+			// of the burst's.
+			require.Eventually(t, func() bool { return recordedCount(fake) >= 1 }, 10*time.Second, 20*time.Millisecond)
+			time.Sleep(3 * debounce)
+			sent := recordedCount(fake)
+
+			writeWatchedFile(t, configDir, "app.conf")
+			writeWatchedFile(t, binDir, "app")
+
+			require.Eventually(t, func() bool { return recordedCount(fake) > sent }, 20*time.Second, 20*time.Millisecond)
+			require.Never(t, func() bool { return recordedCount(fake) > sent+1 }, 3*debounce, 20*time.Millisecond)
 
 			close(stop)
 			require.NoError(t, <-done)
@@ -653,4 +653,63 @@ func TestPathsWatchReportsDuringChangesThatDoNotStop(t *testing.T) {
 	close(stopWriting)
 	<-written
 	stopAndWait()
+}
+
+// requireAChangeDuringTheFirstReportIsReported runs a watch on file's artifact
+// against a server that answers the first report only after file was changed,
+// and requires a second report without a further change.
+func requireAChangeDuringTheFirstReportIsReported(t *testing.T, file string, run func(*snapshotReporter, <-chan struct{}) error) {
+	t.Helper()
+	var requests atomic.Int32
+	changed := make(chan struct{})
+	release := sync.OnceFunc(func() { close(changed) })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			<-changed
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(release)
+	reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
+
+	stopCh := make(chan struct{})
+	stop := sync.OnceFunc(func() { close(stopCh) })
+	t.Cleanup(stop)
+	done := make(chan error, 1)
+	go func() { done <- run(reporter, stopCh) }()
+	require.Eventually(t, func() bool { return requests.Load() >= 1 }, 10*time.Second, 10*time.Millisecond)
+	require.NoError(t, os.WriteFile(file, []byte("changed while the first report was on its way"), 0o600))
+	// A watch started on macOS right after a change is still told of it, which
+	// would hide that the watch was not running when the change was made.
+	time.Sleep(200 * time.Millisecond)
+	release()
+
+	require.Eventually(t, func() bool { return requests.Load() >= 2 }, 5*time.Second, 20*time.Millisecond)
+	stop()
+	require.NoError(t, <-done)
+}
+
+// The first report holds the fingerprint from before a change made while it
+// was being sent, so the environment stays wrong unless the change is seen.
+func TestSnapshotPathWatchReportsAChangeMadeDuringTheFirstReport(t *testing.T) {
+	dir := t.TempDir()
+	file := writeWatchedFile(t, dir, "app.conf")
+	o := &snapshotPathOptions{path: dir, artifactName: "app-config", watch: true}
+
+	requireAChangeDuringTheFirstReportIsReported(t, file, func(reporter *snapshotReporter, stop <-chan struct{}) error {
+		return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+	})
+}
+
+func TestSnapshotPathsWatchReportsAChangeMadeDuringTheFirstReport(t *testing.T) {
+	dir := t.TempDir()
+	file := writeWatchedFile(t, dir, "app.conf")
+	specFile := filepath.Join(t.TempDir(), "paths.yml")
+	require.NoError(t, os.WriteFile(specFile, []byte(pathsFileContent(dir)), 0o600))
+	o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true}
+
+	requireAChangeDuringTheFirstReportIsReported(t, file, func(reporter *snapshotReporter, stop <-chan struct{}) error {
+		return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+	})
 }

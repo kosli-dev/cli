@@ -165,16 +165,12 @@ func (o *snapshotPathsOptions) runUntil(reporter *snapshotReporter, args []strin
 	}
 
 	report := pathsReport(reporter, envName, o.generic)
-	if err := report(paths.spec); err != nil {
-		return err
-	}
-
 	if o.watch {
 		source := &pathsSource{specFile: o.pathSpecFile, load: func() (watchedPaths, error) { return loadPaths(o.pathSpecFile, unmatched) }}
 		return watchPaths(paths, source, stopWhen(), report, defaultWatchTiming(o.watchDebounce))
 	}
 
-	return nil
+	return report(paths.spec)
 }
 
 // failOnUnmatched makes a pattern that matches nothing an error, as a mistyped
