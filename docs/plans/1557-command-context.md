@@ -17,11 +17,13 @@ The decision record holds the decision; this document holds the how.
 
 ## Current state
 
-Nothing passes a context from the top. The code that needs one for a library call creates its own with `context.Background()`: 46 calls in 22 non-test files.
+Nothing passes a context from the top. The code that needs one for a library call creates its own: 46 `context.Background()` calls and 11 `context.TODO()` calls, 57 in all, in 22 non-test files.
 
 | Area | How it runs today |
 | --- | --- |
-| Root command | `cmd/kosli/main.go` runs it with `ExecuteC()`. No context, no signal handling. |
+| Root command | `cmd/kosli/main.go` runs it with `ExecuteC()`. No context, no signal handling. There are two paths: one run through `innerMain`, or one run per host through `runMultiHost`. |
+| Exit code | `main` exits 1 on any error. Under `--dry-run` every error becomes exit 0, except a failed build, whose exit code is passed on. |
+| Build command | `internal/buildexec` catches SIGINT, SIGTERM, SIGHUP and SIGQUIT while the build of `attest artifact` runs, passes them on to the build's process group, and kills the group if it does not stop. An interrupted build reports `128 + signal`. |
 | Commands | 211 `RunE` functions. Only `login` and `logout` read `cmd.Context()`. |
 | Requests to Kosli | `internal/requests` builds them with `http.NewRequest`. No context and no time limit ([#1550](https://github.com/kosli-dev/cli/issues/1550)). |
 | Polling waits | `evaluations.WaitForTerminal` and `regopolicies.WaitForTerminal` take a context, but their callers pass `context.Background()`. `sonar.GetCETaskData` takes none. |
@@ -34,17 +36,19 @@ For a command that makes one request and exits, this costs little: Ctrl+C ends t
 
 Where the background contexts are created:
 
-| Package or file | Calls |
-| --- | --- |
-| `internal/azure` | 8 |
-| `internal/docker` | 6 |
-| `internal/aws` | 6 |
-| `internal/kube` | 5 |
-| `internal/github` | 5 |
-| `cmd/kosli` (7 files) | 7 |
-| `internal/requests` | 2 |
-| `internal/digest` | 2 |
-| `internal/sonar`, `internal/login`, `internal/intoto`, `internal/version`, `internal/evaluate` | 1 each |
+| Package or file | `Background()` | `TODO()` |
+| --- | --- | --- |
+| `internal/aws` | 6 | 10 |
+| `internal/azure` | 8 | 1 |
+| `internal/docker` | 6 | 0 |
+| `internal/kube` | 5 | 0 |
+| `internal/github` | 5 | 0 |
+| `cmd/kosli` (7 files) | 7 | 0 |
+| `internal/requests` | 2 | 0 |
+| `internal/digest` | 2 | 0 |
+| `internal/sonar`, `internal/login`, `internal/intoto`, `internal/version`, `internal/evaluate` | 1 each | 0 |
+
+The `TODO()` calls in `internal/aws` are the ones a user waits on longest: loading the AWS configuration, listing Lambda functions and ECS tasks, and the S3 listing and downloads.
 
 ## Target design
 
@@ -67,7 +71,7 @@ Read it top down: `main` creates the context, the root command carries it, and e
 
 The rules the code follows once all phases have landed:
 
-- **One source.** `context.Background()` appears only in `main` and in tests.
+- **One source.** `context.Background()` and `context.TODO()` appear only in `main` and in tests.
 - **First parameter.** A function that waits or does I/O takes `ctx context.Context` as its first parameter, the Go convention.
 - **Cancellation is an error, not a retry.** A cancelled wait or request returns the context's error, and no retry layer tries again.
 - **Deadlines are contexts.** A limit on a command or a request is a `context.WithTimeout` derived from the command's context.
@@ -78,13 +82,13 @@ Phase 1 comes first. Phases 2 to 7 each depend only on phase 1, so they can be d
 
 | Phase | Scope | Done when |
 | --- | --- | --- |
-| 1. Top-level context | `cmd/kosli/main.go`: create the context with `signal.NotifyContext` for SIGINT and SIGTERM, run the root command with `ExecuteContextC`. A second signal ends the process. | A test shows the context handed to a command is cancelled by SIGTERM, and that a second signal ends the process. No command uses the context yet. |
+| 1. Top-level context | `cmd/kosli/main.go`: create the context, cancelled by SIGINT and SIGTERM with the signal as its cause, and run the root command with `ExecuteContextC` on both paths, `innerMain` and `runMultiHost`. A second signal ends the process. `main` takes the exit code of an interrupt from `context.Cause`, before the dry-run handling. | Tests show: the context handed to a command is cancelled by SIGTERM; a second signal ends the process; an interrupt under `--dry-run` exits non-zero; `runMultiHost` does not start the next host after an interrupt; an interrupted build still passes on the build's exit code and is not cut short by the second signal. No command uses the context yet. |
 | 2. Requests to Kosli | `internal/requests`: `RequestParams` carries a context and requests are built with `http.NewRequestWithContext`. Callers pass the command's context. | A request in flight returns promptly when the context is cancelled, and is not retried. |
 | 3. Polling waits | `evaluate`, `publish rego-policy`, `attest sonar`: pass the command's context to `WaitForTerminal`; `sonar.GetCETaskData` gains a context parameter. | Cancelling during a wait returns the context's error without another read. |
 | 4. Watch mode | `snapshot path(s) --watch`: stop through the command's context in place of `interrupted()` and the stop channel. | The existing watch tests pass with the context as the only way to stop. `interrupted()` is deleted. |
-| 5. Environment snapshots | `internal/docker`, `internal/kube`, `internal/aws`, `internal/azure`, and the `snapshot` commands for Docker, GKE and Cloud Run (28 of the 46 calls). | These packages no longer call `context.Background()`. |
-| 6. Source-control integrations | `internal/github`, `internal/intoto`, and GitLab, Bitbucket and Azure DevOps where their clients accept a context. | These packages no longer call `context.Background()`. |
-| 7. Remaining calls | `internal/digest`, `internal/login`, `internal/version`, `internal/evaluate`, `cmd/kosli/storedLogin.go`, `cmd/kosli/attestArtifact.go`. | No non-test file under `cmd` or `internal` calls `context.Background()`, and a lint rule keeps it so. |
+| 5. Environment snapshots | `internal/docker`, `internal/kube`, `internal/aws`, `internal/azure`, and the `snapshot` commands for Docker, GKE and Cloud Run (39 of the 57 calls: 28 `Background()` and all 11 `TODO()`). | These packages call neither `context.Background()` nor `context.TODO()`. |
+| 6. Source-control integrations | `internal/github`, `internal/intoto`, and GitLab, Bitbucket and Azure DevOps where their clients accept a context. | These packages call neither `context.Background()` nor `context.TODO()`. |
+| 7. Remaining calls | `internal/digest`, `internal/login`, `internal/version`, `internal/evaluate`, `cmd/kosli/storedLogin.go`, `cmd/kosli/attestArtifact.go`. | No non-test file under `cmd` or `internal` calls `context.Background()` or `context.TODO()`, and a lint rule that matches both keeps it so. |
 
 Notes on the order:
 
@@ -105,7 +109,10 @@ The first three belong in the decision record, because they change behaviour or 
 | --- | --- | --- |
 | What a second Ctrl+C does | It ends the process at once, as watch mode does today. Without this, code that ignores the context cannot be stopped. | Phase 1 |
 | Exit code and message when interrupted | Exit code 130 for SIGINT and 143 for SIGTERM, the shell conventions, with one line saying the command was interrupted. To be agreed with #714, which defines exit codes 0 to 4 and leaves signals open. | Phase 1 |
-| How the context reaches a request | A field on `RequestParams`, because the client's `Do` is called from many places and a new parameter would touch every one in a single change. | Phase 2 |
+| Where the interrupt's exit code comes from | From the context: the signal is its cause, and `main` reads `context.Cause` before the dry-run handling. An interrupt under `--dry-run` therefore exits non-zero. A failed build's exit code still wins. | Phase 1 |
+| Which signals cancel the context | SIGINT and SIGTERM only. SIGHUP and SIGQUIT keep ending the process, as today. | Phase 1 |
+| What happens to the build command's signal relay | `internal/buildexec` keeps it. Both it and the context act on the same signal, and the second-signal exit waits for a running build to end. | Phase 1 |
+| How the context reaches a request | A field on `RequestParams`, permanently. The struct is built for one request and discarded, and the client's `Do` is called from many places, so a new parameter would touch every one in a single change. | Phase 2 |
 | Whether a cancelled request is an error to report | Yes: the command fails with the context's error, and nothing is retried. | Phase 2 |
 | Whether to add a command-wide timeout flag | Not in this work. It becomes possible after phase 1 and is a feature of its own. | none |
 | Whether #1550 is fixed with a transport limit or a context deadline | Open. #1550 proposes a limit on the HTTP transport and does not need this work. A context deadline is the other option once phase 2 has landed. | #1550 |
@@ -115,10 +122,12 @@ The first three belong in the decision record, because they change behaviour or 
 | Risk | Phase | How it is contained |
 | --- | --- | --- |
 | After phase 1, Ctrl+C is caught, so code that ignores the context keeps running until it finishes. Until phases 2 to 7 land, that is most code. | 1 | The second signal ends the process. If that is judged too weak, phase 1 can exit on the first signal after a short grace period until the later phases are in. |
-| A command that was killed mid-write now runs its deferred cleanup, which can behave differently from a hard stop. | 1 | Cleanup that runs is the intended gain. The phase 1 test covers a command with a deferred cleanup. |
+| A command that was killed mid-write now runs its deferred cleanup, which can behave differently from a hard stop. | 1 | Cleanup that runs is the intended gain. The phase 1 test covers a command with a deferred cleanup. Defers in `main` itself still do not run, because it ends with `os.Exit`. |
+| An interrupt is reported as success under `--dry-run`, or changes the exit code of a failed build. | 1 | The exit code comes from the context's cause, read before the dry-run handling, and a build's exit code keeps precedence. A test for each. |
+| The second-signal exit ends kosli while a build command is still running, leaving the build behind. | 1 | The exit waits for the build, which the relay's kill timer bounds. A test covers it. |
 | A cancelled request is retried by the HTTP client or by watch mode's own retry. | 2, 4 | A test for each: cancellation is returned, not retried. |
 | Watch mode's stop behaviour changes when its own signal handling is removed. | 4 | The existing watch tests already pin it: stop on SIGTERM, and a second signal ends the process. |
-| A wide, mechanical change hides a missed call site. | 5, 6, 7 | A lint rule that forbids `context.Background()` outside `main` and tests, turned on for each package as its phase lands. |
+| A wide, mechanical change hides a missed call site. | 5, 6, 7 | A lint rule that forbids `context.Background()` and `context.TODO()` outside `main` and tests, turned on for each package as its phase lands. |
 | Function signatures change across many packages, which conflicts with other open branches. | 5, 6, 7 | One package per pull request, merged quickly. |
 
 How each phase is checked:
