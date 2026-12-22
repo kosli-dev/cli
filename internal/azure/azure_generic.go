@@ -17,6 +17,7 @@ func AzureWorkloads(apps []*AppData) []envreport.Workload {
 }
 
 // azureWorkload is one app running its image, or its package, as its one instance.
+// Both kinds of app have exactly one digest, so the app's name can name its component.
 // Only a docker log gives a start time; the server reads the 0 the typed report
 // sends without one back from an instance with none.
 func azureWorkload(app *AppData) envreport.Workload {
