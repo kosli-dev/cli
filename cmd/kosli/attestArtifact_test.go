@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -312,7 +313,7 @@ func TestAttestArtifactMissingArtifactFailsUnderDryRun(t *testing.T) {
 	cmd, err := newRootCmd(io.Discard, io.Discard, args)
 	require.NoError(t, err)
 
-	code, ok := buildExitCode(innerMain(cmd, append([]string{"kosli"}, args...)))
+	code, ok := buildExitCode(innerMain(context.Background(), cmd, append([]string{"kosli"}, args...)))
 	require.True(t, ok)
 	require.Equal(t, 1, code)
 }

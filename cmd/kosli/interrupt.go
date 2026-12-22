@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"sync"
 	"syscall"
 	"time"
@@ -67,6 +68,15 @@ type interruptWatch struct {
 }
 
 type interruptWatchKey struct{}
+
+// interruptContext returns the context every command runs with: SIGINT or
+// SIGTERM cancels it.
+func interruptContext() context.Context {
+	// Room for the second interrupt while the first is being handled.
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	return withInterrupts(context.Background(), signals, logger.ErrOut, os.Exit)
+}
 
 // withInterrupts returns a context that the first signal received on signals
 // cancels, with the signal as its cause. The watch ends when signals is closed.

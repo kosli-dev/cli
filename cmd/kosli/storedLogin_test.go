@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -276,7 +277,7 @@ func runListEnvironments(t *testing.T, host, extra string) error {
 	args, err := shellwords.Parse(fmt.Sprintf(
 		"kosli list environments --org acme --host %s --config-file %s %s", host, noConfig, extra))
 	require.NoError(t, err)
-	_, _, err = runBufferedInnerMain(args)
+	_, _, err = runBufferedInnerMain(context.Background(), args)
 	return err
 }
 
