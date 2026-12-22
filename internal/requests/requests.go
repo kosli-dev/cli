@@ -113,20 +113,15 @@ func (c *Client) withSourcedToken(p *RequestParams) (*RequestParams, bool, error
 	if c.tokenSource == nil || p.DryRun || p.Token == "" || p.Token != c.sourcedToken {
 		return p, false, nil
 	}
-	token, err := c.tokenSource(uncancelled(p.Context))
+	// Without cancellation: a refresh spends a single-use token, so one cut
+	// short loses the stored login.
+	token, err := c.tokenSource(context.WithoutCancel(p.Context))
 	if err != nil {
 		return nil, false, err
 	}
 	sourced := *p
 	sourced.Token = token
 	return &sourced, true, nil
-}
-
-// uncancelled is ctx for the token source and the token renewal, which must
-// finish what they start: a refresh spends a token that works only once, so
-// one cut short loses the stored login.
-func uncancelled(ctx context.Context) context.Context {
-	return context.WithoutCancel(ctx)
 }
 
 // sourcedTokenKey marks the context of a request that carries a token from
@@ -140,7 +135,9 @@ func (c *Client) prepareRetry(req *http.Request) error {
 	if sourced, _ := req.Context().Value(sourcedTokenKey{}).(bool); !sourced || c.tokenSource == nil {
 		return nil
 	}
-	token, err := c.tokenSource(uncancelled(req.Context()))
+	// Without cancellation: a refresh spends a single-use token, so one cut
+	// short loses the stored login.
+	token, err := c.tokenSource(context.WithoutCancel(req.Context()))
 	if err != nil {
 		return err
 	}
@@ -452,7 +449,9 @@ func (c *Client) Do(p *RequestParams) (*HTTPResponse, error) {
 	if !sourced || c.renewToken == nil || !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusUnauthorized {
 		return resp, err
 	}
-	token, err := c.renewToken(uncancelled(p.Context), apiErr.sentToken)
+	// Without cancellation: a refresh spends a single-use token, so one cut
+	// short loses the stored login.
+	token, err := c.renewToken(context.WithoutCancel(p.Context), apiErr.sentToken)
 	if err != nil {
 		return nil, err
 	}
