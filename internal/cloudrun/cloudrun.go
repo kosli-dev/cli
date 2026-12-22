@@ -24,18 +24,27 @@ const sha256Marker = "@sha256:"
 // Service is a Cloud Run service together with the revisions referenced in
 // its current traffic configuration (any percent, including 0%).
 type Service struct {
-	Name      string
-	URI       string
-	Revisions []Revision
+	Name         string
+	ResourceName string // e.g. "projects/p/locations/r/services/svc"
+	URI          string
+	Revisions    []Revision
+}
+
+// Container is one container of a revision or job. Its Image is a key of that
+// revision's or job's Digests.
+type Container struct {
+	Name  string
+	Image string
 }
 
 // Revision is a single Cloud Run revision and the digest-pinned images of its
 // containers. A digest value of "" means the image string was not digest-pinned
 // and the digest could not be parsed without a registry lookup.
 type Revision struct {
-	Name      string
-	Digests   map[string]string
-	CreatedAt time.Time
+	Name       string
+	Containers []Container
+	Digests    map[string]string
+	CreatedAt  time.Time
 }
 
 // Job is a Cloud Run Job and the digest-pinned images of the containers in its
@@ -44,9 +53,11 @@ type Revision struct {
 // semantics as Revision: "" means the image was not digest-pinned and the
 // digest could not be parsed without a registry lookup.
 type Job struct {
-	Name      string
-	Digests   map[string]string
-	CreatedAt time.Time
+	Name         string
+	ResourceName string // e.g. "projects/p/locations/r/jobs/job"
+	Containers   []Container
+	Digests      map[string]string
+	CreatedAt    time.Time
 }
 
 // apiClient is the unexported seam that lets tests substitute a fake.
@@ -165,8 +176,9 @@ func (c *Client) ListServices(ctx context.Context, project, region string) ([]Se
 
 func (c *Client) toService(ctx context.Context, raw *runpb.Service) (Service, error) {
 	svc := Service{
-		Name: shortName(raw.GetName()),
-		URI:  raw.GetUri(),
+		Name:         shortName(raw.GetName()),
+		ResourceName: raw.GetName(),
+		URI:          raw.GetUri(),
 	}
 	revNames := trafficRevisionNames(raw)
 	for _, revShort := range revNames {
@@ -176,8 +188,7 @@ func (c *Client) toService(ctx context.Context, raw *runpb.Service) (Service, er
 			return Service{}, fmt.Errorf("getting revision %s: %w", fullName, err)
 		}
 		revision := toRevision(rev)
-		c.resolveTagPinnedDigests(revision.Digests)
-		c.resolveNamesForDigestPinned(revision.Digests)
+		c.resolveImages(revision.Containers, revision.Digests)
 		svc.Revisions = append(svc.Revisions, revision)
 	}
 	return svc, nil
@@ -219,11 +230,22 @@ func (c *Client) ListJobs(ctx context.Context, project, region string) ([]Job, e
 	out := make([]Job, 0, len(rawJobs))
 	for _, raw := range rawJobs {
 		job := toJob(raw)
-		c.resolveTagPinnedDigests(job.Digests)
-		c.resolveNamesForDigestPinned(job.Digests)
+		c.resolveImages(job.Containers, job.Digests)
 		out = append(out, job)
 	}
 	return out, nil
+}
+
+// resolveImages fills in the digests and tags the registry knows, and gives each
+// container the name its image then has in digests.
+func (c *Client) resolveImages(containers []Container, digests map[string]string) {
+	c.resolveTagPinnedDigests(digests)
+	renamed := c.resolveNamesForDigestPinned(digests)
+	for i, container := range containers {
+		if tagPinned, ok := renamed[container.Image]; ok {
+			containers[i].Image = tagPinned
+		}
+	}
 }
 
 // resolveTagPinnedDigests walks the digests map and, for each entry whose
@@ -258,13 +280,15 @@ func (c *Client) resolveTagPinnedDigests(digests map[string]string) {
 // resolver for a tag pointing at the digest. On success the digest-pinned
 // key is replaced with a tag-pinned key ("image:<tag>"); the hex value
 // (the digest) is preserved. Failures are logged at debug level and leave
-// the entry untouched — never fatal.
+// the entry untouched — never fatal. It returns the tag-pinned key of each
+// digest-pinned one it replaced.
 //
 // No-op when the Client was constructed with resolveNames=false (the
 // tagResolver is nil), or when ADC token-source construction failed.
-func (c *Client) resolveNamesForDigestPinned(digests map[string]string) {
+func (c *Client) resolveNamesForDigestPinned(digests map[string]string) map[string]string {
+	renamed := map[string]string{}
 	if c.tagResolver == nil {
-		return
+		return renamed
 	}
 	for image, hex := range digests {
 		idx := strings.Index(image, sha256Marker)
@@ -279,41 +303,49 @@ func (c *Client) resolveNamesForDigestPinned(digests map[string]string) {
 		tagPinned := image[:idx] + ":" + tag
 		delete(digests, image)
 		digests[tagPinned] = hex
+		renamed[image] = tagPinned
 	}
+	return renamed
+}
+
+// toContainers gives the containers, and the digest of each image they run.
+func toContainers(raw []*runpb.Container) ([]Container, map[string]string) {
+	containers := make([]Container, 0, len(raw))
+	digests := make(map[string]string, len(raw))
+	for _, container := range raw {
+		image := container.GetImage()
+		containers = append(containers, Container{Name: container.GetName(), Image: image})
+		digests[image] = parseDigest(image)
+	}
+	return containers, digests
 }
 
 func toJob(j *runpb.Job) Job {
-	containers := j.GetTemplate().GetTemplate().GetContainers()
-	digests := make(map[string]string, len(containers))
-	for _, container := range containers {
-		image := container.GetImage()
-		digests[image] = parseDigest(image)
-	}
+	containers, digests := toContainers(j.GetTemplate().GetTemplate().GetContainers())
 	var createdAt time.Time
 	if ts := j.GetCreateTime(); ts != nil {
 		createdAt = ts.AsTime()
 	}
 	return Job{
-		Name:      shortName(j.GetName()),
-		Digests:   digests,
-		CreatedAt: createdAt,
+		Name:         shortName(j.GetName()),
+		ResourceName: j.GetName(),
+		Containers:   containers,
+		Digests:      digests,
+		CreatedAt:    createdAt,
 	}
 }
 
 func toRevision(rev *runpb.Revision) Revision {
-	digests := make(map[string]string, len(rev.GetContainers()))
-	for _, container := range rev.GetContainers() {
-		image := container.GetImage()
-		digests[image] = parseDigest(image)
-	}
+	containers, digests := toContainers(rev.GetContainers())
 	var createdAt time.Time
 	if ts := rev.GetCreateTime(); ts != nil {
 		createdAt = ts.AsTime()
 	}
 	return Revision{
-		Name:      shortName(rev.GetName()),
-		Digests:   digests,
-		CreatedAt: createdAt,
+		Name:       shortName(rev.GetName()),
+		Containers: containers,
+		Digests:    digests,
+		CreatedAt:  createdAt,
 	}
 }
 

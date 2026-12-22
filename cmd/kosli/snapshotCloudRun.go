@@ -101,6 +101,7 @@ type snapshotCloudRunOptions struct {
 	region         string
 	resolveNames   bool
 	resourceFilter *filters.ResourceFilterOptions
+	generic        bool
 }
 
 func newSnapshotCloudRunCmd(out io.Writer) *cobra.Command {
@@ -140,6 +141,7 @@ func newSnapshotCloudRunCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringSliceVar(&o.resourceFilter.IncludeNamesRegex, "include-regex", []string{}, cloudRunIncludeRegexFlag)
 	cmd.Flags().StringSliceVar(&o.resourceFilter.ExcludeNames, "exclude", []string{}, cloudRunExcludeFlag)
 	cmd.Flags().StringSliceVar(&o.resourceFilter.ExcludeNamesRegex, "exclude-regex", []string{}, cloudRunExcludeRegexFlag)
+	addGenericFlag(cmd, &o.generic)
 	addDryRunFlag(cmd)
 
 	if err := RequireFlags(cmd, []string{"project", "region"}); err != nil {
@@ -150,52 +152,64 @@ func newSnapshotCloudRunCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *snapshotCloudRunOptions) run(args []string) error {
+	if o.generic {
+		return o.runGeneric(args)
+	}
 	envName := args[0]
 	return newSnapshotReporter().report(envName, "cloud-run", func() (any, string, error) {
-		// compile the filter patterns once, instead of once per service and job
-		compiledFilter := o.resourceFilter.Compile()
-
-		ctx := context.Background()
-		client, err := newCloudRunClient(ctx, o.resolveNames)
+		services, jobs, err := o.selected()
 		if err != nil {
 			return nil, "", err
 		}
-		if closer, ok := client.(io.Closer); ok {
-			defer func() { _ = closer.Close() }()
-		}
-		services, err := client.ListServices(ctx, o.project, o.region)
-		if err != nil {
-			return nil, "", cloudrun.Classify(err, o.project, o.region)
-		}
-		jobs, err := client.ListJobs(ctx, o.project, o.region)
-		if err != nil {
-			return nil, "", cloudrun.Classify(err, o.project, o.region)
-		}
-
-		filteredServices := make([]cloudrun.Service, 0, len(services))
-		for _, svc := range services {
-			included, err := compiledFilter.ShouldInclude(svc.Name)
-			if err != nil {
-				return nil, "", err
-			}
-			if included {
-				filteredServices = append(filteredServices, svc)
-			}
-		}
-		filteredJobs := make([]cloudrun.Job, 0, len(jobs))
-		for _, job := range jobs {
-			included, err := compiledFilter.ShouldInclude(job.Name)
-			if err != nil {
-				return nil, "", err
-			}
-			if included {
-				filteredJobs = append(filteredJobs, job)
-			}
-		}
-		compiledFilter.WarnIfLeftOutAll(len(services)+len(jobs), len(filteredServices)+len(filteredJobs), "Cloud Run services and jobs", logger)
-
-		payload := cloudrun.ToEnvRequest(filteredServices, filteredJobs)
+		payload := cloudrun.ToEnvRequest(services, jobs)
 		reported := fmt.Sprintf("[%d] artifacts were reported to environment %s", len(payload.Artifacts), envName)
 		return payload, reported, nil
 	})
+}
+
+// selected lists the services and jobs of the project and region that the filters
+// keep, warning when they leave out all of them.
+func (o *snapshotCloudRunOptions) selected() ([]cloudrun.Service, []cloudrun.Job, error) {
+	// compile the filter patterns once, instead of once per service and job
+	compiledFilter := o.resourceFilter.Compile()
+
+	ctx := context.Background()
+	client, err := newCloudRunClient(ctx, o.resolveNames)
+	if err != nil {
+		return nil, nil, err
+	}
+	if closer, ok := client.(io.Closer); ok {
+		defer func() { _ = closer.Close() }()
+	}
+	services, err := client.ListServices(ctx, o.project, o.region)
+	if err != nil {
+		return nil, nil, cloudrun.Classify(err, o.project, o.region)
+	}
+	jobs, err := client.ListJobs(ctx, o.project, o.region)
+	if err != nil {
+		return nil, nil, cloudrun.Classify(err, o.project, o.region)
+	}
+
+	filteredServices := make([]cloudrun.Service, 0, len(services))
+	for _, svc := range services {
+		included, err := compiledFilter.ShouldInclude(svc.Name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if included {
+			filteredServices = append(filteredServices, svc)
+		}
+	}
+	filteredJobs := make([]cloudrun.Job, 0, len(jobs))
+	for _, job := range jobs {
+		included, err := compiledFilter.ShouldInclude(job.Name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if included {
+			filteredJobs = append(filteredJobs, job)
+		}
+	}
+	compiledFilter.WarnIfLeftOutAll(len(services)+len(jobs), len(filteredServices)+len(filteredJobs), "Cloud Run services and jobs", logger)
+	return filteredServices, filteredJobs, nil
 }
