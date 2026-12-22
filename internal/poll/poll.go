@@ -7,8 +7,9 @@ import (
 	"time"
 )
 
-// Options must have every field positive. Timeout bounds the polling, not a read
-// in flight, so one slow read can overrun it.
+// Options must have Initial and Max positive. Timeout bounds the polling, not a
+// read in flight, so one slow read can overrun it. With a Timeout that is not
+// positive there is one read and no wait.
 type Options struct {
 	Timeout time.Duration
 	Initial time.Duration
@@ -39,13 +40,13 @@ func (e *ExpiredError) Error() string {
 }
 
 // Until calls read until it reports done, read fails, ctx ends, or the budget
-// expires. It returns a value only when read reported it done. Cancelling ctx
-// cannot abort a read in flight.
+// expires. The last wait is cut to what is left of the budget, so the last read
+// is made as the budget ends. It returns a value only when read reported it
+// done. Cancelling ctx cannot abort a read in flight.
 func Until[T any](ctx context.Context, options Options, read func() (T, bool, error)) (T, error) {
 	var zero T
 	// Measured, because a slow read can overrun the budget.
 	started := time.Now()
-	expired := time.After(options.Timeout)
 	interval := options.Initial
 
 	for {
@@ -63,12 +64,14 @@ func Until[T any](ctx context.Context, options Options, read func() (T, bool, er
 			return value, nil
 		}
 
+		waited := time.Since(started)
+		if waited >= options.Timeout {
+			return zero, &ExpiredError{Waited: waited.Round(time.Millisecond)}
+		}
 		select {
 		case <-ctx.Done():
 			return zero, ctx.Err()
-		case <-expired:
-			return zero, &ExpiredError{Waited: time.Since(started).Round(time.Millisecond)}
-		case <-time.After(interval):
+		case <-time.After(min(interval, options.Timeout-waited)):
 		}
 		interval = nextInterval(interval, options.Max)
 	}

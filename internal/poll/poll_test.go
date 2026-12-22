@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -111,4 +112,41 @@ func TestOrFillsOnlyTheFieldsThatAreNotSet(t *testing.T) {
 	require.Equal(t,
 		Options{Timeout: 30 * time.Second, Initial: 500 * time.Millisecond, Max: 5 * time.Second},
 		Options{Timeout: -time.Second}.Or(defaults), "a negative field is not set")
+}
+
+// pendingReads is a read that is never done, and how long after start each
+// call of it came.
+func pendingReads(start time.Time) (func() (string, bool, error), *[]time.Duration) {
+	readAt := &[]time.Duration{}
+	return func() (string, bool, error) {
+		*readAt = append(*readAt, time.Since(start))
+		return "pending", false, nil
+	}, readAt
+}
+
+// What became done during the last wait would otherwise be reported as pending.
+func TestUntilReadsOnceMoreAsTheBudgetEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		read, readAt := pendingReads(time.Now())
+		options := Options{Timeout: 10 * time.Second, Initial: time.Second, Max: 4 * time.Second}
+
+		_, err := Until(context.Background(), options, read)
+
+		var expired *ExpiredError
+		require.ErrorAs(t, err, &expired)
+		require.Equal(t, 10*time.Second, expired.Waited)
+		require.Equal(t, []time.Duration{0, time.Second, 3 * time.Second, 7 * time.Second, 10 * time.Second}, *readAt)
+	})
+}
+
+func TestUntilWithNoBudgetReadsOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		read, readAt := pendingReads(time.Now())
+
+		_, err := Until(context.Background(), Options{Initial: time.Second, Max: time.Second}, read)
+
+		var expired *ExpiredError
+		require.ErrorAs(t, err, &expired)
+		require.Equal(t, []time.Duration{0}, *readAt)
+	})
 }
