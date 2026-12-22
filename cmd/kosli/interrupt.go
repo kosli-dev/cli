@@ -118,6 +118,11 @@ func (w *interruptWatch) endIfDue() {
 		w.timer = time.AfterFunc(interruptGrace, func() {
 			w.mu.Lock()
 			defer w.mu.Unlock()
+			// A build started during the wait. Releasing its hold starts a new one.
+			if w.holds > 0 {
+				w.timer = nil
+				return
+			}
 			w.end(fmt.Sprintf("the command did not stop within %s of %s", interruptGrace, signalName(w.first)))
 		})
 	}

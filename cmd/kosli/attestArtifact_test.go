@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -577,4 +578,19 @@ func TestAttestArtifactPayload_RepoInfoOmittedWhenNil(t *testing.T) {
 // a normal test function and pass our suite to suite.Run
 func TestAttestArtifactCommandTestSuite(t *testing.T) {
 	suite.Run(t, new(AttestArtifactCommandTestSuite))
+}
+
+func TestRunBuildDoesNotStartABuildAfterAnInterrupt(t *testing.T) {
+	built := filepath.Join(t.TempDir(), "built")
+	ctx, cancel := context.WithCancelCause(context.Background())
+	cancel(&interruptedError{sig: syscall.SIGINT})
+	o := &attestArtifactOptions{
+		fingerprintOptions: &fingerprintOptions{artifactType: "file"},
+		buildCmd:           []string{"touch", built},
+	}
+
+	err := o.runBuild(ctx, built, nil, io.Discard, io.Discard)
+
+	require.EqualError(t, err, "interrupted by SIGINT")
+	require.NoFileExists(t, built)
 }

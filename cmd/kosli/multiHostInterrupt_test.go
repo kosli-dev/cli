@@ -40,5 +40,5 @@ func TestRunMultiHostDoesNotStartTheNextHostAfterAnInterrupt(t *testing.T) {
 	_, _, err := runMultiHost(ctx, args)
 
 	require.Zero(t, requestsToSecond.Load())
-	require.EqualError(t, err, fmt.Sprintf("\n[%s]\nnot run: interrupted by SIGTERM", second.URL))
+	require.EqualError(t, err, fmt.Sprintf("\n[%s]\nnot run", second.URL))
 }

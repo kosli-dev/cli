@@ -134,6 +134,28 @@ func TestInterruptsDoNotEndKosliWhileABuildRuns(t *testing.T) {
 		})
 	})
 
+	t.Run("a build that starts after the interrupt is not cut short by the wait already running", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, r := startInterrupts(t)
+			r.send(syscall.SIGTERM)
+			time.Sleep(interruptGrace / 2)
+			buildEnded := holdInterruptExit(ctx)
+
+			time.Sleep(3 * interruptGrace)
+			synctest.Wait()
+			require.Empty(t, r.exitCodes())
+
+			buildEnded()
+			time.Sleep(interruptGrace - time.Millisecond)
+			synctest.Wait()
+			require.Empty(t, r.exitCodes())
+
+			time.Sleep(time.Millisecond)
+			synctest.Wait()
+			require.Equal(t, []int{143}, r.exitCodes())
+		})
+	})
+
 	t.Run("a context that is not watched has nothing to hold", func(t *testing.T) {
 		holdInterruptExit(context.Background())()
 	})

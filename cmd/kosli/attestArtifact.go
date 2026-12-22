@@ -250,6 +250,10 @@ func validateBuildCommand(buildCmd []string, fingerprint string) error {
 // runBuild runs the build command, then fingerprints the artifact it built and
 // records the build in the attestation's annotations.
 func (o *attestArtifactOptions) runBuild(ctx context.Context, artifactName string, stdin io.Reader, stdout, stderr io.Writer) error {
+	// Checked here because the build below runs with a context that hides it.
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
 	var before string
 	// Only files: hashing a large directory twice would slow down every build.
 	if o.fingerprintOptions.artifactType == "file" {
