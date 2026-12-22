@@ -147,6 +147,39 @@ func TestCloudRunWorkloads(t *testing.T) {
 			}]`,
 		},
 		{
+			name: "an unnamed container's component has the service's or job's name, as the server refuses an empty one",
+			services: []Service{{
+				Name:         "search",
+				ResourceName: acme + "/services/search",
+				Revisions: []Revision{{
+					Name:       "search-00012-kof",
+					Containers: []Container{{Name: "", Image: searchTag}},
+					Digests:    map[string]string{searchTag: searchSha},
+					CreatedAt:  started,
+				}},
+			}},
+			jobs: []Job{{
+				Name:         "nightly-export",
+				ResourceName: acme + "/jobs/nightly-export",
+				Containers:   []Container{{Name: "", Image: exportTag}},
+				Digests:      map[string]string{exportTag: exportSha},
+				CreatedAt:    started,
+			}},
+			want: `[{
+				"id": "` + acme + `/services/search",
+				"name": "search",
+				"kind": "service",
+				"components": [` + searchComp + `],
+				"instances": [{"id": "search-00012-kof", "started_at": "2025-11-24T16:00:00Z"}]
+			}, {
+				"id": "` + acme + `/jobs/nightly-export",
+				"name": "nightly-export",
+				"kind": "job",
+				"components": [{"name": "nightly-export", "artifact": {"name": "` + exportTag + `", "fingerprint": "` + exportSha + `"}}],
+				"instances": [{"started_at": "2025-11-24T16:00:00Z"}]
+			}]`,
+		},
+		{
 			name:     "a service with no revision has no components and no instances",
 			services: search(),
 			want: `[{

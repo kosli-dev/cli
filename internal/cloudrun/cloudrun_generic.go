@@ -24,11 +24,11 @@ func CloudRunWorkloads(services []Service, jobs []Job) []envreport.Workload {
 func serviceWorkload(service Service) envreport.Workload {
 	components := []envreport.Component{}
 	if len(service.Revisions) > 0 {
-		components = revisionComponents(service.Revisions[0])
+		components = revisionComponents(service.Name, service.Revisions[0])
 	}
 	instances := []envreport.Instance{}
 	for _, revision := range service.Revisions {
-		instances = append(instances, revisionInstance(revision, components))
+		instances = append(instances, revisionInstance(service.Name, revision, components))
 	}
 	return envreport.Workload{
 		ID:         service.ResourceName,
@@ -41,9 +41,9 @@ func serviceWorkload(service Service) envreport.Workload {
 
 // revisionInstance has components of its own only when the revision runs other
 // artifacts than its workload's components, as when traffic is split in a rollout.
-func revisionInstance(revision Revision, workloadComponents []envreport.Component) envreport.Instance {
+func revisionInstance(serviceName string, revision Revision, workloadComponents []envreport.Component) envreport.Instance {
 	instance := envreport.Instance{ID: revision.Name, StartedAt: envreport.UTCTime(revision.CreatedAt)}
-	components := revisionComponents(revision)
+	components := revisionComponents(serviceName, revision)
 	if !reflect.DeepEqual(components, workloadComponents) {
 		instance.Components = &components
 	}
@@ -51,8 +51,8 @@ func revisionInstance(revision Revision, workloadComponents []envreport.Componen
 }
 
 // revisionComponents is a component per container the revision runs.
-func revisionComponents(revision Revision) []envreport.Component {
-	return containerComponents(revision.Containers, revision.Digests)
+func revisionComponents(serviceName string, revision Revision) []envreport.Component {
+	return containerComponents(serviceName, revision.Containers, revision.Digests)
 }
 
 // jobWorkload is the job as its one instance, which has no id as a job has no revisions.
@@ -61,17 +61,23 @@ func jobWorkload(job Job) envreport.Workload {
 		ID:         job.ResourceName,
 		Name:       job.Name,
 		Kind:       KindJob,
-		Components: containerComponents(job.Containers, job.Digests),
+		Components: containerComponents(job.Name, job.Containers, job.Digests),
 		Instances:  []envreport.Instance{{StartedAt: envreport.UTCTime(job.CreatedAt)}},
 	}
 }
 
 // containerComponents is a component per container, with its image's entry in digests.
-func containerComponents(containers []Container, digests map[string]string) []envreport.Component {
+// Cloud Run lets a container have no name and the server refuses a component without
+// one, so an unnamed container's component is named after its workload.
+func containerComponents(workloadName string, containers []Container, digests map[string]string) []envreport.Component {
 	components := []envreport.Component{}
 	for _, container := range containers {
+		name := container.Name
+		if name == "" {
+			name = workloadName
+		}
 		components = append(components, envreport.Component{
-			Name:     container.Name,
+			Name:     name,
 			Artifact: imageArtifact(container.Image, digests[container.Image]),
 		})
 	}
