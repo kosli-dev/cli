@@ -14,10 +14,12 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kosli-dev/cli/internal/digest"
 	"github.com/kosli-dev/cli/internal/server"
+	"github.com/rjeczalik/notify"
 	"github.com/stretchr/testify/require"
 )
 
@@ -711,5 +713,47 @@ func TestSnapshotPathsWatchReportsAChangeMadeDuringTheFirstReport(t *testing.T) 
 
 	requireAChangeDuringTheFirstReportIsReported(t, file, func(reporter *snapshotReporter, stop <-chan struct{}) error {
 		return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+	})
+}
+
+// writeEvent is a write to path, as the watch receives it.
+type writeEvent struct{ path string }
+
+func (e writeEvent) Event() notify.Event { return notify.Write }
+func (e writeEvent) Path() string        { return e.path }
+func (e writeEvent) Sys() any            { return nil }
+
+// A report that fails is sent again after 5 seconds, then after twice as long
+// each time, and no more once it was accepted. The clock is synctest's, so the
+// waits are the ones a real watch has and take no time.
+func TestPathsWatchRetriesAFailedReportAtItsDefaultWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		artifacts, err := watchedArtifacts([]server.ArtifactPathSpec{{Path: dir}})
+		require.NoError(t, err)
+		// The events are made here and not by startPathsWatch: notify sends
+		// from goroutines of its own, which may not use a channel of the bubble.
+		watch := &pathsWatch{artifacts: artifacts, events: make(chan notify.EventInfo, 8)}
+
+		start := time.Now()
+		var reportedAfter []time.Duration
+		report := func() error {
+			reportedAfter = append(reportedAfter, time.Since(start))
+			if len(reportedAfter) <= 2 {
+				return errors.New("the server is down")
+			}
+			return nil
+		}
+		stop := make(chan struct{})
+		done := make(chan error, 1)
+		go func() { done <- watch.run(stop, report, defaultWatchTiming(defaultWatchDebounce)) }()
+
+		watch.events <- writeEvent{path: filepath.Join(artifacts[0].root, "app.conf")}
+		time.Sleep(time.Hour)
+		synctest.Wait()
+
+		require.Equal(t, []time.Duration{2 * time.Second, 7 * time.Second, 17 * time.Second}, reportedAfter)
+		close(stop)
+		require.NoError(t, <-done)
 	})
 }
