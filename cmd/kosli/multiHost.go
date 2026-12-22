@@ -95,6 +95,11 @@ func runMultiHost(ctx context.Context, args []string) (string, string, error) {
 	secondariesOut := ""
 	secondariesErr := ""
 	for i := 1; i < len(opts.hosts); i++ {
+		// Reported as an error: a run that skipped a host must not exit 0.
+		if ctx.Err() != nil {
+			errorMessage += fmt.Sprintf("\n[%s]\nnot run: %s", opts.hosts[i], context.Cause(ctx))
+			continue
+		}
 		argsN := argsAppendHostApiTokenFlags(i)
 		outputN, stdErrN, errN := runBufferedInnerMain(ctx, argsN)
 
