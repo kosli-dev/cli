@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/url"
@@ -36,14 +37,14 @@ func newDisableExperimentalCmd(out io.Writer) *cobra.Command {
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.payload.Enabled = false
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
 	return cmd
 }
 
-func (o *betaOptions) run(args []string) error {
+func (o *betaOptions) run(ctx context.Context, args []string) error {
 	url, err := url.JoinPath(global.Host, "api/v2/organizations", global.Org, "experimental_features")
 	if err != nil {
 		return err
@@ -54,6 +55,7 @@ func (o *betaOptions) run(args []string) error {
 	}
 
 	reqParams := &requests.RequestParams{
+		Context: ctx,
 		Method:  http.MethodPut,
 		URL:     url,
 		Payload: o.payload,

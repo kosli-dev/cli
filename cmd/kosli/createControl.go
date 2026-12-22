@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/url"
@@ -51,7 +52,7 @@ func newCreateControlCmd(out io.Writer) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -68,7 +69,7 @@ func newCreateControlCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *createControlOptions) run(args []string) error {
+func (o *createControlOptions) run(ctx context.Context, args []string) error {
 	o.payload.Identifier = args[0]
 	url, err := url.JoinPath(global.Host, "api/v2/controls", global.Org)
 	if err != nil {
@@ -76,6 +77,7 @@ func (o *createControlOptions) run(args []string) error {
 	}
 
 	reqParams := &requests.RequestParams{
+		Context: ctx,
 		Method:  http.MethodPost,
 		URL:     url,
 		Payload: o.payload,

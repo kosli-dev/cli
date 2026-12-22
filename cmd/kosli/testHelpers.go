@@ -321,7 +321,9 @@ func normalize(in []byte) []byte {
 func ArchiveCustomAttestationType(typeName string, t *testing.T) {
 	t.Helper()
 
-	err := newArchiveAttestationTypeCmd(os.Stdout).RunE(nil, []string{typeName})
+	cmd := newArchiveAttestationTypeCmd(os.Stdout)
+	cmd.SetContext(t.Context())
+	err := cmd.RunE(cmd, []string{typeName})
 	require.NoError(t, err, "attestation type should be archived without error")
 }
 
@@ -343,7 +345,7 @@ func CreateCustomAttestationTypeWithSummary(typeName, schemaFilePath string, jqE
 		jqRules:        jqEvaluators,
 		summaryJSON:    summaryJSON,
 	}
-	err := o.run([]string{typeName})
+	err := o.run(t.Context(), []string{typeName})
 	require.NoError(t, err, "attestation type should be created without error")
 }
 
@@ -358,7 +360,7 @@ func CreateFlow(flowName string, t *testing.T) {
 		UseEmptyTemplate: true,
 	}
 
-	err := o.run([]string{flowName})
+	err := o.run(t.Context(), []string{flowName})
 	require.NoError(t, err, "flow should be created without error")
 }
 
@@ -373,7 +375,7 @@ func CreateFlowWithTemplate(flowName, templatePath string, t *testing.T) {
 		TemplateFile: templatePath,
 	}
 
-	err := o.run([]string{flowName})
+	err := o.run(t.Context(), []string{flowName})
 	require.NoError(t, err, "flow should be created without error")
 }
 
@@ -396,7 +398,7 @@ func BeginTrail(trailName, flowName, templatePath string, t *testing.T) {
 		flow:         flowName,
 	}
 
-	err := o.run([]string{trailName})
+	err := o.run(t.Context(), []string{trailName})
 	require.NoError(t, err, "trail should be begun without error")
 }
 
@@ -418,7 +420,7 @@ func CreateArtifact(flowName, artifactFingerprint, artifactName string, t *testi
 
 	o.fingerprintOptions = new(fingerprintOptions)
 
-	err := o.run([]string{artifactName})
+	err := o.run(t.Context(), []string{artifactName})
 	require.NoError(t, err, "artifact should be created without error")
 }
 
@@ -441,7 +443,7 @@ func CreateArtifactOnTrail(flowName, trailName, stepName, artifactFingerprint, a
 
 	o.fingerprintOptions = new(fingerprintOptions)
 
-	err := o.run([]string{artifactName})
+	err := o.run(t.Context(), []string{artifactName})
 	require.NoError(t, err, "artifact should be created without error")
 }
 
@@ -462,7 +464,7 @@ func CreateArtifactWithCommit(flowName, artifactFingerprint, artifactName string
 
 	o.fingerprintOptions = new(fingerprintOptions)
 
-	err := o.run([]string{artifactName})
+	err := o.run(t.Context(), []string{artifactName})
 	require.NoError(t, err, "artifact should be created without error")
 }
 
@@ -471,7 +473,7 @@ func EnableBeta(t *testing.T) {
 	t.Helper()
 	o := &betaOptions{}
 	o.payload.Enabled = true
-	err := o.run([]string{})
+	err := o.run(t.Context(), []string{})
 	require.NoError(t, err, "beta should be enabled without error")
 }
 
@@ -486,7 +488,7 @@ func CreateEnv(org, envName, envType string, t *testing.T) {
 		},
 	}
 
-	err := o.run([]string{envName})
+	err := o.run(t.Context(), []string{envName})
 	require.NoError(t, err, "env should be created without error")
 }
 
@@ -496,7 +498,7 @@ func ReportServerArtifactToEnv(paths []string, envName string, t *testing.T) {
 	o := &snapshotServerOptions{
 		paths: paths,
 	}
-	err := o.run([]string{envName})
+	err := o.run(t.Context(), []string{envName})
 	require.NoError(t, err, "server env should be reported without error")
 }
 
@@ -521,6 +523,7 @@ func CreateControl(org, identifier, name string, t *testing.T) {
 	require.NoError(t, err, "control URL should be constructed without error")
 
 	reqParams := &requests.RequestParams{
+		Context: t.Context(),
 		Method:  http.MethodPost,
 		URL:     u,
 		Payload: map[string]string{"identifier": identifier, "name": name},
@@ -534,7 +537,7 @@ func CreateControl(org, identifier, name string, t *testing.T) {
 // (the `id` field), which is the identifier used to tag the repo.
 func GetRepoInnerID(org, repoName string, t *testing.T) string {
 	t.Helper()
-	id, err := fetchRepoInnerID(org, repoName, "")
+	id, err := fetchRepoInnerID(t.Context(), org, repoName, "")
 	require.NoError(t, err, "repo inner id should be resolved without error")
 	return id
 }
@@ -545,9 +548,10 @@ func ArchiveControl(org, identifier string, t *testing.T) {
 	require.NoError(t, err, "control archive URL should be constructed without error")
 
 	reqParams := &requests.RequestParams{
-		Method: http.MethodPost,
-		URL:    u,
-		Token:  global.ApiToken,
+		Context: t.Context(),
+		Method:  http.MethodPost,
+		URL:     u,
+		Token:   global.ApiToken,
 	}
 	_, err = kosliClient.Do(reqParams)
 	require.NoError(t, err, "control should be archived without error")
@@ -559,6 +563,7 @@ func TagControl(org, identifier string, tags map[string]string, t *testing.T) {
 	require.NoError(t, err, "control tag URL should be constructed without error")
 
 	reqParams := &requests.RequestParams{
+		Context: t.Context(),
 		Method:  http.MethodPatch,
 		URL:     u,
 		Payload: TagResourcePayload{SetTags: tags},
@@ -575,6 +580,7 @@ func TagRepo(org, innerID string, tags map[string]string, t *testing.T) {
 	require.NoError(t, err, "repo tag URL should be constructed without error")
 
 	reqParams := &requests.RequestParams{
+		Context: t.Context(),
 		Method:  http.MethodPatch,
 		URL:     u,
 		Payload: TagResourcePayload{SetTags: tags},
@@ -601,7 +607,7 @@ func CreatePolicyWithFile(org, policyName, policyFilePath string, t *testing.T) 
 		},
 	}
 
-	err := o.run([]string{policyName, policyFilePath})
+	err := o.run(t.Context(), []string{policyName, policyFilePath})
 	require.NoError(t, err, "policy should be created without error")
 }
 
@@ -624,7 +630,7 @@ func CreateDecisionAttestation(flowName, trailName, controlID, attestationName s
 			},
 		},
 	}
-	err := o.run([]string{})
+	err := o.run(t.Context(), []string{})
 	require.NoError(t, err, "decision attestation should be created without error")
 }
 
@@ -637,7 +643,7 @@ func AttachPolicy(envNames []string, policyName string, t *testing.T) {
 		environments: envNames,
 	}
 
-	err := o.run([]string{policyName})
+	err := o.run(t.Context(), []string{policyName})
 	require.NoError(t, err, "policies should be attached without error")
 }
 
@@ -657,7 +663,7 @@ func CreateGenericArtifactAttestation(flowName, trailName, fingerprint, attestat
 			Compliant: compliant,
 		},
 	}
-	err := o.run([]string{})
+	err := o.run(t.Context(), []string{})
 	require.NoError(t, err, "generic artifact attestation should be created without error")
 }
 
@@ -684,7 +690,7 @@ func CreateGenericTrailAttestation(flowName, trailName, attestationName string, 
 			Compliant: true,
 		},
 	}
-	err := o.run([]string{})
+	err := o.run(t.Context(), []string{})
 	require.NoError(t, err, "generic artifact attestation should be created without error")
 }
 
@@ -696,7 +702,7 @@ func GetAttestationId(flowName, trailName, attestationName string, t *testing.T)
 		output: "json",
 	}
 	buffer := new(bytes.Buffer)
-	err := o.run(buffer, []string{attestationName})
+	err := o.run(t.Context(), buffer, []string{attestationName})
 	require.NoError(t, err, "attestation should be retrieved without error")
 
 	var data []map[string]any
@@ -717,7 +723,7 @@ func TagFlow(flowName, tagKey, tagValue string, t *testing.T) {
 			SetTags: map[string]string{tagKey: tagValue},
 		},
 	}
-	err := o.run([]string{"flow", flowName})
+	err := o.run(t.Context(), []string{"flow", flowName})
 	require.NoError(t, err, "flow should be tagged without error")
 }
 
@@ -729,6 +735,6 @@ func TagEnv(envName, tagKey, tagValue string, t *testing.T) {
 			SetTags: map[string]string{tagKey: tagValue},
 		},
 	}
-	err := o.run([]string{"env", envName})
+	err := o.run(t.Context(), []string{"env", envName})
 	require.NoError(t, err, "env should be tagged without error")
 }

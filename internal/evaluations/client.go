@@ -4,6 +4,7 @@
 package evaluations
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -126,7 +127,7 @@ func NewClient(httpClient *requests.Client, host, token string, dryRun bool) *Cl
 // of each other rather than disagreements, since each is deterministic for the
 // same policy and instant, so the cost is wasted work. Preventing it needs a
 // key the caller supplies, which the API does not take.
-func (c *Client) Create(org string, request CreateRequest) (*Evaluation, error) {
+func (c *Client) Create(ctx context.Context, org string, request CreateRequest) (*Evaluation, error) {
 	endpoint, err := url.JoinPath(c.host, "api/v2/evaluations", org)
 	if err != nil {
 		return nil, err
@@ -140,10 +141,11 @@ func (c *Client) Create(org string, request CreateRequest) (*Evaluation, error) 
 	}
 
 	response, err := c.http.Do(&requests.RequestParams{
-		Method: http.MethodPost,
-		URL:    endpoint,
-		Token:  c.token,
-		DryRun: c.dryRun,
+		Context: ctx,
+		Method:  http.MethodPost,
+		URL:     endpoint,
+		Token:   c.token,
+		DryRun:  c.dryRun,
 		Payload: createPayload{
 			Context:  createContext{Trails: request.Trails},
 			Policy:   createPolicy{Files: request.Files, Identifier: request.Identifier, Version: request.Version},

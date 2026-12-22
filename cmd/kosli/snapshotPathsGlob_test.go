@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -41,7 +42,7 @@ func reportedOnce(t *testing.T, generic bool, content string) ([]string, error) 
 	require.NoError(t, os.WriteFile(specFile, []byte(content), 0o600))
 	o := &snapshotPathsOptions{pathSpecFile: specFile, generic: generic}
 
-	if err := o.runUntil(reporter, []string{"prod"}, nil); err != nil {
+	if err := o.runUntil(context.Background(), reporter, []string{"prod"}, nil); err != nil {
 		return nil, err
 	}
 
@@ -213,7 +214,9 @@ func TestSnapshotPathsWatchFailsWhenAGlobsDirectoryIsMissing(t *testing.T) {
 	stop := make(chan struct{})
 	defer close(stop)
 
-	go func() { done <- o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop }) }()
+	go func() {
+		done <- o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+	}()
 
 	select {
 	case err := <-done:

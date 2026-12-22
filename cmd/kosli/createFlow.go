@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -81,7 +82,7 @@ func newCreateFlowCmd(out io.Writer) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -100,7 +101,7 @@ func newCreateFlowCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *createFlowOptions) run(args []string) error {
+func (o *createFlowOptions) run(ctx context.Context, args []string) error {
 	var reqParams *requests.RequestParams
 	var url string
 	var err error
@@ -135,11 +136,12 @@ func (o *createFlowOptions) run(args []string) error {
 		}
 
 		reqParams = &requests.RequestParams{
-			Method: http.MethodPut,
-			URL:    url,
-			Form:   form,
-			DryRun: global.DryRun,
-			Token:  global.ApiToken,
+			Context: ctx,
+			Method:  http.MethodPut,
+			URL:     url,
+			Form:    form,
+			DryRun:  global.DryRun,
+			Token:   global.ApiToken,
 		}
 	} else {
 		// legacy flows
@@ -151,6 +153,7 @@ func (o *createFlowOptions) run(args []string) error {
 		o.payload.Template = injectArtifactIntoTemplateIfNotExisting(o.payload.Template)
 
 		reqParams = &requests.RequestParams{
+			Context: ctx,
 			Method:  http.MethodPut,
 			URL:     url,
 			Payload: o.payload,

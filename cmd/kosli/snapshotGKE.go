@@ -111,7 +111,7 @@ func newSnapshotGKECmd(out io.Writer) *cobra.Command {
 			return o.validateRegexFlags()
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -189,12 +189,12 @@ func (o *snapshotGKEOptions) selectedPods(envName string) ([]gke.Pod, error) {
 	return selected, nil
 }
 
-func (o *snapshotGKEOptions) run(args []string) error {
+func (o *snapshotGKEOptions) run(ctx context.Context, args []string) error {
 	if o.generic {
-		return o.runGeneric(args)
+		return o.runGeneric(ctx, args)
 	}
 	envName := args[0]
-	return newSnapshotReporter().report(envName, "K8S", func() (any, string, error) {
+	return newSnapshotReporter().report(ctx, envName, "K8S", func() (any, string, error) {
 		selected, err := o.selectedPods(envName)
 		if err != nil {
 			return nil, "", err

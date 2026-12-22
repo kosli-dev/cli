@@ -262,6 +262,9 @@ func NewKosliClient(httpProxyURL string, maxAPIRetries int, debug bool, logger *
 }
 
 type RequestParams struct {
+	// Context is the command's context. Cancelling it aborts the request, and
+	// a cancelled request is not retried.
+	Context           context.Context
 	Method            string
 	URL               string
 	Payload           any
@@ -552,6 +555,8 @@ func RedactSecurityToken(text string) string {
 // credentials, so no Kosli token goes with it, and Headers are the signed ones
 // the server handed back, sent exactly as given.
 type UploadParams struct {
+	// Context is the command's context. Cancelling it aborts the upload.
+	Context context.Context
 	Method  string
 	URL     string
 	Headers map[string]string

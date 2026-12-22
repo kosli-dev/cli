@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -339,7 +340,7 @@ func newAttestInTotoCmd(out io.Writer) *cobra.Command {
 			return ValidateRegistryFlags(cmd, o.fingerprintOptions)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -563,7 +564,7 @@ func (o *attestInTotoOptions) reservedAnnotations() []string {
 	return append(reserved, builderIDAnnotation, buildTypeAnnotation, workflowAnnotation)
 }
 
-func (o *attestInTotoOptions) run(args []string) error {
+func (o *attestInTotoOptions) run(ctx context.Context, args []string) error {
 	if o.fingerprint == "" {
 		var err error
 		o.fingerprint, err = GetSha256Digest(args[0], o.fingerprintOptions, logger)
@@ -599,9 +600,9 @@ func (o *attestInTotoOptions) run(args []string) error {
 	annotations = withAnnotations(annotations, verificationAnnotations(found.Evidence))
 
 	if o.kind == intoto.KindSBOM {
-		return o.recordSBOM(source, found, externalURLs, annotations)
+		return o.recordSBOM(ctx, source, found, externalURLs, annotations)
 	}
-	return o.recordProvenance(args, found, externalURLs, annotations)
+	return o.recordProvenance(ctx, args, found, externalURLs, annotations)
 }
 
 // attestationLink points a reader at the attestation: its transparency log
@@ -619,7 +620,7 @@ func attestationLink(found *intoto.Found) *URLInfo {
 	return &URLInfo{Href: found.URL}
 }
 
-func (o *attestInTotoOptions) recordProvenance(args []string, found *intoto.Found, externalURLs map[string]*URLInfo, annotations map[string]string) error {
+func (o *attestInTotoOptions) recordProvenance(ctx context.Context, args []string, found *intoto.Found, externalURLs map[string]*URLInfo, annotations map[string]string) error {
 	provenance, err := intoto.ProvenanceFrom(found.Attestation, o.fingerprint, o.repoProvider)
 	if err != nil {
 		return err
@@ -680,6 +681,7 @@ func (o *attestInTotoOptions) recordProvenance(args []string, found *intoto.Foun
 		return err
 	}
 	_, err = kosliClient.Do(&requests.RequestParams{
+		Context: ctx,
 		Method:  http.MethodPost,
 		URL:     endpoint,
 		Payload: payload,
@@ -736,7 +738,7 @@ func (o *attestInTotoOptions) commitFinder(repo intoto.Repository) types.CommitF
 	return nil
 }
 
-func (o *attestInTotoOptions) recordSBOM(source intoto.Source, found *intoto.Found, externalURLs map[string]*URLInfo, annotations map[string]string) error {
+func (o *attestInTotoOptions) recordSBOM(ctx context.Context, source intoto.Source, found *intoto.Found, externalURLs map[string]*URLInfo, annotations map[string]string) error {
 	document, err := intoto.SBOMDocument(found.Attestation)
 	if err != nil {
 		return err
@@ -762,7 +764,7 @@ func (o *attestInTotoOptions) recordSBOM(source intoto.Source, found *intoto.Fou
 		common.AttestationName = artifactName
 	}
 
-	return newAttestationSubmitter().submit(attestationSubmission{
+	return newAttestationSubmitter().submit(ctx, attestationSubmission{
 		flow:  o.flowName,
 		trail: o.trailName,
 		// The slug is the attestation family, not the type. The server tells

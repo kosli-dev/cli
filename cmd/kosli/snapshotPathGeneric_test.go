@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -32,7 +33,7 @@ func TestSnapshotPathGenericWatchReportsUntilStopped(t *testing.T) {
 	o := &snapshotPathOptions{path: dir, artifactName: "app-config", watch: true, generic: true}
 
 	runWatchUntilRecorded(t, fake, []string{file}, 2, func(stop <-chan struct{}) error {
-		return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+		return o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
 	})
 
 	fake.mu.Lock()

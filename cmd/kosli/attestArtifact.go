@@ -185,7 +185,7 @@ func newAttestArtifactCmd(out io.Writer) *cobra.Command {
 					return err
 				}
 			}
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -331,7 +331,7 @@ func addBuildAnnotations(annotations map[string]string, cmdline string, duration
 	return annotations
 }
 
-func (o *attestArtifactOptions) run(args []string) error {
+func (o *attestArtifactOptions) run(ctx context.Context, args []string) error {
 	var err error
 	if o.displayName != "" {
 		o.payload.Filename = o.displayName
@@ -394,7 +394,7 @@ func (o *attestArtifactOptions) run(args []string) error {
 		// The root command only sees the whole token list, so a DRY_RUN token for
 		// one host is checked here, as runMultiHost's per-host runs would.
 		dryRun := global.DryRun || tokens[i] == "DRY_RUN"
-		err := o.attestTo(host, tokens[i], dryRun)
+		err := o.attestTo(ctx, host, tokens[i], dryRun)
 		switch {
 		case err == nil:
 			// Like runMultiHost, only the primary host's output is shown without --debug.
@@ -433,12 +433,13 @@ func attestHosts() (hosts, tokens []string) {
 	return []string{global.Host}, []string{global.ApiToken}
 }
 
-func (o *attestArtifactOptions) attestTo(host, token string, dryRun bool) error {
+func (o *attestArtifactOptions) attestTo(ctx context.Context, host, token string, dryRun bool) error {
 	url, err := url.JoinPath(host, "api/v2/artifacts", global.Org, o.flowName)
 	if err != nil {
 		return err
 	}
 	_, err = kosliClient.Do(&requests.RequestParams{
+		Context: ctx,
 		Method:  http.MethodPost,
 		URL:     url,
 		Payload: o.payload,

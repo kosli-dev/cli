@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -50,7 +51,7 @@ func newAssertSnapshotCmd(out io.Writer) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return run(out, args)
+			return run(cmd.Context(), out, args)
 		},
 	}
 	addDryRunFlag(cmd)
@@ -58,7 +59,7 @@ func newAssertSnapshotCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func run(out io.Writer, args []string) error {
+func run(ctx context.Context, out io.Writer, args []string) error {
 	envName, id, err := handleExpressions(args[0])
 	if err != nil {
 		return err
@@ -69,9 +70,10 @@ func run(out io.Writer, args []string) error {
 	}
 
 	reqParams := &requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    url,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     url,
+		Token:   global.ApiToken,
 	}
 	response, err := kosliClient.Do(reqParams)
 	if err != nil {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 
@@ -11,8 +12,8 @@ import (
 // command's hidden --generic flag, to the route every environment type
 // shares. It prepares the Environment as report does, but leaves report and
 // the typed routes untouched.
-func (r *snapshotReporter) reportGeneric(envName, envType string, collect snapshotCollector) error {
-	if err := r.ensureOnce(envName, envType); err != nil {
+func (r *snapshotReporter) reportGeneric(ctx context.Context, envName, envType string, collect snapshotCollector) error {
+	if err := r.ensureOnce(ctx, envName, envType); err != nil {
 		return err
 	}
 
@@ -27,6 +28,7 @@ func (r *snapshotReporter) reportGeneric(envName, envType string, collect snapsh
 	}
 
 	err = r.send(&requests.RequestParams{
+		Context: ctx,
 		Method:  http.MethodPut,
 		URL:     endpoint,
 		Payload: payload,

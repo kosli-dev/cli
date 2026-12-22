@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -79,7 +80,7 @@ func newListFlowsCmd(out io.Writer) *cobra.Command {
 			// --page-limit do we paginate. Otherwise all flows are returned (the
 			// historical behaviour), keeping output backwards compatible.
 			o.paginate = cmd.Flags().Changed("page") || cmd.Flags().Changed("page-limit")
-			return o.run(out)
+			return o.run(cmd.Context(), out)
 		},
 	}
 
@@ -90,7 +91,7 @@ func newListFlowsCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *listFlowsOptions) run(out io.Writer) error {
+func (o *listFlowsOptions) run(ctx context.Context, out io.Writer) error {
 	base, err := url.JoinPath(global.Host, "api/v2/flows", global.Org)
 	if err != nil {
 		return err
@@ -116,9 +117,10 @@ func (o *listFlowsOptions) run(out io.Writer) error {
 	}
 
 	reqParams := &requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    reqURL,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     reqURL,
+		Token:   global.ApiToken,
 	}
 	response, err := kosliClient.Do(reqParams)
 	if err != nil {

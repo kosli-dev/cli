@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -60,23 +61,24 @@ type attestationPayload interface {
 	setAttachmentUploadID(id string)
 }
 
-func (s *attestationSubmitter) submit(a attestationSubmission) error {
+func (s *attestationSubmitter) submit(ctx context.Context, a attestationSubmission) error {
 	endpoint, err := url.JoinPath(s.host, "api/v2/attestations", s.org, a.flow, "trail", a.trail, a.slug)
 	if err != nil {
 		return err
 	}
 
-	form, err := s.form(a)
+	form, err := s.form(ctx, a)
 	if err != nil {
 		return err
 	}
 
 	_, err = s.client.Do(&requests.RequestParams{
-		Method: http.MethodPost,
-		URL:    endpoint,
-		Form:   form,
-		DryRun: s.dryRun,
-		Token:  s.token,
+		Context: ctx,
+		Method:  http.MethodPost,
+		URL:     endpoint,
+		Form:    form,
+		DryRun:  s.dryRun,
+		Token:   s.token,
 	})
 	if err == nil && !s.dryRun {
 		s.logger.Info("%s attestation '%s' is reported to trail: %s", a.label, a.payload.attestationName(), a.trail)
@@ -95,7 +97,7 @@ func (s *attestationSubmitter) submit(a attestationSubmission) error {
 
 // form returns the multipart form for a. Attachments are uploaded first and
 // named by id in the payload, so the form carries no file for them.
-func (s *attestationSubmitter) form(a attestationSubmission) ([]requests.FormItem, error) {
+func (s *attestationSubmitter) form(ctx context.Context, a attestationSubmission) ([]requests.FormItem, error) {
 	form := []requests.FormItem{
 		{Type: "field", FieldName: "data_json", Content: a.payload},
 	}
@@ -104,7 +106,7 @@ func (s *attestationSubmitter) form(a attestationSubmission) ([]requests.FormIte
 		return nil, fmt.Errorf("an attestation carries either in-memory evidence or attachments, not both")
 	}
 	if a.evidence != nil {
-		uploadID, err := s.uploadBytes(*a.evidence)
+		uploadID, err := s.uploadBytes(ctx, *a.evidence)
 		if err != nil {
 			return nil, err
 		}
@@ -126,7 +128,7 @@ func (s *attestationSubmitter) form(a attestationSubmission) ([]requests.FormIte
 			}
 		}()
 	}
-	uploadID, err := s.uploadAttachment(evidencePath)
+	uploadID, err := s.uploadAttachment(ctx, evidencePath)
 	if err != nil {
 		return nil, err
 	}

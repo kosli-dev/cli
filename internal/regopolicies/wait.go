@@ -42,7 +42,7 @@ func (c *Client) WaitForTerminal(ctx context.Context, org, identifier string, ve
 	}
 	read, err := poll.Until(ctx, options.Or(DefaultWaitOptions),
 		func() (*Version, bool, error) {
-			read, err := c.GetVersion(org, identifier, version)
+			read, err := c.GetVersion(ctx, org, identifier, version)
 			if err != nil {
 				return nil, false, err
 			}

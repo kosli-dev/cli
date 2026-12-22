@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -90,7 +91,7 @@ func newListRegoPoliciesCmd(out io.Writer) *cobra.Command {
 			return o.validate(cmd)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out)
+			return o.run(cmd.Context(), out)
 		},
 	}
 
@@ -103,7 +104,7 @@ func newListRegoPoliciesCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *listRegoPoliciesOptions) run(out io.Writer) error {
+func (o *listRegoPoliciesOptions) run(ctx context.Context, out io.Writer) error {
 	base, err := regopolicies.ListURL(global.Host, global.Org)
 	if err != nil {
 		return err
@@ -126,9 +127,10 @@ func (o *listRegoPoliciesOptions) run(out io.Writer) error {
 	}
 
 	response, err := kosliClient.Do(&requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    base + "?" + params.Encode(),
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     base + "?" + params.Encode(),
+		Token:   global.ApiToken,
 	})
 	if err != nil {
 		return err

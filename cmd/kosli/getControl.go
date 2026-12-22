@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -47,7 +48,7 @@ func newGetControlCmd(out io.Writer) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out, args)
+			return o.run(cmd.Context(), out, args)
 		},
 	}
 
@@ -56,16 +57,17 @@ func newGetControlCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *getControlOptions) run(out io.Writer, args []string) error {
+func (o *getControlOptions) run(ctx context.Context, out io.Writer, args []string) error {
 	url, err := url.JoinPath(global.Host, "api/v2/controls", global.Org, args[0])
 	if err != nil {
 		return err
 	}
 
 	reqParams := &requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    url,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     url,
+		Token:   global.ApiToken,
 	}
 	response, err := kosliClient.Do(reqParams)
 	if err != nil {

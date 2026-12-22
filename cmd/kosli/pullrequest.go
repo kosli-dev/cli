@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/kosli-dev/cli/internal/types"
@@ -23,7 +24,7 @@ func (o *attestPROptions) getRetriever() types.PRRetriever {
 	return o.retriever.(types.PRRetriever)
 }
 
-func (o *attestPROptions) run(args []string) error {
+func (o *attestPROptions) run(ctx context.Context, args []string) error {
 	o.commitRequiredFor = "find pull requests"
 	err := o.CommonAttestationOptions.run(args, o.payload.CommonAttestationPayload)
 	if err != nil {
@@ -34,7 +35,7 @@ func (o *attestPROptions) run(args []string) error {
 	o.payload.GitProvider, label = o.getRetriever().ProviderAndLabel()
 
 	var pullRequestsEvidence []*types.PREvidence
-	pullRequestsEvidence, err = o.getRetriever().PREvidenceForCommitHybrid(o.payload.Commit.Sha1)
+	pullRequestsEvidence, err = o.getRetriever().PREvidenceForCommitHybrid(ctx, o.payload.Commit.Sha1)
 	if err != nil {
 		return err
 	}
@@ -48,7 +49,7 @@ func (o *attestPROptions) run(args []string) error {
 		assertFailures = append(assertFailures, fmt.Errorf("assert failed: no %s found for the given commit: %s", label, o.payload.Commit.Sha1))
 	}
 
-	return newAttestationSubmitter().submit(attestationSubmission{
+	return newAttestationSubmitter().submit(ctx, attestationSubmission{
 		flow:           o.flowName,
 		trail:          o.trailName,
 		slug:           "pull_request",

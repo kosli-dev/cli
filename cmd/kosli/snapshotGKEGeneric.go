@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/kosli-dev/cli/internal/envreport"
@@ -11,9 +12,9 @@ import (
 
 // runGeneric reports the pods the filters keep as a version 1 report: a workload
 // per pod, sent with every container, identified or not.
-func (o *snapshotGKEOptions) runGeneric(args []string) error {
+func (o *snapshotGKEOptions) runGeneric(ctx context.Context, args []string) error {
 	envName := args[0]
-	return newSnapshotReporter().reportGeneric(envName, "K8S", func() (any, string, error) {
+	return newSnapshotReporter().reportGeneric(ctx, envName, "K8S", func() (any, string, error) {
 		selected, err := o.selectedPods(envName)
 		if err != nil {
 			return nil, "", err

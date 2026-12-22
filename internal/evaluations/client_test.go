@@ -1,6 +1,7 @@
 package evaluations
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -70,7 +71,7 @@ const createdBody = `{"id":"01JABCDEF","status":"pending","requested_at":1757000
 func TestCreateSendsTheRequestTheAPIExpects(t *testing.T) {
 	server, seen := newFakeServer(t, http.StatusCreated, createdBody)
 
-	_, err := newTestClient(t, server.URL, false).Create("my-org", aCreateRequest())
+	_, err := newTestClient(t, server.URL, false).Create(context.Background(), "my-org", aCreateRequest())
 	require.NoError(t, err)
 
 	require.Equal(t, 1, seen.hits)
@@ -83,7 +84,7 @@ func TestCreateSendsTheRequestTheAPIExpects(t *testing.T) {
 func TestCreateSendsExactlyTheAgreedPayload(t *testing.T) {
 	server, seen := newFakeServer(t, http.StatusCreated, createdBody)
 
-	_, err := newTestClient(t, server.URL, false).Create("my-org", aCreateRequest())
+	_, err := newTestClient(t, server.URL, false).Create(context.Background(), "my-org", aCreateRequest())
 	require.NoError(t, err)
 
 	// Every model on the server forbids unknown fields, so an extra key here
@@ -113,7 +114,7 @@ func TestCreateSendsOnlyTheIdentifierOfAPublishedPolicy(t *testing.T) {
 	request.Files = nil
 	request.Identifier = "pr-approved"
 
-	_, err := newTestClient(t, server.URL, false).Create("my-org", request)
+	_, err := newTestClient(t, server.URL, false).Create(context.Background(), "my-org", request)
 	require.NoError(t, err)
 
 	require.Equal(t, map[string]any{"identifier": "pr-approved"}, seen.body["policy"])
@@ -126,7 +127,7 @@ func TestCreateSendsThePinnedVersionOfAPublishedPolicy(t *testing.T) {
 	request.Identifier = "pr-approved"
 	request.Version = 2
 
-	_, err := newTestClient(t, server.URL, false).Create("my-org", request)
+	_, err := newTestClient(t, server.URL, false).Create(context.Background(), "my-org", request)
 	require.NoError(t, err)
 
 	require.Equal(t, map[string]any{"identifier": "pr-approved", "version": float64(2)}, seen.body["policy"])
@@ -140,7 +141,7 @@ func TestCreateSendsEveryTrailInOneEvaluation(t *testing.T) {
 		{Flow: "release", Trail: "first"},
 		{Flow: "release", Trail: "second"},
 	}
-	_, err := newTestClient(t, server.URL, false).Create("my-org", request)
+	_, err := newTestClient(t, server.URL, false).Create(context.Background(), "my-org", request)
 	require.NoError(t, err)
 
 	require.Equal(t, 1, seen.hits)
@@ -156,7 +157,7 @@ func TestCreateSendsAbsentParamsAsAnEmptyObject(t *testing.T) {
 
 	request := aCreateRequest()
 	request.Params = nil
-	_, err := newTestClient(t, server.URL, false).Create("my-org", request)
+	_, err := newTestClient(t, server.URL, false).Create(context.Background(), "my-org", request)
 	require.NoError(t, err)
 
 	// Not null: the field is a plain dict on the server, so null fails
@@ -167,7 +168,7 @@ func TestCreateSendsAbsentParamsAsAnEmptyObject(t *testing.T) {
 func TestCreateDecodesTheCreatedEvaluation(t *testing.T) {
 	server, _ := newFakeServer(t, http.StatusCreated, createdBody)
 
-	evaluation, err := newTestClient(t, server.URL, false).Create("my-org", aCreateRequest())
+	evaluation, err := newTestClient(t, server.URL, false).Create(context.Background(), "my-org", aCreateRequest())
 	require.NoError(t, err)
 
 	require.Equal(t, "01JABCDEF", evaluation.ID)
@@ -207,7 +208,7 @@ func TestCreateSurfacesTheServerMessageAndStatus(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			server, _ := newFakeServer(t, test.status, test.body)
 
-			evaluation, err := newTestClient(t, server.URL, false).Create("my-org", aCreateRequest())
+			evaluation, err := newTestClient(t, server.URL, false).Create(context.Background(), "my-org", aCreateRequest())
 
 			require.Nil(t, evaluation)
 			require.Error(t, err)
@@ -229,7 +230,7 @@ func TestCreateLosesTheServerMessageOnAServerError(t *testing.T) {
 	server, _ := newFakeServer(t, http.StatusServiceUnavailable,
 		`{"message":"Evaluation '01JABCDEF' could not be queued"}`)
 
-	evaluation, err := newTestClient(t, server.URL, false).Create("my-org", aCreateRequest())
+	evaluation, err := newTestClient(t, server.URL, false).Create(context.Background(), "my-org", aCreateRequest())
 
 	require.Nil(t, evaluation)
 	require.Error(t, err)
@@ -244,7 +245,7 @@ func TestCreateLosesTheServerMessageOnAServerError(t *testing.T) {
 func TestCreateSendsNothingOnADryRun(t *testing.T) {
 	server, seen := newFakeServer(t, http.StatusCreated, createdBody)
 
-	evaluation, err := newTestClient(t, server.URL, true).Create("my-org", aCreateRequest())
+	evaluation, err := newTestClient(t, server.URL, true).Create(context.Background(), "my-org", aCreateRequest())
 
 	require.NoError(t, err)
 	require.Nil(t, evaluation)
@@ -275,7 +276,7 @@ func TestCreateSurvivesAMessageThatIsNotText(t *testing.T) {
 			server, _ := newFakeServer(t, http.StatusForbidden, test.body)
 
 			require.NotPanics(t, func() {
-				_, err := newTestClient(t, server.URL, false).Create("my-org", aCreateRequest())
+				_, err := newTestClient(t, server.URL, false).Create(context.Background(), "my-org", aCreateRequest())
 				require.Error(t, err)
 
 				var apiError *requests.APIError
@@ -289,7 +290,7 @@ func TestCreateSurvivesAMessageThatIsNotText(t *testing.T) {
 func TestCreateSendsNoDecisionWhenNoneIsAskedFor(t *testing.T) {
 	server, seen := newFakeServer(t, http.StatusCreated, createdBody)
 
-	_, err := newTestClient(t, server.URL, false).Create("my-org", aCreateRequest())
+	_, err := newTestClient(t, server.URL, false).Create(context.Background(), "my-org", aCreateRequest())
 	require.NoError(t, err)
 
 	// The body forbids what it does not name, so an absent decision is absent
@@ -309,7 +310,7 @@ func TestCreateSendsTheDecisionItWasGiven(t *testing.T) {
 		Fingerprint: "b5bb9d8014a0f9b1d61e21e796d78dccdf1352f23cd32812f4850b878ae4944c",
 	}
 
-	_, err := newTestClient(t, server.URL, false).Create("my-org", request)
+	_, err := newTestClient(t, server.URL, false).Create(context.Background(), "my-org", request)
 	require.NoError(t, err)
 
 	require.Equal(t, map[string]any{
@@ -334,7 +335,7 @@ func TestCreateLeavesOutAnAbsentFingerprint(t *testing.T) {
 		Trail:   "my-trail",
 	}
 
-	_, err := newTestClient(t, server.URL, false).Create("my-org", request)
+	_, err := newTestClient(t, server.URL, false).Create(context.Background(), "my-org", request)
 	require.NoError(t, err)
 
 	require.NotContains(t, seen.body["decision"], "fingerprint")
@@ -345,7 +346,7 @@ func TestGetReadsTheDecisionTheEvaluationWrote(t *testing.T) {
 		`{"id":"01JABCDEF","status":"completed","requested_at":1.0,"recorded_at":1.0,`+
 			`"result":{"allow":true},"decision_attestation_id":"01DECISION"}`)
 
-	evaluation, err := newTestClient(t, server.URL, false).Get("my-org", "01JABCDEF")
+	evaluation, err := newTestClient(t, server.URL, false).Get(context.Background(), "my-org", "01JABCDEF")
 	require.NoError(t, err)
 
 	require.Equal(t, "01DECISION", evaluation.DecisionAttestationID)
@@ -356,7 +357,7 @@ func TestGetReadsThePolicyTheEvaluationRan(t *testing.T) {
 		`{"id":"01JABCDEF","status":"completed","requested_at":1.0,"recorded_at":1.0,`+
 			`"policy":{"identifier":"pr-approved","version":3,"digest":"sha256:abc123"},"result":{"allow":true}}`)
 
-	evaluation, err := newTestClient(t, server.URL, false).Get("my-org", "01JABCDEF")
+	evaluation, err := newTestClient(t, server.URL, false).Get(context.Background(), "my-org", "01JABCDEF")
 	require.NoError(t, err)
 
 	require.Equal(t, &PolicyCitation{Identifier: "pr-approved", Version: 3, Digest: "sha256:abc123"},
@@ -370,7 +371,7 @@ func TestGetKeepsTheBodyAsTheServerGaveIt(t *testing.T) {
 		`"result":{"allow":true},"added_later":"kept"}`
 	server, _ := newFakeServer(t, http.StatusOK, body)
 
-	evaluation, err := newTestClient(t, server.URL, false).Get("my-org", "01JABCDEF")
+	evaluation, err := newTestClient(t, server.URL, false).Get(context.Background(), "my-org", "01JABCDEF")
 	require.NoError(t, err)
 
 	require.Equal(t, body, evaluation.Raw)
@@ -381,7 +382,7 @@ func TestGetReadsNoDecisionWhereNoneWasWritten(t *testing.T) {
 	server, _ := newFakeServer(t, http.StatusOK,
 		`{"id":"01JABCDEF","status":"completed","requested_at":1.0,"recorded_at":1.0,"result":{"allow":true}}`)
 
-	evaluation, err := newTestClient(t, server.URL, false).Get("my-org", "01JABCDEF")
+	evaluation, err := newTestClient(t, server.URL, false).Get(context.Background(), "my-org", "01JABCDEF")
 	require.NoError(t, err)
 
 	require.Empty(t, evaluation.DecisionAttestationID)

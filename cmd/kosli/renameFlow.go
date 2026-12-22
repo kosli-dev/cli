@@ -58,6 +58,7 @@ func newRenameFlowCmd(out io.Writer) *cobra.Command {
 			payload.NewName = args[1]
 
 			reqParams := &requests.RequestParams{
+				Context: cmd.Context(),
 				Method:  http.MethodPut,
 				URL:     url,
 				Payload: payload,

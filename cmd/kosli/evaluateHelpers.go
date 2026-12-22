@@ -106,16 +106,17 @@ func (o *commonEvaluateOptions) assertOnDeny() bool {
 	return !o.noAssert
 }
 
-func fetchAndEnrichTrail(flowName, trailName string, attestations []string) (any, error) {
+func fetchAndEnrichTrail(ctx context.Context, flowName, trailName string, attestations []string) (any, error) {
 	trailURL, err := url.JoinPath(global.Host, "api/v2/trails", global.Org, flowName, trailName)
 	if err != nil {
 		return nil, err
 	}
 
 	reqParams := &requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    trailURL,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     trailURL,
+		Token:   global.ApiToken,
 	}
 	response, err := kosliClient.Do(reqParams)
 	if err != nil {
@@ -143,9 +144,10 @@ func fetchAndEnrichTrail(flowName, trailName string, attestations []string) (any
 			q.Set("attestation_id", id)
 			detailURL += "?" + q.Encode()
 			detailResp, err := kosliClient.Do(&requests.RequestParams{
-				Method: http.MethodGet,
-				URL:    detailURL,
-				Token:  global.ApiToken,
+				Context: ctx,
+				Method:  http.MethodGet,
+				URL:     detailURL,
+				Token:   global.ApiToken,
 			})
 			if err != nil {
 				return nil, fmt.Errorf("failed to fetch attestation detail for %s: %w", id, err)
@@ -291,12 +293,12 @@ func evaluateAndPrintResult(out io.Writer, policyRef string, input map[string]an
 // evaluateServerSide asks the Kosli server to evaluate the named trails and
 // prints the verdict it answers with. Nothing about the trails is read here:
 // the server assembles what the policy sees, which is the point of the flag.
-func evaluateServerSide(out io.Writer, o *commonEvaluateOptions, trails []evaluations.TrailRef) error {
+func evaluateServerSide(ctx context.Context, out io.Writer, o *commonEvaluateOptions, trails []evaluations.TrailRef) error {
 	if err := o.refuseWhatTheServerCannotDo(); err != nil {
 		return err
 	}
 
-	return runServerEvaluation(out, serverEvaluation{
+	return runServerEvaluation(ctx, out, serverEvaluation{
 		policyRefs:   []string{o.policyRef},
 		params:       o.params,
 		trails:       trails,
@@ -318,8 +320,8 @@ type serverEvaluation struct {
 
 // runServerEvaluation prints the outcome as the local evaluate trail path does,
 // so the two paths print the same bytes for the same verdict.
-func runServerEvaluation(out io.Writer, spec serverEvaluation) error {
-	evaluation, err := awaitServerEvaluation(spec)
+func runServerEvaluation(ctx context.Context, out io.Writer, spec serverEvaluation) error {
+	evaluation, err := awaitServerEvaluation(ctx, spec)
 	if err != nil || evaluation == nil {
 		return err
 	}
@@ -330,7 +332,7 @@ func runServerEvaluation(out io.Writer, spec serverEvaluation) error {
 // awaitServerEvaluation is shared by every command that evaluates away from
 // this machine, so they cannot drift on what they send or on which outcome is
 // a verdict. It returns nil after a dry run, which sends nothing.
-func awaitServerEvaluation(spec serverEvaluation) (*evaluations.Evaluation, error) {
+func awaitServerEvaluation(ctx context.Context, spec serverEvaluation) (*evaluations.Evaluation, error) {
 	if len(spec.trails) > maxServerSideTrails {
 		return nil, fmt.Errorf("a server-side evaluation takes at most %d trails, got %d",
 			maxServerSideTrails, len(spec.trails))
@@ -352,7 +354,7 @@ func awaitServerEvaluation(spec serverEvaluation) (*evaluations.Evaluation, erro
 	}
 
 	client := evaluations.NewClient(kosliClient, global.Host, global.ApiToken, global.DryRun)
-	created, err := client.Create(global.Org, evaluations.CreateRequest{
+	created, err := client.Create(ctx, global.Org, evaluations.CreateRequest{
 		Trails:     spec.trails,
 		Files:      files,
 		Identifier: spec.identifier,

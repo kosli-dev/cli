@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -204,7 +205,7 @@ func TestAttestationSubmitterPostsToTheAttestationTypeURL(t *testing.T) {
 	server, fake := newFakeAttestationServer(t)
 	submitter, _ := newTestAttestationSubmitter(t, server.URL, false)
 
-	err := submitter.submit(genericSubmission("unit-tests"))
+	err := submitter.submit(context.Background(), genericSubmission("unit-tests"))
 
 	require.NoError(t, err)
 	require.Len(t, fake.recorded, 1)
@@ -216,7 +217,7 @@ func TestAttestationSubmitterSendsThePayloadAsDataJSONWithoutAttachments(t *test
 	server, fake := newFakeAttestationServer(t)
 	submitter, _ := newTestAttestationSubmitter(t, server.URL, false)
 
-	err := submitter.submit(genericSubmission("unit-tests"))
+	err := submitter.submit(context.Background(), genericSubmission("unit-tests"))
 
 	require.NoError(t, err)
 	require.Len(t, fake.recorded, 1)
@@ -232,7 +233,7 @@ func TestAttestationSubmitterMintsAnUploadForTheAttachment(t *testing.T) {
 	content, err := os.ReadFile("testdata/file1")
 	require.NoError(t, err)
 
-	err = submitter.submit(submission)
+	err = submitter.submit(context.Background(), submission)
 
 	require.NoError(t, err)
 	require.Equal(t, map[string]any{
@@ -250,7 +251,7 @@ func TestAttestationSubmitterPutsTheAttachmentAsMinted(t *testing.T) {
 	content, err := os.ReadFile("testdata/file1")
 	require.NoError(t, err)
 
-	err = submitter.submit(submission)
+	err = submitter.submit(context.Background(), submission)
 
 	require.NoError(t, err)
 	require.NotNil(t, fake.put, "the file was not PUT to the minted URL")
@@ -268,7 +269,7 @@ func TestAttestationSubmitterSendsTheUploadIDInsteadOfTheFile(t *testing.T) {
 	submission := genericSubmission("unit-tests")
 	submission.attachments = []string{"testdata/file1"}
 
-	err := submitter.submit(submission)
+	err := submitter.submit(context.Background(), submission)
 
 	require.NoError(t, err)
 	require.Len(t, fake.recorded, 1)
@@ -284,7 +285,7 @@ func TestAttestationSubmitterUploadsSeveralAttachmentsAsOneTarballAndRemovesIt(t
 	submission := genericSubmission("unit-tests")
 	submission.attachments = twoEvidenceFiles(t)
 
-	err := submitter.submit(submission)
+	err := submitter.submit(context.Background(), submission)
 
 	require.NoError(t, err)
 	require.Equal(t, "evidence.tgz", fake.mint["filename"])
@@ -302,7 +303,7 @@ func TestAttestationSubmitterAttestsNothingWhenMintIsRefused(t *testing.T) {
 	submission := genericSubmission("unit-tests")
 	submission.attachments = []string{"testdata/file1"}
 
-	err := submitter.submit(submission)
+	err := submitter.submit(context.Background(), submission)
 
 	require.EqualError(t, err, "failed to upload attachment testdata/file1: Direct uploads are not available on this server")
 	require.Nil(t, fake.put)
@@ -318,7 +319,7 @@ func TestAttestationSubmitterAttestsNothingWhenTheBucketRefusesTheFile(t *testin
 	submission := genericSubmission("unit-tests")
 	submission.attachments = []string{"testdata/file1"}
 
-	err := submitter.submit(submission)
+	err := submitter.submit(context.Background(), submission)
 
 	require.EqualError(t, err, "failed to upload attachment testdata/file1: "+
 		"upload refused with HTTP 403 Forbidden: BadDigest: The SHA256 you specified did not match what we received")
@@ -333,7 +334,7 @@ func TestAttestationSubmitterAttestsNothingWhenTheMintResponseIsEmpty(t *testing
 	submission := genericSubmission("unit-tests")
 	submission.attachments = []string{"testdata/file1"}
 
-	err := submitter.submit(submission)
+	err := submitter.submit(context.Background(), submission)
 
 	require.EqualError(t, err, "failed to upload attachment testdata/file1: "+
 		"the upload response is missing upload_id, url or method")
@@ -351,7 +352,7 @@ func TestAttestationSubmitterTransportErrorDoesNotShowTheSecurityToken(t *testin
 	submission := genericSubmission("unit-tests")
 	submission.attachments = []string{"testdata/file1"}
 
-	err := submitter.submit(submission)
+	err := submitter.submit(context.Background(), submission)
 
 	require.Error(t, err)
 	require.Contains(t, err.Error(), fakeUploadKey+"?X-Amz-Security-Token=<redacted>&X-Amz-Signature=abc")
@@ -369,7 +370,7 @@ func TestAttestationSubmitterResendsTheWholeFileOnRetry(t *testing.T) {
 	content, err := os.ReadFile("testdata/file1")
 	require.NoError(t, err)
 
-	err = submitter.submit(submission)
+	err = submitter.submit(context.Background(), submission)
 
 	require.NoError(t, err)
 	require.Equal(t, 0, fake.putFailuresLeft, "the first PUT was answered 500")
@@ -383,7 +384,7 @@ func TestAttestationSubmitterShowsBothRequestsAndSendsNothingInDryRun(t *testing
 	submission := genericSubmission("unit-tests")
 	submission.attachments = []string{"testdata/file1"}
 
-	err := submitter.submit(submission)
+	err := submitter.submit(context.Background(), submission)
 
 	require.NoError(t, err)
 	require.Nil(t, fake.mint, "a dry run must not mint")
@@ -405,7 +406,7 @@ func TestAttestationSubmitterRemovesTheTarballWhenTheServerRejects(t *testing.T)
 	submission := genericSubmission("unit-tests")
 	submission.attachments = twoEvidenceFiles(t)
 
-	err := submitter.submit(submission)
+	err := submitter.submit(context.Background(), submission)
 
 	require.EqualError(t, err, "rejected")
 	require.Empty(t, tarballsLeftIn(t, tmp))
@@ -415,7 +416,7 @@ func TestAttestationSubmitterLogsTheRecordedAttestation(t *testing.T) {
 	server, _ := newFakeAttestationServer(t)
 	submitter, out := newTestAttestationSubmitter(t, server.URL, false)
 
-	err := submitter.submit(genericSubmission("unit-tests"))
+	err := submitter.submit(context.Background(), genericSubmission("unit-tests"))
 
 	require.NoError(t, err)
 	require.Equal(t, "generic attestation 'unit-tests' is reported to trail: my-trail\n", out.String())
@@ -425,7 +426,7 @@ func TestAttestationSubmitterSendsNothingAndLogsNoSuccessInDryRun(t *testing.T) 
 	server, fake := newFakeAttestationServer(t)
 	submitter, out := newTestAttestationSubmitter(t, server.URL, true)
 
-	err := submitter.submit(genericSubmission("unit-tests"))
+	err := submitter.submit(context.Background(), genericSubmission("unit-tests"))
 
 	require.NoError(t, err)
 	require.Empty(t, fake.recorded)
@@ -439,7 +440,7 @@ func TestAttestationSubmitterLogsNoSuccessWhenTheServerRejects(t *testing.T) {
 	fake.body = `{"message":"rejected"}`
 	submitter, out := newTestAttestationSubmitter(t, server.URL, false)
 
-	err := submitter.submit(genericSubmission("unit-tests"))
+	err := submitter.submit(context.Background(), genericSubmission("unit-tests"))
 
 	require.EqualError(t, err, "rejected")
 	require.NotContains(t, out.String(), "is reported to trail")
@@ -451,7 +452,7 @@ func TestAttestationSubmitterExplainsHowToBindTheAttestation(t *testing.T) {
 	fake.body = `{"message":"Input payload requires at least one of: artifact_fingerprint or git_commit_info."}`
 	submitter, _ := newTestAttestationSubmitter(t, server.URL, false)
 
-	err := submitter.submit(genericSubmission("unit-tests"))
+	err := submitter.submit(context.Background(), genericSubmission("unit-tests"))
 
 	require.EqualError(t, err, "Input payload requires at least one of: specifying the fingerprint "+
 		"(either by calculating it using the artifact name/path and --artifact-type, or by providing it using --fingerprint) "+
@@ -464,7 +465,7 @@ func TestAttestationSubmitterReportsAssertFailuresAfterRecording(t *testing.T) {
 	submission := genericSubmission("unit-tests")
 	submission.assertFailures = []error{errors.New("no references found"), errors.New("1 reference not found")}
 
-	err := submitter.submit(submission)
+	err := submitter.submit(context.Background(), submission)
 
 	require.EqualError(t, err, "no references found\nError: 1 reference not found")
 	require.Len(t, fake.recorded, 1)
@@ -479,7 +480,7 @@ func TestAttestationSubmitterJoinsAssertFailuresAfterTheServerError(t *testing.T
 	submission := genericSubmission("unit-tests")
 	submission.assertFailures = []error{errors.New("no references found")}
 
-	err := submitter.submit(submission)
+	err := submitter.submit(context.Background(), submission)
 
 	require.EqualError(t, err, "rejected\nError: no references found")
 }
@@ -490,7 +491,7 @@ func TestAttestationSubmitterDropsAssertFailuresInDryRun(t *testing.T) {
 	submission := genericSubmission("unit-tests")
 	submission.assertFailures = []error{errors.New("no references found")}
 
-	err := submitter.submit(submission)
+	err := submitter.submit(context.Background(), submission)
 
 	require.NoError(t, err)
 }
@@ -502,7 +503,7 @@ func TestAttestationSubmitterUploadsEvidenceAlreadyInMemory(t *testing.T) {
 	data := []byte(`{"bomFormat":"CycloneDX"}`)
 	submission.evidence = &requests.FileBytes{Name: "sbom.json", Data: data}
 
-	err := submitter.submit(submission)
+	err := submitter.submit(context.Background(), submission)
 
 	require.NoError(t, err)
 	require.Equal(t, map[string]any{
@@ -526,7 +527,7 @@ func TestAttestationSubmitterRemovesTheStagingDirWhenAnAttachmentIsMissing(t *te
 	attachments := twoEvidenceFiles(t)
 	submission.attachments = []string{attachments[0], filepath.Join(filepath.Dir(attachments[0]), "missing.txt")}
 
-	err := submitter.submit(submission)
+	err := submitter.submit(context.Background(), submission)
 
 	require.ErrorContains(t, err, "missing.txt")
 	require.Empty(t, fake.recorded)
@@ -542,7 +543,7 @@ func TestAttestationSubmitterRejectsEvidenceTogetherWithAttachments(t *testing.T
 	submission.evidence = &requests.FileBytes{Name: "sbom.json", Data: []byte(`{}`)}
 	submission.attachments = twoEvidenceFiles(t)
 
-	err := submitter.submit(submission)
+	err := submitter.submit(context.Background(), submission)
 
 	require.Error(t, err)
 	require.Empty(t, fake.recorded)
@@ -560,7 +561,7 @@ func TestAttestationSubmitterDebugLogDoesNotShowTheSecurityToken(t *testing.T) {
 	submission := genericSubmission("unit-tests")
 	submission.attachments = []string{"testdata/file1"}
 
-	err = submitter.submit(submission)
+	err = submitter.submit(context.Background(), submission)
 
 	require.NoError(t, err)
 	require.Contains(t, out.String(), fakeUploadKey+"?X-Amz-Security-Token=<redacted>&X-Amz-Signature=abc")

@@ -1,6 +1,7 @@
 package azure
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -195,7 +196,7 @@ func TestPREvidenceOddReplies(t *testing.T) {
 
 	entryPoints := []struct {
 		name    string
-		fetch   func(string) ([]*types.PREvidence, error)
+		fetch   func(context.Context, string) ([]*types.PREvidence, error)
 		replies []string
 	}{
 		{"V1", config.PREvidenceForCommitV1, []string{"pullRequestQuery", "reviewers"}},
@@ -203,7 +204,7 @@ func TestPREvidenceOddReplies(t *testing.T) {
 	}
 	for _, entry := range entryPoints {
 		fake.set(oddBaselineReplies)
-		baseline, err := entry.fetch(oddMergeCommit)
+		baseline, err := entry.fetch(context.Background(), oddMergeCommit)
 		require.NoError(t, err)
 		require.Len(t, baseline, 1)
 		if entry.name == "V2" {
@@ -225,7 +226,7 @@ func TestPREvidenceOddReplies(t *testing.T) {
 					fake.set(replies)
 
 					outcome := testHelpers.EvidenceOutcome(baseline, func() ([]*types.PREvidence, error) {
-						return entry.fetch(oddMergeCommit)
+						return entry.fetch(context.Background(), oddMergeCommit)
 					})
 					requireOddRule(t, reply, v.Path, outcome)
 				})
@@ -341,11 +342,11 @@ func TestPREvidenceReviewerWithNoIdentity(t *testing.T) {
 ]}`, tc.vote)
 			fake.set(replies)
 
-			v1, err := config.PREvidenceForCommitV1(oddMergeCommit)
+			v1, err := config.PREvidenceForCommitV1(context.Background(), oddMergeCommit)
 			require.NoError(t, err)
 			require.Equal(t, []any{known}, v1[0].Approvers)
 
-			v2, err := config.PREvidenceForCommitV2(oddMergeCommit)
+			v2, err := config.PREvidenceForCommitV2(context.Background(), oddMergeCommit)
 			require.NoError(t, err)
 			require.Equal(t, []any{types.PRApprovals{Username: known, State: "APPROVED"}}, v2[0].Approvers)
 			wantReviews := []types.PRApprovals{}
@@ -377,7 +378,7 @@ func TestPREvidenceReviewerWithOneName(t *testing.T) {
 			replies["reviewers"] = fmt.Sprintf(`{"count": 1, "value": [{"vote": 10, %q: "Normal Paulk", "id": "d6245f20-2af8-44f4-9451-8107cb2767db"}]}`, field)
 			fake.set(replies)
 
-			v1, err := config.PREvidenceForCommitV1(oddMergeCommit)
+			v1, err := config.PREvidenceForCommitV1(context.Background(), oddMergeCommit)
 			require.NoError(t, err)
 			require.Equal(t, []any{want}, v1[0].Approvers)
 		})
@@ -401,9 +402,9 @@ func TestPREvidenceReviewerWithNoIDFails(t *testing.T) {
 ]}`
 	fake.set(replies)
 
-	_, err := config.PREvidenceForCommitV1(oddMergeCommit)
+	_, err := config.PREvidenceForCommitV1(context.Background(), oddMergeCommit)
 	require.ErrorContains(t, err, "reviewer 0 of pull request 22 has no id")
-	_, err = config.PREvidenceForCommitV2(oddMergeCommit)
+	_, err = config.PREvidenceForCommitV2(context.Background(), oddMergeCommit)
 	require.ErrorContains(t, err, "reviewer 0 of pull request 22 has no id")
 }
 
@@ -426,7 +427,7 @@ func TestPREvidenceMissingAuthorIsEmpty(t *testing.T) {
 	replies["commits"] = strings.Replace(replies["commits"], firstAuthor, `"author": null`, 1)
 	fake.set(replies)
 
-	evidence, err := config.PREvidenceForCommitV2(oddMergeCommit)
+	evidence, err := config.PREvidenceForCommitV2(context.Background(), oddMergeCommit)
 	require.NoError(t, err)
 	require.Equal(t, "", evidence[0].Author)
 	require.Equal(t, "", evidence[0].Commits[0].Author)

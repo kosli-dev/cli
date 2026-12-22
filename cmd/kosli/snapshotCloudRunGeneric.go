@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/kosli-dev/cli/internal/cloudrun"
@@ -9,9 +10,9 @@ import (
 
 // runGeneric reports the services and jobs the filters keep as a version 1 report: a
 // workload per service, with its revisions as instances, and a workload per job.
-func (o *snapshotCloudRunOptions) runGeneric(args []string) error {
+func (o *snapshotCloudRunOptions) runGeneric(ctx context.Context, args []string) error {
 	envName := args[0]
-	return newSnapshotReporter().reportGeneric(envName, "cloud-run", func() (any, string, error) {
+	return newSnapshotReporter().reportGeneric(ctx, envName, "cloud-run", func() (any, string, error) {
 		services, jobs, err := o.selected()
 		if err != nil {
 			return nil, "", err

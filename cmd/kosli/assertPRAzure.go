@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -42,7 +43,7 @@ func newAssertPullRequestAzureCmd(out io.Writer) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.azureConfig = azUtils.NewAzureConfig(azureFlagsValues.Token,
 				azureFlagsValues.OrgUrl, azureFlagsValues.Project, azureFlagsValues.Repository)
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -59,8 +60,8 @@ func newAssertPullRequestAzureCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *assertPullRequestAzureOptions) run(args []string) error {
-	pullRequestsEvidence, err := o.azureConfig.PREvidenceForCommitV1(o.commit)
+func (o *assertPullRequestAzureOptions) run(ctx context.Context, args []string) error {
+	pullRequestsEvidence, err := o.azureConfig.PREvidenceForCommitV1(ctx, o.commit)
 	if err != nil {
 		return err
 	}

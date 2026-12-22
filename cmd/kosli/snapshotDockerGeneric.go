@@ -14,9 +14,9 @@ import (
 
 // runGeneric reports the host's running containers as a version 1 report: a
 // workload per container, leaving out those the typed report ignores.
-func (o *snapshotDockerOptions) runGeneric(args []string) error {
+func (o *snapshotDockerOptions) runGeneric(ctx context.Context, args []string) error {
 	envName := args[0]
-	return newSnapshotReporter().reportGeneric(envName, "docker", func() (any, string, error) {
+	return newSnapshotReporter().reportGeneric(ctx, envName, "docker", func() (any, string, error) {
 		cli, err := client.New(client.FromEnv)
 		if err != nil {
 			return nil, "", err

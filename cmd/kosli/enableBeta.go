@@ -25,7 +25,7 @@ func newEnableBetaCmd(out io.Writer) *cobra.Command {
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.payload.Enabled = true
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 

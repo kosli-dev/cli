@@ -235,8 +235,8 @@ func ResetGithubRetrieverFunc() {
 // PREvidenceForCommitHybrid tries PREvidenceForCommitV2 first. If it returns
 // no results it falls back to V1 REST discovery (immediately consistent) +
 // PREvidenceByPRNumber for each PR found, preserving all rich V2 fields.
-func (c *GithubConfig) PREvidenceForCommitHybrid(commit string) ([]*types.PREvidence, error) {
-	prs, err := c.PREvidenceForCommitV2(commit)
+func (c *GithubConfig) PREvidenceForCommitHybrid(ctx context.Context, commit string) ([]*types.PREvidence, error) {
+	prs, err := c.PREvidenceForCommitV2(ctx, commit)
 	if err != nil {
 		return nil, err
 	}
@@ -595,8 +595,7 @@ func (c *GithubConfig) PREvidenceByPRNumber(prNumber int) (*types.PREvidence, er
 	)
 }
 
-func (c *GithubConfig) PREvidenceForCommitV2(commit string) ([]*types.PREvidence, error) {
-	ctx := context.Background()
+func (c *GithubConfig) PREvidenceForCommitV2(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
 
 	client, err := c.newGraphQLClient(ctx)
@@ -724,7 +723,7 @@ func (v GitObjectID) MarshalGQL(w io.Writer) {
 	}
 }
 
-func (c *GithubConfig) PREvidenceForCommitV1(commit string) ([]*types.PREvidence, error) {
+func (c *GithubConfig) PREvidenceForCommitV1(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
 	prs, err := c.PullRequestsForCommit(commit)
 	if err != nil {

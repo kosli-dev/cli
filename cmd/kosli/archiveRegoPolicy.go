@@ -57,10 +57,11 @@ func newRegoPolicyArchiveStateCmd(verb, short, long, example string) *cobra.Comm
 				return err
 			}
 			_, err = kosliClient.Do(&requests.RequestParams{
-				Method: http.MethodPost,
-				URL:    endpoint,
-				DryRun: global.DryRun,
-				Token:  global.ApiToken,
+				Context: cmd.Context(),
+				Method:  http.MethodPost,
+				URL:     endpoint,
+				DryRun:  global.DryRun,
+				Token:   global.ApiToken,
 			})
 			if err == nil && !global.DryRun {
 				logger.Info("rego policy %s was %sd", args[0], verb)

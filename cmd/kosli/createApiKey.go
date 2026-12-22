@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 
@@ -76,7 +77,7 @@ func newCreateApiKeyCmd(out io.Writer) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out, args)
+			return o.run(cmd.Context(), out, args)
 		},
 	}
 
@@ -94,7 +95,7 @@ func newCreateApiKeyCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *createApiKeyOptions) run(out io.Writer, args []string) error {
+func (o *createApiKeyOptions) run(ctx context.Context, out io.Writer, args []string) error {
 	url, err := o.owner.url()
 	if err != nil {
 		return err
@@ -109,6 +110,7 @@ func (o *createApiKeyOptions) run(out io.Writer, args []string) error {
 	}
 
 	reqParams := &requests.RequestParams{
+		Context: ctx,
 		Method:  http.MethodPost,
 		URL:     url,
 		Payload: o.payload,

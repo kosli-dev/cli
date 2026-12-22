@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/kosli-dev/cli/internal/azure"
@@ -9,9 +10,9 @@ import (
 
 // runGeneric reports the running apps the filters keep as a version 1 report: a
 // workload per app, sent whether or not its digest was found.
-func (o *snapshotAzureAppsOptions) runGeneric(args []string) error {
+func (o *snapshotAzureAppsOptions) runGeneric(ctx context.Context, args []string) error {
 	envName := args[0]
-	return newSnapshotReporter().reportGeneric(envName, "azure-apps", func() (any, string, error) {
+	return newSnapshotReporter().reportGeneric(ctx, envName, "azure-apps", func() (any, string, error) {
 		apps, err := getAzureAppsData(o.azureStaticCredentials, o.appsFilter.Compile(), logger)
 		if err != nil {
 			return nil, "", err

@@ -56,7 +56,7 @@ func TestARejectedSourcedTokenIsRenewedAndTheRequestSentAgain(t *testing.T) {
 		return "renewed-token", nil
 	})
 
-	resp, err := client.Do(&RequestParams{Method: http.MethodPut, URL: server.URL, Token: "first-token", Payload: map[string]string{"name": "x"}})
+	resp, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodPut, URL: server.URL, Token: "first-token", Payload: map[string]string{"name": "x"}})
 	require.NoError(t, err)
 	require.Equal(t, `{"ok":true}`, resp.Body)
 	require.Equal(t, []string{"sent-token"}, rejected, "the token renewed is the one Kosli saw")
@@ -74,7 +74,7 @@ func TestARenewedTokenThatIsAlsoRejectedIsNotRenewedAgain(t *testing.T) {
 		return "renewed-token", nil
 	})
 
-	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: server.URL, Token: "first-token"})
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: server.URL, Token: "first-token"})
 	var apiErr *APIError
 	require.ErrorAs(t, err, &apiErr)
 	require.Equal(t, http.StatusUnauthorized, apiErr.StatusCode)
@@ -89,7 +89,7 @@ func TestARenewalThatFailsIsTheError(t *testing.T) {
 	failed := errors.New("your Kosli login has expired")
 	client.RenewSourcedToken(func(context.Context, string) (string, error) { return "", failed })
 
-	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: server.URL, Token: "first-token"})
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: server.URL, Token: "first-token"})
 	require.ErrorIs(t, err, failed)
 	require.Len(t, server.authorized, 1)
 }
@@ -103,7 +103,7 @@ func TestARejectedTokenThatIsNotSourcedIsNeverRenewed(t *testing.T) {
 		return "", nil
 	})
 
-	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: server.URL, Token: "a-token-for-another-service"})
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: server.URL, Token: "a-token-for-another-service"})
 	var apiErr *APIError
 	require.ErrorAs(t, err, &apiErr)
 	require.Equal(t, "Invalid token", apiErr.Message)
@@ -115,7 +115,7 @@ func TestARejectedSourcedTokenWithNoRenewalStands(t *testing.T) {
 	client := newTestClient(t)
 	client.UseTokenSource("first-token", givingOnly("first-token"))
 
-	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: server.URL, Token: "first-token"})
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: server.URL, Token: "first-token"})
 	var apiErr *APIError
 	require.ErrorAs(t, err, &apiErr)
 	require.Len(t, server.authorized, 1)
@@ -146,7 +146,7 @@ func TestTheTokenRenewedIsTheOneTheLastAttemptWasSentWith(t *testing.T) {
 		return "renewed-token", nil
 	})
 
-	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: server.URL, Token: "first-token"})
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: server.URL, Token: "first-token"})
 	require.NoError(t, err)
 	require.Equal(t, []string{"refreshed-token"}, rejected, "a retry carried the source's newer token, and that is the one Kosli rejected")
 }

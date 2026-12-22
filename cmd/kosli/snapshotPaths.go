@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -122,7 +123,7 @@ func newSnapshotPathsCmd(out io.Writer) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -139,8 +140,8 @@ func newSnapshotPathsCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *snapshotPathsOptions) run(args []string) error {
-	return o.runUntil(newSnapshotReporter(), args, interrupted)
+func (o *snapshotPathsOptions) run(ctx context.Context, args []string) error {
+	return o.runUntil(ctx, newSnapshotReporter(), args, interrupted)
 }
 
 // runUntil is run through reporter; with --watch it watches until the channel
@@ -148,7 +149,7 @@ func (o *snapshotPathsOptions) run(args []string) error {
 // reporter for a fake server and a stop channel it controls.
 // stopWhen is called only when watching, as listening for Ctrl+C turns off its
 // default exit.
-func (o *snapshotPathsOptions) runUntil(reporter *snapshotReporter, args []string, stopWhen func() <-chan struct{}) error {
+func (o *snapshotPathsOptions) runUntil(ctx context.Context, reporter *snapshotReporter, args []string, stopWhen func() <-chan struct{}) error {
 	envName := args[0]
 	reporter.newConnectionPerReport = o.watch
 	if err := validateWatchDebounce(o.watchDebounce); err != nil {
@@ -164,7 +165,7 @@ func (o *snapshotPathsOptions) runUntil(reporter *snapshotReporter, args []strin
 		return err
 	}
 
-	report := pathsReport(reporter, envName, o.generic)
+	report := pathsReport(ctx, reporter, envName, o.generic)
 	if o.watch {
 		source := &pathsSource{specFile: o.pathSpecFile, load: func() (watchedPaths, error) { return loadPaths(o.pathSpecFile, unmatched) }}
 		return watchPaths(paths, source, stopWhen(), report, defaultWatchTiming(o.watchDebounce))

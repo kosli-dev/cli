@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,7 +61,7 @@ func addAutoEnvironmentFlags(cmd *cobra.Command) {
 // reported, when --auto-environment is set. It is a no-op when the flag is not
 // set or when the environment already exists with a matching type. envType is
 // inferred from the snapshot subcommand (e.g. "docker", "K8S").
-func ensureEnvironment(envName, envType string) error {
+func ensureEnvironment(ctx context.Context, envName, envType string) error {
 	o := snapshotAutoEnv
 
 	// Enforce the scaling-flag mutual exclusion unconditionally, mirroring
@@ -84,7 +85,7 @@ func ensureEnvironment(envName, envType string) error {
 		return nil
 	}
 
-	exists, existingType, err := getEnvironmentTypeIfExists(envName)
+	exists, existingType, err := getEnvironmentTypeIfExists(ctx, envName)
 	if err != nil {
 		return err
 	}
@@ -101,7 +102,7 @@ func ensureEnvironment(envName, envType string) error {
 		return nil
 	}
 
-	return createEnvironmentForSnapshot(envName, envType)
+	return createEnvironmentForSnapshot(ctx, envName, envType)
 }
 
 // getEnvironmentTypeIfExists fetches the environment's metadata and returns
@@ -109,16 +110,17 @@ func ensureEnvironment(envName, envType string) error {
 // "does not exist" (exists=false, nil error); any other error (auth, network,
 // 5xx after retries) is returned to the caller so it is never mistaken for a
 // missing environment.
-func getEnvironmentTypeIfExists(envName string) (bool, string, error) {
+func getEnvironmentTypeIfExists(ctx context.Context, envName string) (bool, string, error) {
 	reqURL, err := url.JoinPath(global.Host, "api/v2/environments", global.Org, envName)
 	if err != nil {
 		return false, "", err
 	}
 
 	reqParams := &requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    reqURL,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     reqURL,
+		Token:   global.ApiToken,
 	}
 	response, err := kosliClient.Do(reqParams)
 	if err != nil {
@@ -145,7 +147,7 @@ func getEnvironmentTypeIfExists(envName string) (bool, string, error) {
 // createEnvironmentForSnapshot creates a physical environment of the inferred
 // type, applying the optional --environment-description and scaling flags. It
 // reuses the same payload and endpoint as `kosli create environment`.
-func createEnvironmentForSnapshot(envName, envType string) error {
+func createEnvironmentForSnapshot(ctx context.Context, envName, envType string) error {
 	reqURL, err := url.JoinPath(global.Host, "api/v2/environments", global.Org)
 	if err != nil {
 		return err
@@ -171,6 +173,7 @@ func createEnvironmentForSnapshot(envName, envType string) error {
 	}
 
 	reqParams := &requests.RequestParams{
+		Context: ctx,
 		Method:  http.MethodPut,
 		URL:     reqURL,
 		Payload: payload,

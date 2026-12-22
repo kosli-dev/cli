@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -50,7 +51,7 @@ func newGetDefaultOrgCmd(out io.Writer) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out)
+			return o.run(cmd.Context(), out)
 		},
 	}
 
@@ -59,16 +60,17 @@ func newGetDefaultOrgCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *getDefaultOrgOptions) run(out io.Writer) error {
+func (o *getDefaultOrgOptions) run(ctx context.Context, out io.Writer) error {
 	url, err := url.JoinPath(global.Host, "api/v2/user/default-org")
 	if err != nil {
 		return err
 	}
 
 	reqParams := &requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    url,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     url,
+		Token:   global.ApiToken,
 	}
 	response, err := kosliClient.Do(reqParams)
 	if err != nil {

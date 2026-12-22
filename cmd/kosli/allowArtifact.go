@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/url"
@@ -48,7 +49,7 @@ func newAllowArtifactCmd(out io.Writer) *cobra.Command {
 			return ValidateRegistryFlags(cmd, o.fingerprintOptions)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -66,7 +67,7 @@ func newAllowArtifactCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *allowArtifactOptions) run(args []string) error {
+func (o *allowArtifactOptions) run(ctx context.Context, args []string) error {
 	if o.payload.Fingerprint != "" {
 		o.payload.Filename = args[0]
 	} else {
@@ -88,6 +89,7 @@ func (o *allowArtifactOptions) run(args []string) error {
 	}
 
 	reqParams := &requests.RequestParams{
+		Context: ctx,
 		Method:  http.MethodPut,
 		URL:     url,
 		Payload: o.payload,

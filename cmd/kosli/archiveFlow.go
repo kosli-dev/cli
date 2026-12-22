@@ -44,10 +44,11 @@ func newArchiveFlowCmd(out io.Writer) *cobra.Command {
 			}
 
 			reqParams := &requests.RequestParams{
-				Method: http.MethodPut,
-				URL:    url,
-				DryRun: global.DryRun,
-				Token:  global.ApiToken,
+				Context: cmd.Context(),
+				Method:  http.MethodPut,
+				URL:     url,
+				DryRun:  global.DryRun,
+				Token:   global.ApiToken,
 			}
 			_, err = kosliClient.Do(reqParams)
 			if err == nil && !global.DryRun {

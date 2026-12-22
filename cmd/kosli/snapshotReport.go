@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"sync"
@@ -19,7 +20,7 @@ type snapshotReporter struct {
 	logger *log.Logger
 	// ensure prepares the Environment before its first report, e.g. by
 	// creating it under --auto-environment.
-	ensure func(envName, envType string) error
+	ensure func(ctx context.Context, envName, envType string) error
 	// newConnectionPerReport is set when the next report can be a long time
 	// away, as when watching.
 	newConnectionPerReport bool
@@ -58,8 +59,8 @@ func (r *snapshotReporter) send(params *requests.RequestParams) error {
 	return err
 }
 
-func (r *snapshotReporter) report(envName, envType string, collect snapshotCollector) error {
-	if err := r.ensureOnce(envName, envType); err != nil {
+func (r *snapshotReporter) report(ctx context.Context, envName, envType string, collect snapshotCollector) error {
+	if err := r.ensureOnce(ctx, envName, envType); err != nil {
 		return err
 	}
 
@@ -74,6 +75,7 @@ func (r *snapshotReporter) report(envName, envType string, collect snapshotColle
 	}
 
 	err = r.send(&requests.RequestParams{
+		Context: ctx,
 		Method:  http.MethodPut,
 		URL:     endpoint,
 		Payload: payload,
@@ -86,14 +88,14 @@ func (r *snapshotReporter) report(envName, envType string, collect snapshotColle
 	return err
 }
 
-func (r *snapshotReporter) ensureOnce(envName, envType string) error {
+func (r *snapshotReporter) ensureOnce(ctx context.Context, envName, envType string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	key := envName + "/" + envType
 	if r.ensured[key] {
 		return nil
 	}
-	if err := r.ensure(envName, envType); err != nil {
+	if err := r.ensure(ctx, envName, envType); err != nil {
 		return err
 	}
 	if r.ensured == nil {

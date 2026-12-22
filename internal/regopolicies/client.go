@@ -3,6 +3,7 @@
 package regopolicies
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -78,17 +79,18 @@ func NewClient(httpClient *requests.Client, host, token string, dryRun bool) *Cl
 
 // Publish stores the next version of a policy and returns it pending. A dry run
 // sends nothing and returns no version.
-func (c *Client) Publish(org string, request PublishRequest) (*Version, error) {
+func (c *Client) Publish(ctx context.Context, org string, request PublishRequest) (*Version, error) {
 	endpoint, err := PolicyURL(c.host, org, request.Identifier)
 	if err != nil {
 		return nil, err
 	}
 
 	response, err := c.http.Do(&requests.RequestParams{
-		Method: http.MethodPut,
-		URL:    endpoint,
-		Token:  c.token,
-		DryRun: c.dryRun,
+		Context: ctx,
+		Method:  http.MethodPut,
+		URL:     endpoint,
+		Token:   c.token,
+		DryRun:  c.dryRun,
 		// The server re-runs a publish that loses a race, so a 409 here is a
 		// refusal to report, not a lock to wait out.
 		DisableConflictRetry: true,
@@ -111,7 +113,7 @@ func (c *Client) Publish(org string, request PublishRequest) (*Version, error) {
 
 // GetVersion reads one version of a policy. A pending one is a normal answer,
 // not an error.
-func (c *Client) GetVersion(org, identifier string, version int) (*Version, error) {
+func (c *Client) GetVersion(ctx context.Context, org, identifier string, version int) (*Version, error) {
 	endpoint, err := VersionURL(c.host, org, identifier, version)
 	if err != nil {
 		return nil, err
@@ -119,9 +121,10 @@ func (c *Client) GetVersion(org, identifier string, version int) (*Version, erro
 
 	// Not a dry run: a read writes nothing.
 	response, err := c.http.Do(&requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    endpoint,
-		Token:  c.token,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     endpoint,
+		Token:   c.token,
 	})
 	if err != nil {
 		return nil, err

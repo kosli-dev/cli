@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -92,9 +93,9 @@ func newGetEvaluationCmd(out io.Writer) *cobra.Command {
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if o.fixture {
-				return o.runFixture(out, args[0])
+				return o.runFixture(cmd.Context(), out, args[0])
 			}
-			return o.run(out, args[0])
+			return o.run(cmd.Context(), out, args[0])
 		},
 	}
 
@@ -127,15 +128,15 @@ func (o *getEvaluationOptions) validate() error {
 	return nil
 }
 
-func (o *getEvaluationOptions) run(out io.Writer, id string) error {
+func (o *getEvaluationOptions) run(ctx context.Context, out io.Writer, id string) error {
 	client := evaluations.NewClient(kosliClient, global.Host, global.ApiToken, global.DryRun)
-	evaluation, err := client.Get(global.Org, id)
+	evaluation, err := client.Get(ctx, global.Org, id)
 	if err != nil {
 		return err
 	}
 	raw := evaluation.Raw
 	if o.showInput {
-		input, err := client.Input(global.Org, id)
+		input, err := client.Input(ctx, global.Org, id)
 		if err != nil {
 			return err
 		}
@@ -265,9 +266,9 @@ func printEvaluationAsTable(raw string, out io.Writer, page int) error {
 	return nil
 }
 
-func (o *getEvaluationOptions) runFixture(out io.Writer, id string) error {
+func (o *getEvaluationOptions) runFixture(ctx context.Context, out io.Writer, id string) error {
 	client := evaluations.NewClient(kosliClient, global.Host, global.ApiToken, global.DryRun)
-	read, err := client.Get(global.Org, id)
+	read, err := client.Get(ctx, global.Org, id)
 	if err != nil {
 		return err
 	}
@@ -275,11 +276,11 @@ func (o *getEvaluationOptions) runFixture(out io.Writer, id string) error {
 	if err := json.Unmarshal([]byte(read.Raw), &evaluation); err != nil {
 		return fmt.Errorf("failed to parse the evaluation: %w", err)
 	}
-	input, err := client.Input(global.Org, id)
+	input, err := client.Input(ctx, global.Org, id)
 	if err != nil {
 		return err
 	}
-	files, err := policyFiles(evaluation)
+	files, err := policyFiles(ctx, evaluation)
 	if err != nil {
 		return err
 	}
@@ -323,7 +324,7 @@ func (o *getEvaluationOptions) runFixture(out io.Writer, id string) error {
 
 // policyFiles is the bundle that ran: an inline policy's files come with the
 // evaluation, and a published version's are read from the rego policy.
-func policyFiles(evaluation evaluationRead) (map[string]string, error) {
+func policyFiles(ctx context.Context, evaluation evaluationRead) (map[string]string, error) {
 	if evaluation.Policy.Identifier == "" {
 		return evaluation.Policy.Files, nil
 	}
@@ -333,9 +334,10 @@ func policyFiles(evaluation evaluationRead) (map[string]string, error) {
 		return nil, err
 	}
 	response, err := kosliClient.Do(&requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    endpoint,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     endpoint,
+		Token:   global.ApiToken,
 	})
 	if err != nil {
 		return nil, err

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -56,7 +57,7 @@ func startWatchOnPathsFile(t *testing.T, generic bool, specFile string) *pathsFi
 	}
 	o := &snapshotPathsOptions{pathSpecFile: w.specFile, watch: true, generic: generic, watchDebounce: reloadDebounce}
 	go func() {
-		w.done <- o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return w.stop })
+		w.done <- o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return w.stop })
 	}()
 	t.Cleanup(w.stopAndWait)
 	require.Eventually(t, func() bool { return recordedCount(fake) >= 1 }, 10*time.Second, 20*time.Millisecond)

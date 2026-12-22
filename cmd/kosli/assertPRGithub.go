@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -42,7 +43,7 @@ func newAssertPullRequestGithubCmd(out io.Writer) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.retriever = ghUtils.NewGithubRetrieverFunc(githubFlagsValues.Token, githubFlagsValues.BaseURL,
 				githubFlagsValues.Org, githubFlagsValues.Repository, global.Debug)
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -59,8 +60,8 @@ func newAssertPullRequestGithubCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *assertPullRequestGithubOptions) run(args []string) error {
-	pullRequestsEvidence, err := o.retriever.PREvidenceForCommitHybrid(o.commit)
+func (o *assertPullRequestGithubOptions) run(ctx context.Context, args []string) error {
+	pullRequestsEvidence, err := o.retriever.PREvidenceForCommitHybrid(ctx, o.commit)
 	if err != nil {
 		return err
 	}

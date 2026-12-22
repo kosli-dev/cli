@@ -188,7 +188,7 @@ func (c *Client) toService(ctx context.Context, raw *runpb.Service) (Service, er
 			return Service{}, fmt.Errorf("getting revision %s: %w", fullName, err)
 		}
 		revision := toRevision(rev)
-		c.resolveImages(revision.Containers, revision.Digests)
+		c.resolveImages(ctx, revision.Containers, revision.Digests)
 		svc.Revisions = append(svc.Revisions, revision)
 	}
 	return svc, nil
@@ -230,7 +230,7 @@ func (c *Client) ListJobs(ctx context.Context, project, region string) ([]Job, e
 	out := make([]Job, 0, len(rawJobs))
 	for _, raw := range rawJobs {
 		job := toJob(raw)
-		c.resolveImages(job.Containers, job.Digests)
+		c.resolveImages(ctx, job.Containers, job.Digests)
 		out = append(out, job)
 	}
 	return out, nil
@@ -238,9 +238,9 @@ func (c *Client) ListJobs(ctx context.Context, project, region string) ([]Job, e
 
 // resolveImages fills in the digests and tags the registry knows, and gives each
 // container the name its image then has in digests.
-func (c *Client) resolveImages(containers []Container, digests map[string]string) {
-	c.resolveTagPinnedDigests(digests)
-	renamed := c.resolveNamesForDigestPinned(digests)
+func (c *Client) resolveImages(ctx context.Context, containers []Container, digests map[string]string) {
+	c.resolveTagPinnedDigests(ctx, digests)
+	renamed := c.resolveNamesForDigestPinned(ctx, digests)
 	for i, container := range containers {
 		if tagPinned, ok := renamed[container.Image]; ok {
 			containers[i].Image = tagPinned
@@ -258,7 +258,7 @@ func (c *Client) resolveImages(containers []Container, digests map[string]string
 //
 // No-op when the Client was constructed without a resolver (test paths,
 // or when ADC token-source construction failed).
-func (c *Client) resolveTagPinnedDigests(digests map[string]string) {
+func (c *Client) resolveTagPinnedDigests(ctx context.Context, digests map[string]string) {
 	if c.resolver == nil {
 		return
 	}
@@ -266,7 +266,7 @@ func (c *Client) resolveTagPinnedDigests(digests map[string]string) {
 		if hex != "" {
 			continue
 		}
-		resolvedHex, err := c.resolver.Resolve(image)
+		resolvedHex, err := c.resolver.Resolve(ctx, image)
 		if err != nil {
 			c.log.Debug("registry digest resolution failed for %q: %v", image, err)
 			continue
@@ -285,7 +285,7 @@ func (c *Client) resolveTagPinnedDigests(digests map[string]string) {
 //
 // No-op when the Client was constructed with resolveNames=false (the
 // tagResolver is nil), or when ADC token-source construction failed.
-func (c *Client) resolveNamesForDigestPinned(digests map[string]string) map[string]string {
+func (c *Client) resolveNamesForDigestPinned(ctx context.Context, digests map[string]string) map[string]string {
 	renamed := map[string]string{}
 	if c.tagResolver == nil {
 		return renamed
@@ -295,7 +295,7 @@ func (c *Client) resolveNamesForDigestPinned(digests map[string]string) map[stri
 		if idx < 0 {
 			continue // not digest-pinned
 		}
-		tag, err := c.tagResolver.LatestTag(image)
+		tag, err := c.tagResolver.LatestTag(ctx, image)
 		if err != nil {
 			c.log.Debug("tag resolution failed for %q: %v", image, err)
 			continue

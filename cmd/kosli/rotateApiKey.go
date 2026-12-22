@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -86,7 +87,7 @@ func newRotateApiKeyCmd(out io.Writer) *cobra.Command {
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.gracePeriodHoursSet = cmd.Flags().Changed("grace-period-hours")
-			return o.run(out, args)
+			return o.run(cmd.Context(), out, args)
 		},
 	}
 
@@ -99,7 +100,7 @@ func newRotateApiKeyCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *rotateApiKeyOptions) run(out io.Writer, args []string) error {
+func (o *rotateApiKeyOptions) run(ctx context.Context, out io.Writer, args []string) error {
 	// Only send grace_period_hours when the user explicitly set it; otherwise
 	// let the server apply its own default.
 	if o.gracePeriodHoursSet {
@@ -126,6 +127,7 @@ func (o *rotateApiKeyOptions) run(out io.Writer, args []string) error {
 		}
 
 		reqParams := &requests.RequestParams{
+			Context: ctx,
 			Method:  http.MethodPost,
 			URL:     url,
 			Payload: o.payload,

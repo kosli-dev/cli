@@ -27,7 +27,7 @@ func TestARequestWithTheSourcedTokenCarriesWhatTheSourceGivesWhenItIsSent(t *tes
 	client.UseTokenSource("first-token", countingSource(&calls, "first-token", "refreshed-token"))
 
 	for range 2 {
-		_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL, Token: "first-token"})
+		_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: kosli.URL, Token: "first-token"})
 		require.NoError(t, err)
 	}
 
@@ -42,9 +42,9 @@ func TestARequestWithAnotherTokenIsSentWithItAndTheSourceIsNotAsked(t *testing.T
 	calls := 0
 	client.UseTokenSource("first-token", countingSource(&calls, "refreshed-token"))
 
-	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL, Token: "given-token"})
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: kosli.URL, Token: "given-token"})
 	require.NoError(t, err)
-	_, err = client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL})
+	_, err = client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: kosli.URL})
 	require.NoError(t, err)
 
 	require.Equal(t, "Bearer given-token", (*seen)[0].Get("Authorization"))
@@ -59,7 +59,7 @@ func TestARequestWhoseSourceFailsIsNotSent(t *testing.T) {
 		return "", errors.New("the login has ended")
 	})
 
-	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL, Token: "first-token"})
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: kosli.URL, Token: "first-token"})
 	require.EqualError(t, err, "the login has ended")
 	require.Empty(t, *seen)
 }
@@ -69,7 +69,7 @@ func TestADryRunDoesNotAskTheSource(t *testing.T) {
 	calls := 0
 	client.UseTokenSource("first-token", countingSource(&calls, "refreshed-token"))
 
-	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: "https://kosli.example", Token: "first-token", DryRun: true})
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: "https://kosli.example", Token: "first-token", DryRun: true})
 	require.NoError(t, err)
 	require.Zero(t, calls)
 }
@@ -106,7 +106,7 @@ func TestARetryOfARequestWithTheSourcedTokenCarriesWhatTheSourceGivesThen(t *tes
 	calls := 0
 	client.UseTokenSource("first-token", countingSource(&calls, "first-token", "refreshed-token"))
 
-	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL, Token: "first-token"})
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: kosli.URL, Token: "first-token"})
 	require.NoError(t, err)
 
 	require.Len(t, *seen, 2)
@@ -126,7 +126,7 @@ func TestARetryWhoseSourceFailsIsNotSent(t *testing.T) {
 		return "first-token", nil
 	})
 
-	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL, Token: "first-token"})
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: kosli.URL, Token: "first-token"})
 	require.ErrorContains(t, err, "your Kosli login has expired")
 	require.Len(t, *seen, 1)
 }
@@ -137,7 +137,7 @@ func TestARetryOfARequestWithAnotherTokenDoesNotAskTheSource(t *testing.T) {
 	calls := 0
 	client.UseTokenSource("first-token", countingSource(&calls, "refreshed-token"))
 
-	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL, Token: "given-token"})
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: kosli.URL, Token: "given-token"})
 	require.NoError(t, err)
 
 	require.Len(t, *seen, 2)

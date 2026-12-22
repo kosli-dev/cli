@@ -55,6 +55,7 @@ func newJoinEnvironmentCmd(out io.Writer) *cobra.Command {
 			}
 
 			reqParams := &requests.RequestParams{
+				Context: cmd.Context(),
 				Method:  http.MethodPut,
 				URL:     url,
 				Payload: o.payload,

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -179,7 +180,7 @@ func newEvaluatePolicyCmd(out io.Writer) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out)
+			return o.run(cmd.Context(), out)
 		},
 	}
 
@@ -209,7 +210,7 @@ func newEvaluatePolicyCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *evaluatePolicyOptions) run(out io.Writer) error {
+func (o *evaluatePolicyOptions) run(ctx context.Context, out io.Writer) error {
 	// Fetching a policy from a URL is on its way out, so this command does not
 	// offer it, though the older evaluate commands still do.
 	policyRefs := append(append([]string{}, o.paths...), o.oldPolicies...)
@@ -253,7 +254,7 @@ func (o *evaluatePolicyOptions) run(out io.Writer) error {
 		return err
 	}
 
-	evaluation, err := awaitServerEvaluation(serverEvaluation{
+	evaluation, err := awaitServerEvaluation(ctx, serverEvaluation{
 		identifier: identifier,
 		version:    version,
 		policyRefs: policyRefs,

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -104,7 +105,7 @@ func newDiffSnapshotsCmd(out io.Writer) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out, args)
+			return o.run(cmd.Context(), out, args)
 		},
 	}
 
@@ -114,7 +115,7 @@ func newDiffSnapshotsCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *diffSnapshotsOptions) run(out io.Writer, args []string) error {
+func (o *diffSnapshotsOptions) run(ctx context.Context, out io.Writer, args []string) error {
 	snappish1 := args[0]
 	snappish2 := args[1]
 	base, err := url.JoinPath(global.Host, "api/v2/env-diff", global.Org)
@@ -127,9 +128,10 @@ func (o *diffSnapshotsOptions) run(out io.Writer, args []string) error {
 	reqURL := base + "?" + params.Encode()
 
 	reqParams := &requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    reqURL,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     reqURL,
+		Token:   global.ApiToken,
 	}
 	response, err := kosliClient.Do(reqParams)
 	if err != nil {

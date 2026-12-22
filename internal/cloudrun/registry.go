@@ -1,6 +1,7 @@
 package cloudrun
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,7 +26,7 @@ type digestResolver interface {
 	// reference, or an error. Callers keep the original image string as
 	// the artifact's identifier and only use the returned hex as the
 	// digest value.
-	Resolve(image string) (hexDigest string, err error)
+	Resolve(ctx context.Context, image string) (hexDigest string, err error)
 }
 
 const artifactRegistryAPI = "https://artifactregistry.googleapis.com"
@@ -53,7 +54,7 @@ type gcpRegistryResolver struct {
 	log    *logger.Logger
 }
 
-func (r *gcpRegistryResolver) Resolve(image string) (string, error) {
+func (r *gcpRegistryResolver) Resolve(ctx context.Context, image string) (string, error) {
 	host, path, tag, err := splitTagPinnedImage(image)
 	if err != nil {
 		return "", err
@@ -65,13 +66,13 @@ func (r *gcpRegistryResolver) Resolve(image string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("getting GCP access token: %w", err)
 	}
-	hex, apiErr := r.digestFromTag(host, path, tag, tok.AccessToken)
+	hex, apiErr := r.digestFromTag(ctx, host, path, tag, tok.AccessToken)
 	if apiErr == nil {
 		return hex, nil
 	}
 	r.log.Debug("Artifact Registry API lookup failed for %q, reading the manifest instead: %v", image, apiErr)
 
-	hex, err = digest.RemoteDockerImageSha256(r.client, path, tag, "https://"+host+"/v2", tok.AccessToken)
+	hex, err = digest.RemoteDockerImageSha256(ctx, r.client, path, tag, "https://"+host+"/v2", tok.AccessToken)
 	if err != nil {
 		return "", err
 	}
@@ -83,7 +84,7 @@ func (r *gcpRegistryResolver) Resolve(image string) (string, error) {
 
 // digestFromTag reads the digest a tag points at from the Artifact
 // Registry API's tags.get.
-func (r *gcpRegistryResolver) digestFromTag(host, path, tag, accessToken string) (string, error) {
+func (r *gcpRegistryResolver) digestFromTag(ctx context.Context, host, path, tag, accessToken string) (string, error) {
 	img, err := artifactRegistryRepoFor(host, path)
 	if err != nil {
 		return "", err
@@ -95,9 +96,10 @@ func (r *gcpRegistryResolver) digestFromTag(host, path, tag, accessToken string)
 		artifactRegistryAPI, img.project, img.location, img.repo, url.PathEscape(img.image), url.PathEscape(tag),
 	)
 	res, err := r.client.Do(&requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    u,
-		Token:  accessToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     u,
+		Token:   accessToken,
 	})
 	if err != nil {
 		return "", err
@@ -217,7 +219,7 @@ type tagResolver interface {
 	// has multiple tags, the longest one wins (commit SHAs beat moving
 	// tags like ":released"), with lex order as tiebreak. Returns an
 	// error if no tags exist for the digest or the API call fails.
-	LatestTag(digestPinnedImage string) (tag string, err error)
+	LatestTag(ctx context.Context, digestPinnedImage string) (tag string, err error)
 }
 
 // gcpArtifactRegistryTagResolver implements tagResolver against
@@ -231,7 +233,7 @@ type gcpArtifactRegistryTagResolver struct {
 	log    *logger.Logger
 }
 
-func (r *gcpArtifactRegistryTagResolver) LatestTag(image string) (string, error) {
+func (r *gcpArtifactRegistryTagResolver) LatestTag(ctx context.Context, image string) (string, error) {
 	parts, err := splitDigestPinnedAR(image)
 	if err != nil {
 		return "", err
@@ -252,9 +254,10 @@ func (r *gcpArtifactRegistryTagResolver) LatestTag(image string) (string, error)
 	)
 
 	res, err := r.client.Do(&requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    u,
-		Token:  tok.AccessToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     u,
+		Token:   tok.AccessToken,
 	})
 	if err != nil {
 		return "", err

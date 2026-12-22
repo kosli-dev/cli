@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -21,7 +22,7 @@ func startPathWatch(t *testing.T, generic bool, path string) *pathsFileWatch {
 	w := &pathsFileWatch{t: t, fake: fake, generic: generic, stop: make(chan struct{}), done: make(chan error, 1)}
 	o := &snapshotPathOptions{path: path, artifactName: "app", watch: true, generic: generic, watchDebounce: reloadDebounce}
 	go func() {
-		w.done <- o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return w.stop })
+		w.done <- o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return w.stop })
 	}()
 	t.Cleanup(w.stopAndWait)
 	require.Eventually(t, func() bool { return recordedCount(fake) >= 1 }, 10*time.Second, 20*time.Millisecond)

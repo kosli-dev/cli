@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 
@@ -10,8 +11,8 @@ import (
 
 // reportArtifactsGeneric reports the spec's named paths as a version 1 report: one
 // workload per path, from the same fingerprinting the typed report makes.
-func reportArtifactsGeneric(reporter *snapshotReporter, ps *server.PathsSpec, envName string) error {
-	return reporter.reportGeneric(envName, "server", func() (any, string, error) {
+func reportArtifactsGeneric(ctx context.Context, reporter *snapshotReporter, ps *server.PathsSpec, envName string) error {
+	return reporter.reportGeneric(ctx, envName, "server", func() (any, string, error) {
 		artifacts, err := server.CreatePathsArtifactsData(ps, logger)
 		if err != nil {
 			return nil, "", err

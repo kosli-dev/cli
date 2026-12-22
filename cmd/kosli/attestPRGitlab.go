@@ -150,7 +150,7 @@ func newAttestGitlabPRCmd(out io.Writer) *cobra.Command {
 			// This is separate from repo_info.name, which uses the full CI_PROJECT_PATH.
 			o.retriever = gitlabUtils.NewGitlabRetrieverFunc(gitlabFlagsValues.Token,
 				gitlabFlagsValues.BaseURL, gitlabFlagsValues.Org, o.repoName)
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 

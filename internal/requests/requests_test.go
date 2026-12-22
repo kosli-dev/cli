@@ -2,6 +2,7 @@ package requests
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -156,14 +157,16 @@ func (suite *RequestsTestSuite) TestNewHttpRequest() {
 		{
 			name: "request with token",
 			params: &RequestParams{
-				Method: http.MethodGet,
-				URL:    "https://google.com",
-				Token:  "secret",
+				Context: context.Background(),
+				Method:  http.MethodGet,
+				URL:     "https://google.com",
+				Token:   "secret",
 			},
 		},
 		{
 			name: "request with user/pass",
 			params: &RequestParams{
+				Context:  context.Background(),
 				Method:   http.MethodGet,
 				URL:      "https://google.com",
 				Username: "user",
@@ -173,6 +176,7 @@ func (suite *RequestsTestSuite) TestNewHttpRequest() {
 		{
 			name: "request with password only (like Kosli requests)",
 			params: &RequestParams{
+				Context:  context.Background(),
 				Method:   http.MethodGet,
 				URL:      "https://google.com",
 				Password: "password",
@@ -181,6 +185,7 @@ func (suite *RequestsTestSuite) TestNewHttpRequest() {
 		{
 			name: "request with additional headers",
 			params: &RequestParams{
+				Context:  context.Background(),
 				Method:   http.MethodGet,
 				URL:      "https://google.com",
 				Username: "user",
@@ -194,6 +199,7 @@ func (suite *RequestsTestSuite) TestNewHttpRequest() {
 		{
 			name: "request with valid payload",
 			params: &RequestParams{
+				Context:  context.Background(),
 				Method:   http.MethodPost,
 				URL:      "https://google.com",
 				Username: "user",
@@ -204,15 +210,17 @@ func (suite *RequestsTestSuite) TestNewHttpRequest() {
 		{
 			name: "request with invalid URL (starts with space) causes an error",
 			params: &RequestParams{
-				Method: http.MethodGet,
-				URL:    " https://google.com",
-				Token:  "secret",
+				Context: context.Background(),
+				Method:  http.MethodGet,
+				URL:     " https://google.com",
+				Token:   "secret",
 			},
 			wantError: true,
 		},
 		{
 			name: "request with invalid payload causes an error",
 			params: &RequestParams{
+				Context: context.Background(),
 				Method:  http.MethodPost,
 				URL:     "https://google.com",
 				Token:   "secret",
@@ -223,9 +231,10 @@ func (suite *RequestsTestSuite) TestNewHttpRequest() {
 		{
 			name: "request with form works",
 			params: &RequestParams{
-				Method: http.MethodPost,
-				URL:    "https://google.com",
-				Token:  "secret",
+				Context: context.Background(),
+				Method:  http.MethodPost,
+				URL:     "https://google.com",
+				Token:   "secret",
 				Form: []FormItem{
 					{
 						Type:      "field",
@@ -244,9 +253,10 @@ func (suite *RequestsTestSuite) TestNewHttpRequest() {
 		{
 			name: "request with form that has invalid content causes an error",
 			params: &RequestParams{
-				Method: http.MethodPost,
-				URL:    "https://google.com",
-				Token:  "secret",
+				Context: context.Background(),
+				Method:  http.MethodPost,
+				URL:     "https://google.com",
+				Token:   "secret",
 				Form: []FormItem{
 					{
 						Type:      "field",
@@ -304,32 +314,36 @@ func (suite *RequestsTestSuite) TestDo() {
 		{
 			name: "GET request returns the response body",
 			params: &RequestParams{
-				Method: http.MethodGet,
-				URL:    suite.fakeService.ResolveURL("/environments/"),
+				Context: context.Background(),
+				Method:  http.MethodGet,
+				URL:     suite.fakeService.ResolveURL("/environments/"),
 			},
 			expectedBody: `[{"name": "aws-prod"}]`,
 		},
 		{
 			name: "PUT request to fake server",
 			params: &RequestParams{
-				Method: http.MethodPut,
-				URL:    suite.fakeService.ResolveURL("/artifacts/1"),
+				Context: context.Background(),
+				Method:  http.MethodPut,
+				URL:     suite.fakeService.ResolveURL("/artifacts/1"),
 			},
 			expectedBody: `{"sha": "8b4fd747df6882b897aa514af7b40571a7508cc78a8d48ae2c12f9f4bcb1598f","name": "artifact"}`,
 		},
 		{
 			name: "202 is a success and returns its body",
 			params: &RequestParams{
-				Method: http.MethodPut,
-				URL:    suite.fakeService.ResolveURL("/accepted/"),
+				Context: context.Background(),
+				Method:  http.MethodPut,
+				URL:     suite.fakeService.ResolveURL("/accepted/"),
 			},
 			expectedBody: `{"status": "pending"}`,
 		},
 		{
 			name: "204 is not a success: callers read the body as the answer",
 			params: &RequestParams{
-				Method: http.MethodDelete,
-				URL:    suite.fakeService.ResolveURL("/no-content/"),
+				Context: context.Background(),
+				Method:  http.MethodDelete,
+				URL:     suite.fakeService.ResolveURL("/no-content/"),
 			},
 			wantError:        true,
 			expectedErrorMsg: "HTTP 204 No Content",
@@ -337,8 +351,9 @@ func (suite *RequestsTestSuite) TestDo() {
 		{
 			name: "206 is not a success: a partial body is not the answer",
 			params: &RequestParams{
-				Method: http.MethodGet,
-				URL:    suite.fakeService.ResolveURL("/partial/"),
+				Context: context.Background(),
+				Method:  http.MethodGet,
+				URL:     suite.fakeService.ResolveURL("/partial/"),
 			},
 			wantError:        true,
 			expectedErrorMsg: "HTTP 206 Partial Content: the response is not JSON, rerun with --debug to log its body",
@@ -346,8 +361,9 @@ func (suite *RequestsTestSuite) TestDo() {
 		{
 			name: "GET request to 404 endpoint",
 			params: &RequestParams{
-				Method: http.MethodGet,
-				URL:    suite.fakeService.ResolveURL("/no-go/"),
+				Context: context.Background(),
+				Method:  http.MethodGet,
+				URL:     suite.fakeService.ResolveURL("/no-go/"),
 			},
 			wantError:        true,
 			expectedErrorMsg: "resource not found",
@@ -355,8 +371,9 @@ func (suite *RequestsTestSuite) TestDo() {
 		{
 			name: "GET request to 409 endpoint",
 			params: &RequestParams{
-				Method: http.MethodGet,
-				URL:    suite.fakeService.ResolveURL("/locked/"),
+				Context: context.Background(),
+				Method:  http.MethodGet,
+				URL:     suite.fakeService.ResolveURL("/locked/"),
 			},
 			wantError:        true,
 			expectedErrorMsg: fmt.Sprintf("Get \"%s\": giving up after 2 attempt(s): HTTP 409 Conflict", suite.fakeService.ResolveURL("/locked/")),
@@ -364,6 +381,7 @@ func (suite *RequestsTestSuite) TestDo() {
 		{
 			name: "409 is not retried and is surfaced when DisableConflictRetry is set",
 			params: &RequestParams{
+				Context:              context.Background(),
 				Method:               http.MethodGet,
 				URL:                  suite.fakeService.ResolveURL("/conflict/"),
 				DisableConflictRetry: true,
@@ -374,8 +392,9 @@ func (suite *RequestsTestSuite) TestDo() {
 		{
 			name: "GET request to 500 endpoint",
 			params: &RequestParams{
-				Method: http.MethodGet,
-				URL:    suite.fakeService.ResolveURL("/fail/"),
+				Context: context.Background(),
+				Method:  http.MethodGet,
+				URL:     suite.fakeService.ResolveURL("/fail/"),
 			},
 			wantError:        true,
 			expectedErrorMsg: fmt.Sprintf("Get \"%s\": giving up after 2 attempt(s): HTTP 500 Internal Server Error", suite.fakeService.ResolveURL("/fail/")),
@@ -383,6 +402,7 @@ func (suite *RequestsTestSuite) TestDo() {
 		{
 			name: "GET request with invalid URL causes an error",
 			params: &RequestParams{
+				Context:  context.Background(),
 				Method:   http.MethodGet,
 				URL:      "  https://app.kosli.com/api/v2/environments/cyber-dojo/foo",
 				Password: "secret",
@@ -393,6 +413,7 @@ func (suite *RequestsTestSuite) TestDo() {
 		{
 			name: "PUT request to cyber-dojo with dry-run",
 			params: &RequestParams{
+				Context:  context.Background(),
 				Method:   http.MethodPut,
 				URL:      "https://app.kosli.com/api/v2/environments/cyber-dojo",
 				Password: "secret",
@@ -404,6 +425,7 @@ func (suite *RequestsTestSuite) TestDo() {
 		{
 			name: "GET request to cyber-dojo with dry-run",
 			params: &RequestParams{
+				Context:  context.Background(),
 				Method:   http.MethodGet,
 				URL:      "https://app.kosli.com/api/v2/environments/cyber-dojo",
 				Password: "secret",
@@ -414,8 +436,9 @@ func (suite *RequestsTestSuite) TestDo() {
 		{
 			name: "GET request to 400 endpoint with message and errors in response",
 			params: &RequestParams{
-				Method: http.MethodGet,
-				URL:    suite.fakeService.ResolveURL("/bad-request1/"),
+				Context: context.Background(),
+				Method:  http.MethodGet,
+				URL:     suite.fakeService.ResolveURL("/bad-request1/"),
 			},
 			wantError:        true,
 			expectedErrorMsg: "Input payload validation failed: [map[name:'123foo' does not match '^[a-zA-Z][a-zA-Z0-9\\-]*$']]",
@@ -423,8 +446,9 @@ func (suite *RequestsTestSuite) TestDo() {
 		{
 			name: "GET request to 400 endpoint with no message in response",
 			params: &RequestParams{
-				Method: http.MethodGet,
-				URL:    suite.fakeService.ResolveURL("/bad-request2/"),
+				Context: context.Background(),
+				Method:  http.MethodGet,
+				URL:     suite.fakeService.ResolveURL("/bad-request2/"),
 			},
 			wantError:        true,
 			expectedErrorMsg: "map[error:random error]",
@@ -432,8 +456,9 @@ func (suite *RequestsTestSuite) TestDo() {
 		{
 			name: "GET request to 403 endpoint",
 			params: &RequestParams{
-				Method: http.MethodGet,
-				URL:    suite.fakeService.ResolveURL("/denied/"),
+				Context: context.Background(),
+				Method:  http.MethodGet,
+				URL:     suite.fakeService.ResolveURL("/denied/"),
 			},
 			wantError:        true,
 			expectedErrorMsg: "Denied",
@@ -441,8 +466,9 @@ func (suite *RequestsTestSuite) TestDo() {
 		{
 			name: "GET to an unrouted path reports the status of the empty 404",
 			params: &RequestParams{
-				Method: http.MethodGet,
-				URL:    suite.fakeService.ResolveURL("/html"),
+				Context: context.Background(),
+				Method:  http.MethodGet,
+				URL:     suite.fakeService.ResolveURL("/html"),
 			},
 			wantError:        true,
 			expectedErrorMsg: "HTTP 404 Not Found",
@@ -450,8 +476,9 @@ func (suite *RequestsTestSuite) TestDo() {
 		{
 			name: "a whitespace-only body reports the status alone",
 			params: &RequestParams{
-				Method: http.MethodGet,
-				URL:    suite.fakeService.ResolveURL("/blank/"),
+				Context: context.Background(),
+				Method:  http.MethodGet,
+				URL:     suite.fakeService.ResolveURL("/blank/"),
 			},
 			wantError:        true,
 			expectedErrorMsg: "HTTP 401 Unauthorized",
@@ -459,8 +486,9 @@ func (suite *RequestsTestSuite) TestDo() {
 		{
 			name: "non-JSON error response body is logged with debug enabled",
 			params: &RequestParams{
-				Method: http.MethodGet,
-				URL:    suite.fakeService.ResolveURL("/proxy-block/"),
+				Context: context.Background(),
+				Method:  http.MethodGet,
+				URL:     suite.fakeService.ResolveURL("/proxy-block/"),
 			},
 			debug:            true,
 			wantError:        true,
@@ -504,9 +532,10 @@ func (suite *RequestsTestSuite) TestDebugPayloadOutput() {
 		{
 			name: "PUT request with debug logs payload",
 			params: &RequestParams{
-				Method: http.MethodPut,
-				URL:    suite.fakeService.ResolveURL("/artifacts/1"),
-				DryRun: false,
+				Context: context.Background(),
+				Method:  http.MethodPut,
+				URL:     suite.fakeService.ResolveURL("/artifacts/1"),
+				DryRun:  false,
 				Payload: struct {
 					Name              string `json:"name"`
 					Type              string `json:"type"`
@@ -531,9 +560,10 @@ func (suite *RequestsTestSuite) TestDebugPayloadOutput() {
 		{
 			name: "GET request with debug does not log non-existent payload",
 			params: &RequestParams{
-				Method: http.MethodGet,
-				URL:    suite.fakeService.ResolveURL("/environments/"),
-				DryRun: false,
+				Context: context.Background(),
+				Method:  http.MethodGet,
+				URL:     suite.fakeService.ResolveURL("/environments/"),
+				DryRun:  false,
 			},
 		},
 	} {
@@ -625,10 +655,11 @@ func (suite *RequestsTestSuite) TestMultipartDryRunOutput_IsPrettyPrinted() {
 	require.NoError(suite.T(), err)
 
 	params := &RequestParams{
-		Method: http.MethodPut,
-		URL:    "http://localhost:8001/api/v2/attestations/test",
-		DryRun: true,
-		Token:  "test-token",
+		Context: context.Background(),
+		Method:  http.MethodPut,
+		URL:     "http://localhost:8001/api/v2/attestations/test",
+		DryRun:  true,
+		Token:   "test-token",
 		Form: []FormItem{
 			{
 				Type:      "field",
@@ -670,9 +701,10 @@ func (suite *RequestsTestSuite) TestMultipartFieldJSON_IsCompact() {
 
 func (suite *RequestsTestSuite) TestNonMultipartJSON_IsCompact() {
 	params := &RequestParams{
-		Method: http.MethodPut,
-		URL:    "https://example.com/api/v2/test",
-		Token:  "test-token",
+		Context: context.Background(),
+		Method:  http.MethodPut,
+		URL:     "https://example.com/api/v2/test",
+		Token:   "test-token",
 		Payload: map[string]any{
 			"key":    "value",
 			"nested": map[string]any{"a": 1},
@@ -805,7 +837,7 @@ func TestDoKeepsTheTransportErrorWhenRetriesRunOut(t *testing.T) {
 
 	client, err := NewKosliClient("", 1, false, logger.NewStandardLogger())
 	require.NoError(t, err)
-	_, err = client.Do(&RequestParams{Method: http.MethodGet, URL: url})
+	_, err = client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: url})
 
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "giving up after 2 attempt(s): ")

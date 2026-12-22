@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -29,7 +30,7 @@ func newStatusCmd(out io.Writer) *cobra.Command {
 		Long:    statusLongDesc,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out)
+			return o.run(cmd.Context(), out)
 		},
 	}
 
@@ -38,15 +39,16 @@ func newStatusCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *statusOptions) run(out io.Writer) error {
+func (o *statusOptions) run(ctx context.Context, out io.Writer) error {
 	url, err := url.JoinPath(global.Host, "ready")
 	if err != nil {
 		return err
 	}
 	reqParams := &requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    url,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     url,
+		Token:   global.ApiToken,
 	}
 
 	response, err := kosliClient.Do(reqParams)

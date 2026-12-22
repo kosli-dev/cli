@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -72,7 +73,7 @@ func newGetRepoCmd(out io.Writer) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out, args)
+			return o.run(cmd.Context(), out, args)
 		},
 	}
 
@@ -83,7 +84,7 @@ func newGetRepoCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *getRepoOptions) run(out io.Writer, args []string) error {
+func (o *getRepoOptions) run(ctx context.Context, out io.Writer, args []string) error {
 	// the endpoint's path is the repo name; when fetching by internal id the
 	// server keys off the ?id= query param and ignores the path, so the id
 	// intentionally doubles as the path segment instead of a placeholder
@@ -106,9 +107,10 @@ func (o *getRepoOptions) run(out io.Writer, args []string) error {
 	}
 
 	reqParams := &requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    reqURL,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     reqURL,
+		Token:   global.ApiToken,
 	}
 	response, err := kosliClient.Do(reqParams)
 	if err != nil {
@@ -124,7 +126,7 @@ func (o *getRepoOptions) run(out io.Writer, args []string) error {
 
 // fetchRepoInnerID resolves a repo name to its internal id via the get repo
 // endpoint. An empty provider means no provider disambiguation.
-func fetchRepoInnerID(org, repoName, provider string) (string, error) {
+func fetchRepoInnerID(ctx context.Context, org, repoName, provider string) (string, error) {
 	reqURL, err := neturl.JoinPath(global.Host, "api/v2/repos", org, repoName)
 	if err != nil {
 		return "", err
@@ -136,9 +138,10 @@ func fetchRepoInnerID(org, repoName, provider string) (string, error) {
 	}
 
 	reqParams := &requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    reqURL,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     reqURL,
+		Token:   global.ApiToken,
 	}
 	response, err := kosliClient.Do(reqParams)
 	if err != nil {

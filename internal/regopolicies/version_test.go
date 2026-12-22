@@ -1,6 +1,7 @@
 package regopolicies
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"testing"
@@ -18,7 +19,7 @@ const validBody = `{"identifier":"pr-approved","version":3,"status":"valid",` +
 func TestGetVersionReadsAValidVersionBack(t *testing.T) {
 	server, seen := newFakeServer(t, http.StatusOK, validBody)
 
-	version, err := newTestClient(t, server.URL, false).GetVersion("my-org", "pr-approved", 3)
+	version, err := newTestClient(t, server.URL, false).GetVersion(context.Background(), "my-org", "pr-approved", 3)
 	require.NoError(t, err)
 
 	require.Equal(t, http.MethodGet, seen.method)
@@ -54,7 +55,7 @@ const rejectedBody = `{"identifier":"pr-approved","version":4,"status":"rejected
 func TestGetVersionReadsWhyAVersionIsNotValid(t *testing.T) {
 	server, _ := newFakeServer(t, http.StatusOK, rejectedBody)
 
-	version, err := newTestClient(t, server.URL, false).GetVersion("my-org", "pr-approved", 4)
+	version, err := newTestClient(t, server.URL, false).GetVersion(context.Background(), "my-org", "pr-approved", 4)
 	require.NoError(t, err)
 
 	require.Equal(t, StatusRejected, version.Status)
@@ -70,7 +71,7 @@ func TestGetVersionSurfacesAMissingVersion(t *testing.T) {
 	const message = "Version 9 of rego policy 'pr-approved' does not exist in org 'my-org'"
 	server, _ := newFakeServer(t, http.StatusNotFound, `{"message":"`+message+`"}`)
 
-	version, err := newTestClient(t, server.URL, false).GetVersion("my-org", "pr-approved", 9)
+	version, err := newTestClient(t, server.URL, false).GetVersion(context.Background(), "my-org", "pr-approved", 9)
 
 	require.Nil(t, version)
 	var apiError *requests.APIError
@@ -95,7 +96,7 @@ func TestOnlyAValidatedVersionIsTerminal(t *testing.T) {
 func TestGetVersionKeepsTheIdentifierInOneSegment(t *testing.T) {
 	server, seen := newFakeServer(t, http.StatusOK, validBody)
 
-	_, err := newTestClient(t, server.URL, false).GetVersion("my-org", "../other/x", 3)
+	_, err := newTestClient(t, server.URL, false).GetVersion(context.Background(), "my-org", "../other/x", 3)
 	require.NoError(t, err)
 
 	require.Equal(t, "/api/v2/rego-policies/my-org/..%2Fother%2Fx/versions/3", seen.escapedPath)
@@ -104,7 +105,7 @@ func TestGetVersionKeepsTheIdentifierInOneSegment(t *testing.T) {
 func TestGetVersionRefusesAnIdentifierThatIsNotASegment(t *testing.T) {
 	server, seen := newFakeServer(t, http.StatusOK, validBody)
 
-	version, err := newTestClient(t, server.URL, false).GetVersion("my-org", "..", 3)
+	version, err := newTestClient(t, server.URL, false).GetVersion(context.Background(), "my-org", "..", 3)
 
 	require.Nil(t, version)
 	require.EqualError(t, err, `".." is not a valid rego policy identifier`)

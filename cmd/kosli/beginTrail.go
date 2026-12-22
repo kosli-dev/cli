@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -90,7 +91,7 @@ func newBeginTrailCmd(out io.Writer) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.repoNameExplicit = cmd.Flags().Changed("repository")
 			o.flags = cmd.Flags()
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -119,7 +120,7 @@ func newBeginTrailCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *beginTrailOptions) run(args []string) error {
+func (o *beginTrailOptions) run(ctx context.Context, args []string) error {
 	url, err := url.JoinPath(global.Host, "api/v2/trails", global.Org, o.flow)
 	if err != nil {
 		return err
@@ -162,11 +163,12 @@ func (o *beginTrailOptions) run(args []string) error {
 	}
 
 	reqParams := &requests.RequestParams{
-		Method: http.MethodPut,
-		URL:    url,
-		Form:   form,
-		DryRun: global.DryRun,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodPut,
+		URL:     url,
+		Form:    form,
+		DryRun:  global.DryRun,
+		Token:   global.ApiToken,
 	}
 
 	res, err := kosliClient.Do(reqParams)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -90,9 +91,9 @@ func newGetRegoPolicyCmd(out io.Writer) *cobra.Command {
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if o.download != "" {
-				return o.runDownload(out, args[0])
+				return o.runDownload(cmd.Context(), out, args[0])
 			}
-			return o.run(out, args[0])
+			return o.run(cmd.Context(), out, args[0])
 		},
 	}
 
@@ -103,7 +104,7 @@ func newGetRegoPolicyCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *getRegoPolicyOptions) run(out io.Writer, identifier string) error {
+func (o *getRegoPolicyOptions) run(ctx context.Context, out io.Writer, identifier string) error {
 	var endpoint string
 	var err error
 	var printTable output.FormatOutputFunc
@@ -119,9 +120,10 @@ func (o *getRegoPolicyOptions) run(out io.Writer, identifier string) error {
 	}
 
 	response, err := kosliClient.Do(&requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    endpoint,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     endpoint,
+		Token:   global.ApiToken,
 	})
 	if err != nil {
 		return err
@@ -134,15 +136,16 @@ func (o *getRegoPolicyOptions) run(out io.Writer, identifier string) error {
 		})
 }
 
-func (o *getRegoPolicyOptions) runDownload(out io.Writer, identifier string) error {
+func (o *getRegoPolicyOptions) runDownload(ctx context.Context, out io.Writer, identifier string) error {
 	endpoint, err := regopolicies.BundleURL(global.Host, global.Org, identifier, o.version)
 	if err != nil {
 		return err
 	}
 	response, err := kosliClient.Do(&requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    endpoint,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     endpoint,
+		Token:   global.ApiToken,
 	})
 	if err != nil {
 		return err

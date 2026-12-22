@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -121,7 +122,7 @@ func newSnapshotLambdaCmd(out io.Writer) *cobra.Command {
 			return o.filter.Validate()
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -146,12 +147,12 @@ func newSnapshotLambdaCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *snapshotLambdaOptions) run(args []string) error {
+func (o *snapshotLambdaOptions) run(ctx context.Context, args []string) error {
 	if o.generic {
-		return o.runGeneric(args)
+		return o.runGeneric(ctx, args)
 	}
 	envName := args[0]
-	return newSnapshotReporter().report(envName, "lambda", func() (any, string, error) {
+	return newSnapshotReporter().report(ctx, envName, "lambda", func() (any, string, error) {
 		lambdaData, err := o.awsStaticCreds.GetLambdaPackageData(o.filter, logger)
 		if err != nil {
 			return nil, "", err

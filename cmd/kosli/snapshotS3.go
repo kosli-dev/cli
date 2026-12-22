@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -155,7 +156,7 @@ func newSnapshotS3Cmd(out io.Writer) *cobra.Command {
 			return o.resolveDownloadLimits(cmd.Flags().Changed("download-concurrency"))
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -180,12 +181,12 @@ func newSnapshotS3Cmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *snapshotS3Options) run(args []string) error {
+func (o *snapshotS3Options) run(ctx context.Context, args []string) error {
 	if o.generic {
-		return o.runGeneric(args)
+		return o.runGeneric(ctx, args)
 	}
 	envName := args[0]
-	return newSnapshotReporter().report(envName, "S3", func() (any, string, error) {
+	return newSnapshotReporter().report(ctx, envName, "S3", func() (any, string, error) {
 		s3Data, err := o.harvest()
 		if err != nil {
 			return nil, "", err

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -112,7 +113,7 @@ func newTagCmd(out io.Writer) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -126,7 +127,7 @@ func newTagCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *tagOptions) run(args []string) error {
+func (o *tagOptions) run(ctx context.Context, args []string) error {
 	o.resourceType = args[0]
 
 	err := validateResourceType(o.resourceType)
@@ -157,7 +158,7 @@ func (o *tagOptions) run(args []string) error {
 		o.resourceID = args[1]
 		urlResourceID = o.resourceID
 		if isRepo && !global.DryRun {
-			urlResourceID, err = fetchRepoInnerID(global.Org, o.resourceID, o.provider)
+			urlResourceID, err = fetchRepoInnerID(ctx, global.Org, o.resourceID, o.provider)
 			if err != nil {
 				return err
 			}
@@ -175,6 +176,7 @@ func (o *tagOptions) run(args []string) error {
 	}
 
 	reqParams := &requests.RequestParams{
+		Context: ctx,
 		Method:  http.MethodPatch,
 		URL:     url,
 		Payload: o.payload,

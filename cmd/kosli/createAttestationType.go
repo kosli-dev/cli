@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -186,7 +187,7 @@ func newCreateAttestationTypeCmd(out io.Writer) *cobra.Command {
 			return MuXRequiredFlags(cmd, []string{"summary", "summary-json"}, false)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -200,7 +201,7 @@ func newCreateAttestationTypeCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *createAttestationTypeOptions) run(args []string) error {
+func (o *createAttestationTypeOptions) run(ctx context.Context, args []string) error {
 	o.payload.TypeName = args[0]
 	if len(o.jqRules) > 0 {
 		o.payload.Evaluator = NewJQEvaluatorPayload(o.jqRules)
@@ -230,11 +231,12 @@ func (o *createAttestationTypeOptions) run(args []string) error {
 		return err
 	}
 	reqParams := &requests.RequestParams{
-		Method: http.MethodPost,
-		URL:    url,
-		Form:   form,
-		DryRun: global.DryRun,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodPost,
+		URL:     url,
+		Form:    form,
+		DryRun:  global.DryRun,
+		Token:   global.ApiToken,
 	}
 	_, err = kosliClient.Do(reqParams)
 	if err == nil && !global.DryRun {

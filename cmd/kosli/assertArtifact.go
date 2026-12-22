@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -154,7 +155,7 @@ func newAssertArtifactCmd(out io.Writer) *cobra.Command {
 			return ValidateRegistryFlags(cmd, o.fingerprintOptions)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out, args)
+			return o.run(cmd.Context(), out, args)
 		},
 	}
 
@@ -171,7 +172,7 @@ func newAssertArtifactCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *assertArtifactOptions) run(out io.Writer, args []string) error {
+func (o *assertArtifactOptions) run(ctx context.Context, out io.Writer, args []string) error {
 	var err error
 	if o.fingerprint == "" {
 		o.fingerprint, err = GetSha256Digest(args[0], o.fingerprintOptions, logger)
@@ -206,9 +207,10 @@ func (o *assertArtifactOptions) run(out io.Writer, args []string) error {
 	}
 
 	reqParams := &requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    fullURL,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     fullURL,
+		Token:   global.ApiToken,
 	}
 	response, err := kosliClient.Do(reqParams)
 	if err != nil {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -75,7 +76,7 @@ func newDismissProductUpdatesCmd(out io.Writer) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 	cmd.Flags().BoolVar(&o.all, "all", false, dismissAllProductUpdatesFlag)
@@ -83,7 +84,7 @@ func newDismissProductUpdatesCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *dismissProductUpdatesOptions) run(ids []string) error {
+func (o *dismissProductUpdatesOptions) run(ctx context.Context, ids []string) error {
 	if o.all {
 		// The ids come from the server, and a dry run must work without one.
 		if global.DryRun {
@@ -92,7 +93,7 @@ func (o *dismissProductUpdatesOptions) run(ids []string) error {
 			return nil
 		}
 		var err error
-		ids, err = unreadProductUpdateIDs()
+		ids, err = unreadProductUpdateIDs(ctx)
 		if err != nil {
 			return err
 		}
@@ -103,7 +104,7 @@ func (o *dismissProductUpdatesOptions) run(ids []string) error {
 	}
 
 	ids = uniqueNonEmpty(ids)
-	if err := markProductUpdatesSeen(ids); err != nil {
+	if err := markProductUpdatesSeen(ctx, ids); err != nil {
 		return err
 	}
 	if !global.DryRun {
@@ -114,7 +115,7 @@ func (o *dismissProductUpdatesOptions) run(ids []string) error {
 
 // markProductUpdatesSeen sends ids in requests of at most
 // maxProductUpdateIDsPerRequest.
-func markProductUpdatesSeen(ids []string) error {
+func markProductUpdatesSeen(ctx context.Context, ids []string) error {
 	reqURL, err := url.JoinPath(global.Host, "api/v2/product-updates", global.Org, "seen")
 	if err != nil {
 		return err
@@ -123,6 +124,7 @@ func markProductUpdatesSeen(ids []string) error {
 	for start := 0; start < len(ids); start += maxProductUpdateIDsPerRequest {
 		end := min(start+maxProductUpdateIDsPerRequest, len(ids))
 		_, err := kosliClient.Do(&requests.RequestParams{
+			Context: ctx,
 			Method:  http.MethodPost,
 			URL:     reqURL,
 			Payload: productUpdatesSeenPayload{IDs: ids[start:end]},
@@ -139,16 +141,17 @@ func markProductUpdatesSeen(ids []string) error {
 	return nil
 }
 
-func unreadProductUpdateIDs() ([]string, error) {
+func unreadProductUpdateIDs(ctx context.Context) ([]string, error) {
 	reqURL, err := url.JoinPath(global.Host, "api/v2/product-updates", global.Org)
 	if err != nil {
 		return nil, err
 	}
 
 	response, err := kosliClient.Do(&requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    reqURL,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     reqURL,
+		Token:   global.ApiToken,
 	})
 	if err != nil {
 		return nil, err
