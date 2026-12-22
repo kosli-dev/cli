@@ -21,8 +21,18 @@ import (
 // returns the current testing context
 type SnapshotDockerTestSuite struct {
 	suite.Suite
-	imageName           string
-	createdContainerIDs []string
+	imageName             string
+	createdContainerIDs   []string
+	defaultKosliArguments string
+}
+
+func (suite *SnapshotDockerTestSuite) SetupTest() {
+	global = &GlobalOpts{
+		ApiToken: "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpZCI6ImNkNzg4OTg5In0.e8i_lA_QrEhFncb05Xw6E_tkCHU9QfcY4OLTVUCHffY",
+		Org:      "docs-cmd-test-user",
+		Host:     "http://localhost:8001",
+	}
+	suite.defaultKosliArguments = fmt.Sprintf(" --host %s --org %s --api-token %s", global.Host, global.Org, global.ApiToken)
 }
 
 func (suite *SnapshotDockerTestSuite) SetupSuite() {
@@ -55,6 +65,30 @@ func (suite *SnapshotDockerTestSuite) TestCreateDockerArtifactsData() {
 
 			assert.Contains(suite.T(), suite.containerDigests(), t.expectedSha256)
 		})
+	}
+}
+
+// The host can be running other containers, so neither check counts them.
+func (suite *SnapshotDockerTestSuite) TestSnapshotDockerGenericCmd() {
+	envName := "snapshot-docker-generic-only-env"
+	CreateEnv(global.Org, envName, "docker", suite.T())
+	suite.withRunningContainer(suite.imageName)
+
+	tests := []cmdTestCase{
+		{
+			name:        "snapshot docker --generic reports the running containers as workloads",
+			cmd:         fmt.Sprintf(`snapshot docker %s %s --generic`, envName, suite.defaultKosliArguments),
+			goldenRegex: `\[\d+\] workloads were reported to environment ` + envName + "\n",
+		},
+		{
+			name:        "the snapshot holds the container's image",
+			cmd:         fmt.Sprintf(`get snapshot %s --output json %s`, envName, suite.defaultKosliArguments),
+			goldenRegex: `"fingerprint":\s*"e15947432b813e8ffa90165da919953e2ce850bef511a0ad1287d7cb86de84b5"`,
+		},
+	}
+
+	for _, t := range tests {
+		runTestCmd(suite.T(), []cmdTestCase{t})
 	}
 }
 
