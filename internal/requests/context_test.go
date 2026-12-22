@@ -138,3 +138,51 @@ func TestARequestWithoutAContextIsRefused(t *testing.T) {
 	require.EqualError(t, err, "request to http://localhost:1 has no context")
 	require.False(t, errors.Is(err, context.Canceled))
 }
+
+// A refresh uses a token that works only once, so one that has started must
+// finish: cut short, the new token is lost and the stored login with it.
+func TestCancellingARequestDoesNotCancelItsTokenSourceOrRenewal(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	t.Run("token source", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		client := newRetryingClient(t)
+		var sourceErr error
+		client.UseTokenSource("stored", func(sourceCtx context.Context) (string, error) {
+			cancel()
+			sourceErr = sourceCtx.Err()
+			return "refreshed", nil
+		})
+		before := requests.Load()
+
+		_, err := client.Do(&RequestParams{Context: ctx, Method: http.MethodGet, URL: server.URL, Token: "stored"})
+
+		require.NoError(t, sourceErr, "the token source saw the cancellation")
+		require.ErrorIs(t, err, context.Canceled)
+		require.Equal(t, before, requests.Load(), "the request was sent after its context was cancelled")
+	})
+
+	t.Run("renewal", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		client := newRetryingClient(t)
+		client.UseTokenSource("stored", func(context.Context) (string, error) { return "stored", nil })
+		var renewErr error
+		client.RenewSourcedToken(func(renewCtx context.Context, _ string) (string, error) {
+			cancel()
+			renewErr = renewCtx.Err()
+			return "renewed", nil
+		})
+		before := requests.Load()
+
+		_, err := client.Do(&RequestParams{Context: ctx, Method: http.MethodGet, URL: server.URL, Token: "stored"})
+
+		require.NoError(t, renewErr, "the renewal saw the cancellation")
+		require.ErrorIs(t, err, context.Canceled)
+		require.Equal(t, before+1, requests.Load(), "the request was sent again after its context was cancelled")
+	})
+}
