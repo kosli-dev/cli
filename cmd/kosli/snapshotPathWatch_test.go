@@ -122,7 +122,6 @@ func (e writeEvent) Sys() any            { return nil }
 // started in, so its waits are the ones a real watch has and take no time. The
 // test sends it changes, and reads how long after its start each report was made.
 type bubbledWatch struct {
-	t             *testing.T
 	watch         *pathsWatch
 	root          string
 	start         time.Time
@@ -135,7 +134,7 @@ func startBubbledWatch(t *testing.T, artifact server.ArtifactPathSpec, timing wa
 	t.Helper()
 	artifacts, err := watchedArtifacts([]server.ArtifactPathSpec{artifact})
 	require.NoError(t, err)
-	w := &bubbledWatch{t: t, root: artifacts[0].root, start: time.Now(), failures: failures}
+	w := &bubbledWatch{root: artifacts[0].root, start: time.Now(), failures: failures}
 	// The events are made here and not by startPathsWatch: notify sends from
 	// goroutines of its own, which may not use a channel of the bubble.
 	w.watch = &pathsWatch{artifacts: artifacts, events: make(chan notify.EventInfo, 8)}
