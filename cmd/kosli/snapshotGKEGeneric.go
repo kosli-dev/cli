@@ -4,7 +4,9 @@ import (
 	"fmt"
 
 	"github.com/kosli-dev/cli/internal/envreport"
+	"github.com/kosli-dev/cli/internal/gke"
 	"github.com/kosli-dev/cli/internal/kube"
+	corev1 "k8s.io/api/core/v1"
 )
 
 // runGeneric reports the pods the filters keep as a version 1 report: a workload
@@ -16,8 +18,22 @@ func (o *snapshotGKEOptions) runGeneric(args []string) error {
 		if err != nil {
 			return nil, "", err
 		}
-		workloads := kube.PodWorkloads(selected)
+		workloads := gkeWorkloads(selected)
 		reported := fmt.Sprintf("[%d] workloads were reported to environment %s", len(workloads), envName)
 		return envreport.FullReport(workloads), reported, nil
 	})
+}
+
+// gkeWorkloads is the workloads snapshot k8s --generic sends for pods, each with the
+// cluster its pod runs in: one report can span clusters that name their pods alike.
+func gkeWorkloads(pods []gke.Pod) []envreport.Workload {
+	workloads := []envreport.Workload{}
+	for _, p := range pods {
+		for _, workload := range kube.PodWorkloads([]corev1.Pod{p.Pod}) {
+			workload.Metadata["k8s.cluster.name"] = p.Cluster
+			workload.Metadata["gcp.gke.cluster.location"] = p.Location
+			workloads = append(workloads, workload)
+		}
+	}
+	return workloads
 }

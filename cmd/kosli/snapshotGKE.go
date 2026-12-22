@@ -162,7 +162,7 @@ func (o *snapshotGKEOptions) parent() string {
 
 // selectedPods returns the pods in scope that the filters keep, in any phase. It
 // warns when there are none, since that empties the snapshot of envName.
-func (o *snapshotGKEOptions) selectedPods(envName string) ([]corev1.Pod, error) {
+func (o *snapshotGKEOptions) selectedPods(envName string) ([]gke.Pod, error) {
 	ctx := context.Background()
 	client, err := newGKEClient(ctx)
 	if err != nil {
@@ -199,7 +199,11 @@ func (o *snapshotGKEOptions) run(args []string) error {
 		if err != nil {
 			return nil, "", err
 		}
-		podsData, err := kube.ProcessPods(selected, logger)
+		pods := make([]corev1.Pod, 0, len(selected))
+		for _, p := range selected {
+			pods = append(pods, p.Pod)
+		}
+		podsData, err := kube.ProcessPods(pods, logger)
 		if err != nil {
 			return nil, "", err
 		}
