@@ -111,19 +111,76 @@ func startWatch(t *testing.T, artifacts []server.ArtifactPathSpec, report func()
 	}
 }
 
-func TestPathsWatchReportsABurstOfChangesOnce(t *testing.T) {
-	dir := t.TempDir()
-	report := &failingReport{}
-	debounce := 300 * time.Millisecond
-	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir}}, report.report, watchTiming{debounce: debounce})
+// writeEvent is a write to path, as the watch receives it.
+type writeEvent struct{ path string }
 
-	for i := range 20 {
-		writeWatchedFile(t, dir, fmt.Sprintf("file-%d", i))
+func (e writeEvent) Event() notify.Event { return notify.Write }
+func (e writeEvent) Path() string        { return e.path }
+func (e writeEvent) Sys() any            { return nil }
+
+// bubbledWatch is a watch loop on the clock of the synctest bubble it was
+// started in, so its waits are the ones a real watch has and take no time. The
+// test sends it changes, and reads how long after its start each report was made.
+type bubbledWatch struct {
+	t             *testing.T
+	watch         *pathsWatch
+	root          string
+	start         time.Time
+	failures      int
+	reportedAfter []time.Duration
+}
+
+// startBubbledWatch runs a watch on artifact whose first failures reports fail.
+func startBubbledWatch(t *testing.T, artifact server.ArtifactPathSpec, timing watchTiming, failures int) *bubbledWatch {
+	t.Helper()
+	artifacts, err := watchedArtifacts([]server.ArtifactPathSpec{artifact})
+	require.NoError(t, err)
+	w := &bubbledWatch{t: t, root: artifacts[0].root, start: time.Now(), failures: failures}
+	// The events are made here and not by startPathsWatch: notify sends from
+	// goroutines of its own, which may not use a channel of the bubble.
+	w.watch = &pathsWatch{artifacts: artifacts, events: make(chan notify.EventInfo, 8)}
+	stop := make(chan struct{})
+	done := make(chan error, 1)
+	go func() { done <- w.watch.run(stop, w.report, timing) }()
+	t.Cleanup(func() {
+		close(stop)
+		require.NoError(t, <-done)
+	})
+	return w
+}
+
+func (w *bubbledWatch) report() error {
+	w.reportedAfter = append(w.reportedAfter, time.Since(w.start))
+	if len(w.reportedAfter) <= w.failures {
+		return errors.New("network unreachable")
 	}
+	return nil
+}
 
-	require.Eventually(t, func() bool { return report.count() == 1 }, 10*time.Second, 20*time.Millisecond)
-	require.Never(t, func() bool { return report.count() > 1 }, 3*debounce, 20*time.Millisecond)
-	stopAndWait()
+// change tells the watch of a write to rel, a path under the artifact.
+func (w *bubbledWatch) change(rel string) {
+	w.watch.events <- writeEvent{path: filepath.Join(w.root, rel)}
+}
+
+// reports is how long after the start each report so far was made.
+func (w *bubbledWatch) reports() []time.Duration {
+	synctest.Wait()
+	return w.reportedAfter
+}
+
+func TestPathsWatchReportsABurstOfChangesOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := startBubbledWatch(t, server.ArtifactPathSpec{Path: t.TempDir()}, defaultWatchTiming(defaultWatchDebounce), 0)
+
+		for i := range 20 {
+			w.change(fmt.Sprintf("file-%d", i))
+			time.Sleep(100 * time.Millisecond)
+		}
+		time.Sleep(time.Hour)
+
+		lastChange := 1900 * time.Millisecond
+		require.Equal(t, []time.Duration{lastChange + defaultWatchDebounce}, w.reports())
+	})
 }
 
 func TestPathsWatchReportsAgainAfterALaterChange(t *testing.T) {
@@ -209,17 +266,32 @@ func TestSnapshotPathCommandsRejectANegativeWatchDebounce(t *testing.T) {
 }
 
 func TestPathsWatchKeepsWatchingAfterAFailedReport(t *testing.T) {
-	dir := t.TempDir()
-	file := writeWatchedFile(t, dir, "app.conf")
-	report := &failingReport{failures: 1}
-	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir}}, report.report, watchTiming{retry: watchRetry{first: time.Hour, max: time.Hour}})
+	synctest.Test(t, func(t *testing.T) {
+		timing := defaultWatchTiming(defaultWatchDebounce)
+		timing.retry = watchRetry{first: time.Hour, max: time.Hour}
+		w := startBubbledWatch(t, server.ArtifactPathSpec{Path: t.TempDir()}, timing, 1)
 
-	require.Eventually(t, func() bool {
-		require.NoError(t, os.WriteFile(file, []byte(time.Now().String()), 0o600))
-		return report.count() >= 2
-	}, 10*time.Second, 100*time.Millisecond)
+		w.change("app.conf")
+		time.Sleep(10 * time.Second)
+		w.change("app.conf")
+		// Past the retry's wait, which must be off once a report was accepted.
+		time.Sleep(2 * time.Hour)
 
-	stopAndWait()
+		require.Equal(t, []time.Duration{2 * time.Second, 12 * time.Second}, w.reports())
+	})
+}
+
+// A report that fails is sent again after 5 seconds, then after twice as long
+// each time, and no more once it was accepted.
+func TestPathsWatchRetriesAFailedReportAtItsDefaultWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := startBubbledWatch(t, server.ArtifactPathSpec{Path: t.TempDir()}, defaultWatchTiming(defaultWatchDebounce), 2)
+
+		w.change("app.conf")
+		time.Sleep(time.Hour)
+
+		require.Equal(t, []time.Duration{2 * time.Second, 7 * time.Second, 17 * time.Second}, w.reports())
+	})
 }
 
 func TestWatchRetryDoublesTheWaitUpToItsMax(t *testing.T) {
@@ -296,18 +368,19 @@ func TestPathsWatchDoesNotReportAChangeUnderAnExcludedPath(t *testing.T) {
 // A steady stream of excluded changes, such as a log being written, must not
 // keep pushing back the report of an included one.
 func TestPathsWatchReportsAnIncludedChangeWhileExcludedOnesContinue(t *testing.T) {
-	dir := t.TempDir()
-	logs := filepath.Join(dir, "logs")
-	require.NoError(t, os.Mkdir(logs, 0o700))
-	report := &failingReport{}
-	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir, Exclude: []string{"logs"}}}, report.report, watchTiming{debounce: 200 * time.Millisecond})
+	synctest.Test(t, func(t *testing.T) {
+		artifact := server.ArtifactPathSpec{Path: t.TempDir(), Exclude: []string{"logs"}}
+		w := startBubbledWatch(t, artifact, defaultWatchTiming(defaultWatchDebounce), 0)
 
-	writeWatchedFile(t, dir, "app.conf")
-	require.Eventually(t, func() bool {
-		writeWatchedFile(t, logs, "app.log")
-		return report.count() == 1
-	}, 10*time.Second, 20*time.Millisecond)
-	stopAndWait()
+		w.change("app.conf")
+		for range 100 {
+			time.Sleep(300 * time.Millisecond)
+			w.change("logs/app.log")
+		}
+		time.Sleep(time.Hour)
+
+		require.Equal(t, []time.Duration{defaultWatchDebounce}, w.reports())
+	})
 }
 
 // SIGTERM is what a process supervisor sends to stop a service.
@@ -612,31 +685,22 @@ func TestDefaultWatchTimingLimitsTheWaitToTenDebounces(t *testing.T) {
 // Something that rewrites a file more often than the debounce, such as a log
 // that is not excluded, must not hold a report back for ever.
 func TestPathsWatchReportsDuringChangesThatDoNotStop(t *testing.T) {
-	dir := t.TempDir()
-	file := writeWatchedFile(t, dir, "app.log")
-	report := &failingReport{}
-	debounce := 300 * time.Millisecond
-	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir}}, report.report,
-		watchTiming{debounce: debounce, maxDelay: 4 * debounce})
+	synctest.Test(t, func(t *testing.T) {
+		w := startBubbledWatch(t, server.ArtifactPathSpec{Path: t.TempDir()}, defaultWatchTiming(defaultWatchDebounce), 0)
 
-	stopWriting := make(chan struct{})
-	written := make(chan struct{})
-	go func() {
-		defer close(written)
-		for {
-			select {
-			case <-stopWriting:
-				return
-			case <-time.After(debounce / 3):
-				_ = os.WriteFile(file, []byte(time.Now().String()), 0o600)
-			}
+		// Out of step with the limit, so no change comes at the moment a
+		// report is due.
+		const every = 300 * time.Millisecond
+		for range 100 {
+			w.change("app.log")
+			time.Sleep(every)
 		}
-	}()
+		time.Sleep(time.Hour)
 
-	require.Eventually(t, func() bool { return report.count() >= 1 }, 10*time.Second, 20*time.Millisecond)
-	close(stopWriting)
-	<-written
-	stopAndWait()
+		limit := watchMaxDelayDebounces * defaultWatchDebounce
+		lastChange := 99 * every
+		require.Equal(t, []time.Duration{limit, lastChange + defaultWatchDebounce}, w.reports())
+	})
 }
 
 // requireAChangeDuringTheFirstReportIsReported runs a watch on file's artifact
@@ -695,47 +759,5 @@ func TestSnapshotPathsWatchReportsAChangeMadeDuringTheFirstReport(t *testing.T) 
 
 	requireAChangeDuringTheFirstReportIsReported(t, file, func(reporter *snapshotReporter, stop <-chan struct{}) error {
 		return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
-	})
-}
-
-// writeEvent is a write to path, as the watch receives it.
-type writeEvent struct{ path string }
-
-func (e writeEvent) Event() notify.Event { return notify.Write }
-func (e writeEvent) Path() string        { return e.path }
-func (e writeEvent) Sys() any            { return nil }
-
-// A report that fails is sent again after 5 seconds, then after twice as long
-// each time, and no more once it was accepted. The clock is synctest's, so the
-// waits are the ones a real watch has and take no time.
-func TestPathsWatchRetriesAFailedReportAtItsDefaultWaits(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		dir := t.TempDir()
-		artifacts, err := watchedArtifacts([]server.ArtifactPathSpec{{Path: dir}})
-		require.NoError(t, err)
-		// The events are made here and not by startPathsWatch: notify sends
-		// from goroutines of its own, which may not use a channel of the bubble.
-		watch := &pathsWatch{artifacts: artifacts, events: make(chan notify.EventInfo, 8)}
-
-		start := time.Now()
-		var reportedAfter []time.Duration
-		report := func() error {
-			reportedAfter = append(reportedAfter, time.Since(start))
-			if len(reportedAfter) <= 2 {
-				return errors.New("the server is down")
-			}
-			return nil
-		}
-		stop := make(chan struct{})
-		done := make(chan error, 1)
-		go func() { done <- watch.run(stop, report, defaultWatchTiming(defaultWatchDebounce)) }()
-
-		watch.events <- writeEvent{path: filepath.Join(artifacts[0].root, "app.conf")}
-		time.Sleep(time.Hour)
-		synctest.Wait()
-
-		require.Equal(t, []time.Duration{2 * time.Second, 7 * time.Second, 17 * time.Second}, reportedAfter)
-		close(stop)
-		require.NoError(t, <-done)
 	})
 }
