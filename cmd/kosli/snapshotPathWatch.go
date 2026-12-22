@@ -132,8 +132,11 @@ type pathsSource struct {
 	load func() (watchedPaths, error)
 }
 
-// watchPaths calls report after each change that can alter the fingerprint of
-// one of the artifacts of paths, until stop is closed. A path that leads
+// watchPaths calls report once, and then after each change that can alter the
+// fingerprint of one of the artifacts of paths, until stop is closed. The watch
+// is running before the first report reads the paths, so a change made while
+// that report is sent is reported after it. A first report that fails is
+// returned. A path that leads
 // somewhere else, because a symlink on it was pointed at another target, is such
 // a change, and its new target is watched from then on. With a source, a change
 // to its file or to what its patterns match is one too: the paths are loaded
@@ -183,6 +186,9 @@ func watchPaths(paths watchedPaths, source *pathsSource, stop <-chan struct{}, r
 		watch.replaceWith(replacement)
 		paths = next
 		return changed, nil
+	}
+	if err := report(paths.spec); err != nil {
+		return err
 	}
 	return watch.run(stop, func() error { return report(paths.spec) }, timing)
 }

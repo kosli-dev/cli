@@ -93,8 +93,9 @@ func (w *pathsFileWatch) lastReportedArtifacts() int {
 	return len(artifacts)
 }
 
-// eventually runs change every few quiet windows until reached holds. The watch
-// is set up after the first report, so a change made only once could be missed.
+// eventually runs change every few quiet windows until reached holds. The paths
+// file is read before the watch is set up, so a change to it made only once
+// could be missed.
 func (w *pathsFileWatch) eventually(change func(), reached func() bool) {
 	w.t.Helper()
 	require.Eventually(w.t, func() bool {

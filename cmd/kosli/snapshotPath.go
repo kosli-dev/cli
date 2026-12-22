@@ -147,15 +147,11 @@ func (o *snapshotPathOptions) runUntil(reporter *snapshotReporter, args []string
 	}
 
 	report := pathsReport(reporter, envName, o.generic)
-	if err := report(ps); err != nil {
-		return err
-	}
-
 	if o.watch {
 		return watchPaths(watchedPaths{spec: ps}, nil, stopWhen(), report, defaultWatchTiming(o.watchDebounce))
 	}
 
-	return nil
+	return report(ps)
 }
 
 // pathsReport is a report of a spec's named paths to envName: a version 1
