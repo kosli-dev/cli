@@ -45,7 +45,8 @@ func lambdaWorkloads(client LambdaAPI, filter *filters.CompiledResourceFilter, l
 
 // lambdaWorkload is one function running its package as a single artifact, its
 // version the instance. The sha and start time are the typed report's, so the two
-// cannot disagree on how AWS's values are read.
+// cannot disagree on how AWS's values are read. The version is always $LATEST, the
+// only one a listing returns unless asked for all.
 func lambdaWorkload(function types.FunctionConfiguration) (envreport.Workload, error) {
 	name := aws.ToString(function.FunctionName)
 	typed, err := processOneLambdaFunc(aws.ToString(function.LastModified), aws.ToString(function.CodeSha256), name, function.PackageType)

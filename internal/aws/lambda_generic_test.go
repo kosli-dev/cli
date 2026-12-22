@@ -96,4 +96,31 @@ func TestLambdaWorkloads(t *testing.T) {
 		require.Equal(t, []envreport.Workload{}, workloads)
 		require.Contains(t, warnings.String(), "the include/exclude filters left out all 3 lambda functions")
 	})
+
+	for _, tc := range []struct {
+		name    string
+		spoil   func(function *types.FunctionConfiguration)
+		wantErr string
+	}{
+		{
+			name:    "a sha that is not base64",
+			spoil:   func(f *types.FunctionConfiguration) { f.CodeSha256 = aws.String("not-base64") },
+			wantErr: "illegal base64 data",
+		},
+		{
+			name:    "a modified time in another format",
+			spoil:   func(f *types.FunctionConfiguration) { f.LastModified = aws.String("2025-11-24") },
+			wantErr: `parsing time "2025-11-24"`,
+		},
+	} {
+		t.Run(tc.name+" fails the snapshot, rather than leaving its function out", func(t *testing.T) {
+			client := acmeFunctions()
+			tc.spoil(&client.Functions[0])
+
+			workloads, err := lambdaWorkloads(client, (&filters.ResourceFilterOptions{}).Compile(), logger.NewStandardLogger())
+
+			require.ErrorContains(t, err, tc.wantErr)
+			require.Nil(t, workloads)
+		})
+	}
 }
