@@ -11,7 +11,9 @@
 
 Every Kosli CLI command gets one `context.Context`, created in `main` and cancelled by Ctrl+C or SIGTERM, and passes it to everything that waits or does I/O. Today the root command runs without one, so there is no single way to cancel a command or give it a deadline.
 
-The work is seven phases. Phase 1 changes how signals are handled for every command and unlocks the other six, which can then land in any order.
+The work is seven phases. Phase 1 changes how signals are handled for every command and unlocks the other six. Phases 1 and 2 are merged together; the rest can then land in any order.
+
+The words "interrupt", "deadline", "cancel" and "stop" are used as the decision record defines them.
 
 The decision record holds the decision; this document holds the how.
 
@@ -78,11 +80,11 @@ The rules the code follows once all phases have landed:
 
 ## Phases
 
-Phase 1 comes first. Phases 2 to 7 each depend only on phase 1, so they can be done in any order and by different people. Each phase leaves the CLI working and is one sub-issue.
+Phase 1 comes first. Phases 2 to 7 each depend only on phase 1, so they can be done in any order and by different people. Each phase leaves the CLI working and is one sub-issue, created once the decision record is accepted.
 
 | Phase | Scope | Done when |
 | --- | --- | --- |
-| 1. Top-level context | `cmd/kosli/main.go`: create the context, cancelled by SIGINT and SIGTERM with the signal as its cause, and run the root command with `ExecuteContextC` on both paths, `innerMain` and `runMultiHost`. A second signal ends the process. `main` takes the exit code of an interrupt from `context.Cause`, before the dry-run handling. | Tests show: the context handed to a command is cancelled by SIGTERM; a second signal ends the process; an interrupt under `--dry-run` exits non-zero; `runMultiHost` does not start the next host after an interrupt; an interrupted build still passes on the build's exit code and is not cut short by the second signal. No command uses the context yet. |
+| 1. Top-level context | `cmd/kosli/main.go`: create the context, cancelled by SIGINT and SIGTERM with the signal as its cause, and run the root command with `ExecuteContextC` on both paths, `innerMain` and `runMultiHost`. kosli ends itself 10 seconds after the first interrupt if the command has not returned, and at once on a second interrupt; while a build command runs, both wait for the build to end. `main` picks the exit code in the order the decision record gives. `buildexec.Run` keeps a context that an interrupt does not cancel. | Tests show: the context handed to a command is cancelled by SIGTERM; a command that ignores the context is ended after 10 seconds, and at once by a second interrupt; a command that fails because of an interrupt exits 130 or 143, also under `--dry-run`; a command that returns no error after an interrupt exits 0; `runMultiHost` does not start the next host after an interrupt; an interrupted build passes on its own exit code and is not cut short. No command uses the context yet. |
 | 2. Requests to Kosli | `internal/requests`: `RequestParams` carries a context and requests are built with `http.NewRequestWithContext`. Callers pass the command's context. | A request in flight returns promptly when the context is cancelled, and is not retried. |
 | 3. Polling waits | `evaluate`, `publish rego-policy`, `attest sonar`: pass the command's context to `WaitForTerminal`; `sonar.GetCETaskData` gains a context parameter. | Cancelling during a wait returns the context's error without another read. |
 | 4. Watch mode | `snapshot path(s) --watch`: stop through the command's context in place of `interrupted()` and the stop channel. | The existing watch tests pass with the context as the only way to stop. `interrupted()` is deleted. |
@@ -93,38 +95,42 @@ Phase 1 comes first. Phases 2 to 7 each depend only on phase 1, so they can be d
 Notes on the order:
 
 - **Phase 1 is separate on purpose.** It changes what Ctrl+C does for every command, so it gets its own review.
+- **Phases 1 and 2 go in together.** With phase 1 alone, an interrupt would have no visible effect for 10 seconds, because nothing reads the context yet. Both pull requests are opened as drafts, marked ready at the same time and merged back to back.
 - **Phase 2 has the most user-visible value.** It is what lets a request in flight be aborted, and it is where a fix for #1550 can land if that fix uses a deadline on the context.
 - **Phase 3 is the smallest.** It makes the context parameters that already exist do something.
-- **Phases 5 and 6 can be split per package** if smaller pull requests are preferred. The change in each package is the same mechanical one.
+- **Phases 5 and 6 are one sub-issue each, with a pull request per package.** The change in each package is the same mechanical one.
+- **Phase 5 carries the partial-content rule.** A cancelled listing of pods, tasks or objects returns an error. It never becomes a snapshot of what was found so far, which would report running workloads as gone.
 
-`login` and `logout` each wrap `cmd.Context()` in their own `signal.NotifyContext` for Ctrl+C today. Phase 7 removes that, so they stop the same way as every other command.
+`login` and `logout` each wrap `cmd.Context()` in their own `signal.NotifyContext` for Ctrl+C today. Phase 7 removes that, so they are interrupted the same way as every other command: they exit 130 where they exit 1 today, and they react to SIGTERM as well. Their own messages stay.
 
 Each phase follows the repo's working style: a test list in `TODO.md`, a failing test first, one thin slice per pull request.
 
-## Decisions to settle
+## Decisions
 
-The first three belong in the decision record, because they change behaviour or shape every later phase. The proposals are starting points, not settled.
+Settled in the decision record, listed here with the phase that needs each. One is still open.
 
-| Decision | Proposal | Needed by |
+| Decision | Outcome | Needed by |
 | --- | --- | --- |
-| What a second Ctrl+C does | It ends the process at once, as watch mode does today. Without this, code that ignores the context cannot be stopped. | Phase 1 |
-| Exit code and message when interrupted | Exit code 130 for SIGINT and 143 for SIGTERM, the `128 + signal` convention, with one line saying the command was interrupted. Decided in the decision record, which takes precedence over #714: that proposal defines exit codes 0 to 4 and leaves signals open. | Phase 1 |
-| Where the interrupt's exit code comes from | From the context: the signal is its cause, and `main` reads `context.Cause` before the dry-run handling. An interrupt under `--dry-run` therefore exits non-zero. A failed build's exit code still wins. | Phase 1 |
 | Which signals cancel the context | SIGINT and SIGTERM only. SIGHUP and SIGQUIT keep ending the process, as today. | Phase 1 |
-| What happens to the build command's signal relay | `internal/buildexec` keeps it. Both it and the context act on the same signal, and the second-signal exit waits for a running build to end. | Phase 1 |
-| How the context reaches a request | A field on `RequestParams`, permanently. The struct is built for one request and discarded, and the client's `Do` is called from many places, so a new parameter would touch every one in a single change. | Phase 2 |
+| How long an interrupted command gets to return | kosli ends itself 10 seconds after the first interrupt, and at once on a second. A fixed value, not a flag. | Phase 1 |
+| The build command | `internal/buildexec` keeps its signal relay and does not receive the cancellable context. kosli's 10 seconds start once the build has ended. | Phase 1 |
+| Exit code when interrupted | In order: a failed build's own code; 0 if the command returned no error; 130 for SIGINT or 143 for SIGTERM if it failed, also under `--dry-run`; otherwise as today. The signal is read from `context.Cause`. Takes precedence over #714, which leaves signals open. | Phase 1 |
+| Exit code when watch mode is stopped | 0. It returns no error. | Phase 4 |
+| How the context reaches a request | A field on `RequestParams`, permanently. | Phase 2 |
 | Whether a cancelled request is an error to report | Yes: the command fails with the context's error, and nothing is retried. | Phase 2 |
-| Whether to add a command-wide timeout flag | Not in this work. It becomes possible after phase 1 and is a feature of its own. | none |
+| Unfinished work | A cancelled command may end between requests with no rollback, but never sends one request with partial content. | Phases 2, 5 |
+| Flags for a command-wide timeout and for the 10 seconds | Not in this work. | none |
 | Whether #1550 is fixed with a transport limit or a context deadline | Open. #1550 proposes a limit on the HTTP transport and does not need this work. A context deadline is the other option once phase 2 has landed. | #1550 |
 
 ## Risks and verification
 
 | Risk | Phase | How it is contained |
 | --- | --- | --- |
-| After phase 1, Ctrl+C is caught, so code that ignores the context keeps running until it finishes. Until phases 2 to 7 land, that is most code. | 1 | The second signal ends the process. If that is judged too weak, phase 1 can exit on the first signal after a short grace period until the later phases are in. |
+| After phase 1, Ctrl+C is caught, so code that ignores the context keeps running. Until phases 2 to 7 land, that is most code. | 1 | kosli ends itself after 10 seconds, and at once on a second interrupt. Phases 1 and 2 are merged together, so requests to Kosli, where most commands spend their time, react at once. |
 | A command that was killed mid-write now runs its deferred cleanup, which can behave differently from a hard stop. | 1 | Cleanup that runs is the intended gain. The phase 1 test covers a command with a deferred cleanup. Defers in `main` itself still do not run, because it ends with `os.Exit`. |
 | An interrupt is reported as success under `--dry-run`, or changes the exit code of a failed build. | 1 | The exit code comes from the context's cause, read before the dry-run handling, and a build's exit code keeps precedence. A test for each. |
-| The second-signal exit ends kosli while a build command is still running, leaving the build behind. | 1 | The exit waits for the build, which the relay's kill timer bounds. A test covers it. |
+| kosli's own exit, after 10 seconds or on a second interrupt, ends it while a build command is still running, leaving the build behind. | 1 | Both wait for the build, which the relay's kill timer bounds. A test covers it. |
+| Watch mode reports a failure to its supervisor when it is stopped. | 1, 4 | A command that returns no error exits 0. A test stops watch mode with SIGTERM and checks the exit code. |
 | A cancelled request is retried by the HTTP client or by watch mode's own retry. | 2, 4 | A test for each: cancellation is returned, not retried. |
 | Watch mode's stop behaviour changes when its own signal handling is removed. | 4 | The existing watch tests already pin it: stop on SIGTERM, and a second signal ends the process. |
 | A wide, mechanical change hides a missed call site. | 5, 6, 7 | A lint rule that forbids `context.Background()` and `context.TODO()` outside `main` and tests, turned on for each package as its phase lands. |
@@ -139,6 +145,7 @@ How each phase is checked:
 ## Out of scope
 
 - **A command-wide timeout flag.** Possible after phase 1; a feature of its own.
+- **A flag for the 10 seconds kosli gives a command to return.** It is a fixed value here and can become a flag later.
 - **Retries for Jira, Bitbucket and Azure DevOps.** They have none today. That is a separate question from cancellation.
 - **A time limit on requests to Kosli.** Tracked in #1550, which can be fixed independently.
 - **Changing what any command reports or its output format.** Only stopping and deadlines are affected.
@@ -155,7 +162,7 @@ Other issues and pull requests in `kosli-dev/cli` that touch this work, found by
 
 | Item | State | Relation |
 | --- | --- | --- |
-| [#714](https://github.com/kosli-dev/cli/pull/714) Differentiated exit codes (0/1/2/3/4) | Open, draft | Overlaps with phase 1. It rewrites how `cmd/kosli/main.go` exits and brings its own ADR on exit codes. A review comment there asks what the CLI does on SIGTERM. The decision record answers that with 130 and 143, and #714 has to fit around it. |
+| [#714](https://github.com/kosli-dev/cli/pull/714) Differentiated exit codes (0/1/2/3/4) | Open, draft | Overlaps with phase 1. It rewrites how `cmd/kosli/main.go` exits and brings its own ADR on exit codes. A review comment there asks what the CLI does on SIGTERM. The decision record answers that with 130 and 143 for a command that fails because of an interrupt, and #714 has to fit around it. |
 | [#824](https://github.com/kosli-dev/cli/issues/824) Performance audit | Open | Its item 1 is phase 5 for AWS: API calls with no timeout and no cancellation. Item 2 lists HTTP clients without a time limit. Item 9 is unbounded goroutines in the Kubernetes pod listing. The audit dates from before October 2026, so each item needs checking against today's code. |
 | [#722](https://github.com/kosli-dev/cli/pull/722) Add request timeout configuration | Closed, not merged | An earlier attempt at request time limits using `context.WithTimeout`, bundled with unrelated changes. Background for #1550 and phase 2. |
 | [#1469](https://github.com/kosli-dev/cli/issues/1469) CLI startup refactor | Open | An outside contributor's proposed refactor of root-command startup in `root.go`. It may touch the same code as phase 1. |

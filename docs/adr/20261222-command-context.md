@@ -13,6 +13,13 @@ date: "2026-12-22"
 
 The work is split into seven phases, each independently mergeable. They are described in [docs/plans/1557-command-context.md](../plans/1557-command-context.md), together with the current state, the risks and how each phase is checked. This record holds only the decision.
 
+## Terms
+
+- **Interrupt**: a SIGINT (Ctrl+C) or SIGTERM sent to kosli from outside.
+- **Deadline**: a time limit kosli sets on its own work.
+- **Cancel**: the command's context ending, because of an interrupt or a deadline.
+- **Stop**: watch mode ending normally. An interrupt is the only way to stop it, and it is not a failure.
+
 ## Context
 
 The root command runs with `ExecuteC()` and no context. Code that needs a context for a library call creates one with `context.Background()` or `context.TODO()`: 57 calls in 22 non-test files. The consequences:
@@ -25,21 +32,28 @@ Each new long-running feature has had to solve stopping again. A context from th
 
 ## Decision
 
-1. **One context, created in `main`, cancelled by SIGINT and SIGTERM.** It is passed to the root command with `ExecuteContextC`, and commands read it with `cmd.Context()`. It reaches both of `main`'s paths: the single run through `innerMain`, and `runMultiHost`, which stops before the next host once the context is cancelled. The signal set is those two and no others. SIGHUP and SIGQUIT keep Go's default and end the process, as they do today, and SIGHUP does not exist on Windows.
+1. **One context, created in `main`, cancelled by an interrupt.** It is passed to the root command with `ExecuteContextC`, and commands read it with `cmd.Context()`. It reaches both of `main`'s paths: the single run through `innerMain`, and `runMultiHost`, which does not start the next host once the context is cancelled. SIGINT and SIGTERM are the whole signal set. SIGHUP and SIGQUIT keep Go's default and end the process, as they do today: after a hang-up nobody is left to read a message, and SIGHUP does not exist on Windows, so one set works everywhere.
 
-2. **A second signal ends the process at once.** After the first signal the command is asked to stop; code that does not yet honour the context would otherwise be unstoppable. This is what watch mode does today.
+2. **An interrupted command gets 10 seconds to return.** After the first interrupt the command is asked to return. If it has not returned 10 seconds later, kosli ends itself, and a second interrupt ends it at once. Code that does not honour the context, such as a long fingerprint or a provider SDK call, would otherwise be unstoppable, and a process supervisor never sends a second signal. The 10 seconds are fixed, not a flag.
 
-   `internal/buildexec` keeps its own signal relay. Passing a signal on to the build's process group, and killing the group if it does not stop, is a different job from cancelling kosli's own work, and Go delivers a signal to every registered handler, so both act on the same signal. The second-signal exit must not cut that relay short: while a build command is running, kosli waits for the build to end, which the relay's own kill timer guarantees.
+3. **The build command is the one exception.** `internal/buildexec` keeps its own signal relay and does not receive the cancellable context: `exec.CommandContext` kills a command the moment its context is cancelled, which would bypass the relay that passes the signal to the build's process group and gives it 10 seconds before killing it. Go delivers a signal to every registered handler, so the relay and the context both act on the same interrupt. kosli's own 10 seconds start only when the build has ended, so the two never race and neither timer nor a second interrupt cuts a build short. The worst case from interrupt to exit is therefore about 20 seconds.
 
-3. **The context is passed explicitly.** A function that waits or does I/O takes `ctx context.Context` as its first parameter. `context.Background()` and `context.TODO()` are allowed only in `main` and in tests, and a lint rule enforces it once the last phase lands. The one exception in shape is `internal/requests`, where the context travels as a field on `RequestParams`. That is permanent, not a stepping stone: `RequestParams` is built for one request and discarded, which is the case `http.Request` itself makes for carrying a context, and it is never stored beyond the call.
+4. **The context is passed explicitly.** A function that waits or does I/O takes `ctx context.Context` as its first parameter. `context.Background()` and `context.TODO()` are allowed only in `main` and in tests, and a lint rule enforces it once the last phase lands. The one exception in shape is `internal/requests`, where the context travels as a field on `RequestParams`. That is permanent, not a stepping stone: `RequestParams` is built for one request and discarded, which is the case `http.Request` itself makes for carrying a context, and it is never stored beyond the call.
 
-4. **Cancellation is an error, never a retry.** A cancelled wait or request returns the context's error. No retry layer, in the HTTP client or in watch mode, tries again after it.
+5. **Cancellation is an error, never a retry.** A cancelled wait or request returns the context's error. No retry layer, in the HTTP client or in watch mode, tries again after it.
 
-5. **An interrupted command exits non-zero and says so, under `--dry-run` too.** `main` decides this from the context, not from the returned error: the signal is recorded as the context's cause, and `main` reads `context.Cause(ctx)` before any other handling of the error. Two reasons. Dry-run turns every error except a failed build into exit 0, so an interrupt that was only a returned error would exit 0 under `--dry-run` or `KOSLI_API_TOKEN=DRY_RUN`. And an error passed up through retry layers and `%v` wraps cannot be relied on to still match `context.Canceled`.
+6. **A cancelled command may leave work unfinished, but never sends part of something.** A command that makes several requests, one per host or an upload followed by an attestation, may end between them, and nothing is rolled back. That is what a kill does today. What it must not do is send a single request whose content was cut short: a cancelled snapshot fails, it is not reported with the workloads found so far.
 
-   A failed build keeps precedence: when `kosli attest artifact` ran a build command, the build's exit code is kosli's exit code, as today. An interrupted build already reports `128 + signal`, which is the same value.
+7. **An interrupt that makes a command fail exits 130 or 143, under `--dry-run` too.** `main` decides the exit code in this order:
 
-   The codes are 130 for SIGINT and 143 for SIGTERM: `128 + signal`, the convention shells, CI systems and process supervisors already read, and the value an interrupted build command already reports through kosli. This record decides them. Any other exit-code scheme for the CLI, including the one proposed in #714, takes them as given and keeps the range above 128 for signals.
+   1. A build command failed: the build's exit code, as today. An interrupted build already reports `128 + signal`, the same value.
+   2. The command returned no error: 0, even if it was interrupted. Watch mode stopping is the case that matters; it is a service ending normally, and a supervisor must not see it as a failure.
+   3. The command returned an error and the context was cancelled by an interrupt: 130 for SIGINT, 143 for SIGTERM, with a line saying the command was interrupted.
+   4. Anything else: as today, including dry-run turning an error into exit 0.
+
+   For step 3 `main` reads the signal from `context.Cause(ctx)` and does not inspect the returned error. An error passed up through retry layers and `%v` wraps cannot be relied on to still match `context.Canceled`, and reading the context before the dry-run handling is what keeps an interrupt from exiting 0 under `--dry-run` or `KOSLI_API_TOKEN=DRY_RUN`. When kosli ends itself after the 10 seconds, it exits with the same code and says the command did not stop in time.
+
+   The codes are `128 + signal`, the convention shells, CI systems and process supervisors already read. This record decides them. Any other exit-code scheme for the CLI, including the one proposed in #714, takes them as given and keeps the range above 128 for signals.
 
 ## Alternatives considered
 
@@ -49,11 +63,13 @@ Each new long-running feature has had to solve stopping again. A context from th
 
 ## Consequences
 
-- Ctrl+C and SIGTERM are caught instead of killing the process. Until the later phases land, most code does not look at the context, so the first signal has no visible effect on it and the second signal is what stops it. This is the main reason the top-level change is a phase of its own.
+- Ctrl+C and SIGTERM are caught instead of killing the process. With only the top-level change in place, almost no code looks at the context, so the first interrupt would have no visible effect for 10 seconds. The top-level change and the change to requests to Kosli are therefore reviewed and merged together, as two pull requests.
 - Deferred cleanup in a command runs on an interrupt, where that command returns when its context is cancelled. Today none of it runs. `main` itself still ends with `os.Exit`, and the unknown-subcommand path exits from inside `logger.Error`, so defers in `main` are not part of this.
+- `login` and `logout` lose their own signal handling. Interrupted, they exit 130 where they exit 1 today, and they now react to SIGTERM as well as Ctrl+C. Their own messages stay.
+- Watch mode keeps exiting 0 when it is stopped.
 - Function signatures change across `internal/`. The change is mechanical but wide, so it is delivered a package at a time.
-- A deadline for a command or a request becomes a `context.WithTimeout` on the command's context. A command-wide timeout flag is then possible, and is not part of this decision.
-- Jobs that run the CLI under a supervisor, such as the Kubernetes reporter, must still exit within the supervisor's grace period after SIGTERM, and a cancelled snapshot must fail and not be reported in part.
+- A deadline for a command or a request becomes a `context.WithTimeout` on the command's context. A command-wide timeout flag and a flag for the 10 seconds are then possible, and are not part of this decision.
+- A job that runs the CLI under a supervisor, such as the Kubernetes reporter, exits within 10 seconds of SIGTERM, or about 20 with a build command, inside Kubernetes' default grace period of 30.
 
 ## Related
 
