@@ -42,6 +42,7 @@ kosli snapshot server yourEnvironmentName \
 type snapshotServerOptions struct {
 	paths        []string
 	excludePaths []string
+	generic      bool
 }
 
 func newSnapshotServerCmd(out io.Writer) *cobra.Command {
@@ -74,6 +75,7 @@ func newSnapshotServerCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringSliceVarP(&o.paths, "paths", "p", []string{}, pathsFlag)
 	cmd.Flags().StringSliceVarP(&o.excludePaths, "exclude", "x", []string{}, serverExcludePathsFlag)
 	cmd.Flags().StringSliceVarP(&o.excludePaths, "e", "e", []string{}, serverExcludePathsFlag)
+	addGenericFlag(cmd, &o.generic)
 	addDryRunFlag(cmd)
 
 	err := DeprecateFlags(cmd, map[string]string{
@@ -92,6 +94,9 @@ func newSnapshotServerCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *snapshotServerOptions) run(args []string) error {
+	if o.generic {
+		return o.runGeneric(args)
+	}
 	envName := args[0]
 	return newSnapshotReporter().report(envName, "server", func() (any, string, error) {
 		artifacts, err := server.CreateServerArtifactsData(o.paths, o.excludePaths, logger)

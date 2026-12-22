@@ -90,6 +90,42 @@ func TestPathsWorkloads(t *testing.T) {
 	})
 }
 
+func TestServerWorkloads(t *testing.T) {
+	t.Run("a path is a workload named by its absolute path, with the excludes every path shares", func(t *testing.T) {
+		data := []*ServerData{{
+			Digests:           map[string]string{"/opt/acme/bin/ledger": ledgerBinarySha},
+			CreationTimestamp: ledgerModified,
+		}}
+
+		actual, err := json.Marshal(ServerWorkloads(data, []string{"logs", "*/logs"}, "ledger-01"))
+
+		require.NoError(t, err)
+		require.JSONEq(t, `[{
+			"id": "ledger-01:/opt/acme/bin/ledger",
+			"name": "/opt/acme/bin/ledger",
+			"kind": "path",
+			"metadata": {"file.path": "/opt/acme/bin/ledger", "kosli.path.exclude": ["logs", "*/logs"]},
+			"components": [{
+				"name": "/opt/acme/bin/ledger",
+				"artifact": {"name": "/opt/acme/bin/ledger", "fingerprint": "`+ledgerBinarySha+`"}
+			}],
+			"instances": [{"started_at": "2025-11-24T16:00:00Z"}]
+		}]`, string(actual))
+	})
+
+	t.Run("a path two globs both match is two workloads, as it is two entries in the typed report", func(t *testing.T) {
+		ledger := &ServerData{
+			Digests:           map[string]string{"/opt/acme/bin/ledger": ledgerBinarySha},
+			CreationTimestamp: ledgerModified,
+		}
+
+		workloads := ServerWorkloads([]*ServerData{ledger, ledger}, []string{}, "ledger-01")
+
+		require.Len(t, workloads, 2)
+		require.Equal(t, workloads[0], workloads[1])
+	})
+}
+
 // pathsWorkloadsJSON is the workloads of one named path on host ledger-01, run
 // from /srv/acme, fingerprinted as sha and last modified at ledgerModified, as JSON.
 func pathsWorkloadsJSON(t *testing.T, name string, pathSpec ArtifactPathSpec, sha string) string {
