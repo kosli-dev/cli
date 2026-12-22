@@ -79,6 +79,7 @@ type snapshotLambdaOptions struct {
 	functionVersion string
 	filter          *filters.ResourceFilterOptions
 	awsStaticCreds  *aws.AWSStaticCreds
+	generic         bool
 }
 
 func newSnapshotLambdaCmd(out io.Writer) *cobra.Command {
@@ -131,6 +132,7 @@ func newSnapshotLambdaCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringSliceVar(&o.filter.ExcludeNames, "exclude", []string{}, excludeFlag)
 	cmd.Flags().StringSliceVar(&o.filter.ExcludeNamesRegex, "exclude-regex", []string{}, excludeRegexFlag)
 	addAWSAuthFlags(cmd, o.awsStaticCreds)
+	addGenericFlag(cmd, &o.generic)
 	addDryRunFlag(cmd)
 
 	err := DeprecateFlags(cmd, map[string]string{
@@ -145,6 +147,9 @@ func newSnapshotLambdaCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *snapshotLambdaOptions) run(args []string) error {
+	if o.generic {
+		return o.runGeneric(args)
+	}
 	envName := args[0]
 	return newSnapshotReporter().report(envName, "lambda", func() (any, string, error) {
 		lambdaData, err := o.awsStaticCreds.GetLambdaPackageData(o.filter, logger)

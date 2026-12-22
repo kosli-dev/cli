@@ -1015,7 +1015,8 @@
   "function-name": "stringSlice",
   "function-names": "stringSlice",
   "function-names-regex": "stringSlice",
-  "function-version": "string"
+  "function-version": "string",
+  "generic": "bool"
  },
  "snapshot path": {
   "dry-run": "bool",
