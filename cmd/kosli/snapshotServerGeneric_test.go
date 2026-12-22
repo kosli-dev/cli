@@ -51,6 +51,33 @@ func (suite *SnapshotServerTestSuite) TestSnapshotServerGenericCmd() {
 	}
 }
 
+// A path two globs both match is sent twice, so a generic report holds two workloads
+// with one id. The server stores them as it stores the typed report's two entries.
+func (suite *SnapshotServerTestSuite) TestSnapshotServerStoresAPathMatchedTwiceAsTwoInstances() {
+	for _, route := range []struct{ envName, flag, reported string }{
+		{envName: "snapshot-server-matched-twice-env", flag: "", reported: "artifacts"},
+		{envName: "snapshot-server-generic-matched-twice-env", flag: "--generic", reported: "workloads"},
+	} {
+		CreateEnv(global.Org, route.envName, "server", suite.T())
+		runTestCmd(suite.T(), []cmdTestCase{
+			{
+				name: fmt.Sprintf("snapshot server %s reports the path twice", route.flag),
+				cmd:  fmt.Sprintf(`snapshot server --paths testdata/file1,testdata/file* %s %s %s`, route.envName, suite.defaultKosliArguments, route.flag),
+				golden: "Command \"server\" is deprecated, use 'kosli snapshot paths' instead\n" +
+					"[2] " + route.reported + " were reported to environment " + route.envName + "\n",
+			},
+			{
+				name: fmt.Sprintf("the snapshot from snapshot server %s holds one artifact with two instances", route.flag),
+				cmd:  fmt.Sprintf(`get snapshot %s --output json %s`, route.envName, suite.defaultKosliArguments),
+				goldenJson: []jsonCheck{
+					{"artifacts", "length:1"},
+					{"artifacts.[0].creationTimestamp", "length:2"},
+				},
+			},
+		})
+	}
+}
+
 // The generic report of the path a typed report has just recorded, with the same
 // excludes, has the same fingerprint, so the server records no second snapshot.
 func (suite *SnapshotServerTestSuite) TestSnapshotServerGenericCmdAfterTypedAddsNoSnapshot() {
