@@ -95,7 +95,7 @@ func TestFilterSelect(t *testing.T) {
 			require.NoError(t, err)
 			names := []string{}
 			for _, p := range got {
-				names = append(names, p.Name)
+				names = append(names, p.Pod.Name)
 			}
 			require.Equal(t, tt.want, names)
 		})
@@ -126,7 +126,7 @@ func TestFilterSelectLocations(t *testing.T) {
 			require.NoError(t, err)
 			names := []string{}
 			for _, p := range got {
-				names = append(names, p.Name)
+				names = append(names, p.Pod.Name)
 			}
 			require.Equal(t, tt.want, names)
 		})

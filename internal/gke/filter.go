@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/kosli-dev/cli/internal/filters"
-	corev1 "k8s.io/api/core/v1"
 )
 
 // Filter selects pods by cluster, location and namespace; an unset part selects
@@ -16,11 +15,11 @@ type Filter struct {
 	Namespaces filters.ResourceFilterOptions
 }
 
-// Select returns the Kubernetes Pods among pods that match every part of f.
-func (f Filter) Select(pods []Pod) ([]corev1.Pod, error) {
+// Select returns the pods that match every part of f.
+func (f Filter) Select(pods []Pod) ([]Pod, error) {
 	clusters := f.Clusters.Compile()
 	namespaces := f.Namespaces.Compile()
-	selected := []corev1.Pod{}
+	selected := []Pod{}
 	for _, p := range pods {
 		if len(f.Locations) > 0 && !slices.ContainsFunc(f.Locations, func(l string) bool { return inLocation(p.Location, l) }) {
 			continue
@@ -37,7 +36,7 @@ func (f Filter) Select(pods []Pod) ([]corev1.Pod, error) {
 			return nil, err
 		}
 		if included {
-			selected = append(selected, p.Pod)
+			selected = append(selected, p)
 		}
 	}
 	return selected, nil

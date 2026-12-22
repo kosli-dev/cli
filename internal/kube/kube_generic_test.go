@@ -72,7 +72,7 @@ func TestPodWorkloadsSendsRunningAndFailedPods(t *testing.T) {
 		podWithStatuses("crashed", corev1.PodFailed, containerStatus{"nginx:1.21.3", nginxImageID}),
 	}
 
-	workloads := podWorkloads(pods)
+	workloads := PodWorkloads(pods)
 
 	podNames := []string{}
 	for _, workload := range workloads {

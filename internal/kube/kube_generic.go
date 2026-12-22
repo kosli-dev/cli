@@ -7,8 +7,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
-// This file is the snapshot k8s --generic path only. Nothing here is called
-// by the legacy path, so the report today's command sends cannot change.
+// This file is the snapshot k8s and snapshot gke --generic path only. Nothing here
+// is called by the legacy path, so the report today's commands send cannot change.
 
 // GetPodWorkloads is the version 1 workload of each Running or Failed pod in
 // the namespaces the filter keeps, or on the whole cluster when it names none.
@@ -17,14 +17,14 @@ func (clientset *K8SConnection) GetPodWorkloads(filter *filters.ResourceFilterOp
 	if err != nil {
 		return nil, err
 	}
-	return podWorkloads(pods), nil
+	return PodWorkloads(pods), nil
 }
 
-// podWorkloads is the version 1 workload of each Running or Failed pod, in
+// PodWorkloads is the version 1 workload of each Running or Failed pod, in
 // order, the pods the typed path reports, with none skipped for lacking a
 // usable image ID. A pod with no container statuses yet, as right after
 // scheduling, has nothing to report and is skipped, as the typed path does.
-func podWorkloads(pods []corev1.Pod) []envreport.Workload {
+func PodWorkloads(pods []corev1.Pod) []envreport.Workload {
 	workloads := []envreport.Workload{}
 	for i := range pods {
 		phase := pods[i].Status.Phase
