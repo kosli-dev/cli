@@ -365,3 +365,35 @@ func TestWatchPathsFirstReportsThePathsLoadedBeforeWhenTheyCannotBeLoadedAgain(t
 
 	require.Equal(t, 1, artifacts)
 }
+
+// watchPathsThatCannotBeSetUp runs watchPaths on an artifact with a paths
+// file that is not there to be watched, and returns how many times it
+// reported and its error.
+func watchPathsThatCannotBeSetUp(t *testing.T, reportErr error) (reports int, err error) {
+	t.Helper()
+	source := &pathsSource{specFile: filepath.Join(t.TempDir(), "missing.yml")}
+	report := func(*server.PathsSpec) error {
+		reports++
+		return reportErr
+	}
+	err = watchPaths(watchedPaths{spec: pathsSpecOf(t.TempDir())}, source, make(chan struct{}), report, defaultWatchTiming(reloadDebounce))
+	return reports, err
+}
+
+// A supervisor that restarts a watcher which cannot watch still gets the
+// environment reported at each start.
+func TestWatchPathsReportsOnceWhenTheWatchCannotBeSetUp(t *testing.T) {
+	reports, err := watchPathsThatCannotBeSetUp(t, nil)
+
+	require.ErrorContains(t, err, "missing.yml")
+	require.Equal(t, 1, reports)
+}
+
+func TestWatchPathsReturnsTheReportErrorWhenTheWatchCannotBeSetUpEither(t *testing.T) {
+	reportErr := errors.New("the environment does not exist")
+
+	reports, err := watchPathsThatCannotBeSetUp(t, reportErr)
+
+	require.ErrorIs(t, err, reportErr)
+	require.Equal(t, 1, reports)
+}
