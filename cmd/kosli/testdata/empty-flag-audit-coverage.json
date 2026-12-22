@@ -947,6 +947,7 @@
   "dry-run": "bool",
   "exclude": "stringSlice",
   "exclude-regex": "stringSlice",
+  "generic": "bool",
   "include": "stringSlice",
   "include-regex": "stringSlice",
   "zip": "bool"

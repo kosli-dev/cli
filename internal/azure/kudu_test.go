@@ -141,7 +141,9 @@ func TestFingerprintZipServiceDownloadsFromTheSitesKuduHost(t *testing.T) {
 func TestGetAzureAppsDataRunsAgainstAStandinNamedByTheOverrides(t *testing.T) {
 	standin := newAzureStandin(t)
 	standin.zips[standin.host()] = zipOf(t, map[string]string{"index.js": "console.log('hi')"})
+	siteID := "/subscriptions/" + standinSubscription + "/resourceGroups/" + standinGroup + "/providers/Microsoft.Web/sites/myapp"
 	standin.sites = []map[string]any{{
+		"id":   siteID,
 		"name": "myapp",
 		"kind": "app",
 		"properties": map[string]any{
@@ -159,6 +161,7 @@ func TestGetAzureAppsDataRunsAgainstAStandinNamedByTheOverrides(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, appsData, 1)
 	require.Equal(t, "myapp", appsData[0].AppName)
+	require.Equal(t, siteID, appsData[0].SiteID)
 	require.Regexp(t, `^[0-9a-f]{64}$`, appsData[0].Digests["myapp"])
 	for _, r := range standin.received() {
 		require.Equal(t, standin.host(), r.Host)

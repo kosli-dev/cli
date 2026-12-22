@@ -112,9 +112,13 @@ kosli snapshot azure yourEnvironmentName \
 	--org yourOrgName
 `
 
+// getAzureAppsData lets tests supply the apps, which otherwise need an Azure account.
+var getAzureAppsData = (*azure.AzureStaticCredentials).GetAzureAppsData
+
 type snapshotAzureAppsOptions struct {
 	azureStaticCredentials *azure.AzureStaticCredentials
 	appsFilter             *filters.ResourceFilterOptions
+	generic                bool
 }
 
 func newSnapshotAzureAppsCmd(out io.Writer) *cobra.Command {
@@ -176,6 +180,7 @@ func newSnapshotAzureAppsCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringSliceVar(&o.appsFilter.IncludeNamesRegex, "include-regex", []string{}, azureIncludeRegexFlag)
 	cmd.Flags().StringSliceVar(&o.appsFilter.ExcludeNames, "exclude", []string{}, azureExcludeFlag)
 	cmd.Flags().StringSliceVar(&o.appsFilter.ExcludeNamesRegex, "exclude-regex", []string{}, azureExcludeRegexFlag)
+	addGenericFlag(cmd, &o.generic)
 	addDryRunFlag(cmd)
 
 	err := RequireFlags(cmd, []string{
@@ -190,9 +195,12 @@ func newSnapshotAzureAppsCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *snapshotAzureAppsOptions) run(args []string) error {
+	if o.generic {
+		return o.runGeneric(args)
+	}
 	envName := args[0]
 	return newSnapshotReporter().report(envName, "azure-apps", func() (any, string, error) {
-		webAppsData, err := o.azureStaticCredentials.GetAzureAppsData(o.appsFilter.Compile(), logger)
+		webAppsData, err := getAzureAppsData(o.azureStaticCredentials, o.appsFilter.Compile(), logger)
 		if err != nil {
 			return nil, "", err
 		}
