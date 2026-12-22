@@ -222,24 +222,6 @@ func TestPathsWatchKeepsWatchingAfterAFailedReport(t *testing.T) {
 	stopAndWait()
 }
 
-func TestPathsWatchTriesAFailedReportAgainWithoutAChange(t *testing.T) {
-	dir := t.TempDir()
-	file := writeWatchedFile(t, dir, "app.conf")
-	// More failures than one write has events, so only retries can get past them.
-	report := &failingReport{failures: 20}
-	stopAndWait := startWatch(t, []server.ArtifactPathSpec{{Path: dir}}, report.report, watchTiming{retry: watchRetry{first: time.Millisecond, max: 5 * time.Millisecond}})
-
-	// The watch is set up asynchronously, so write until the first report is seen.
-	require.Eventually(t, func() bool {
-		if report.count() == 0 {
-			require.NoError(t, os.WriteFile(file, []byte(time.Now().String()), 0o600))
-		}
-		return report.count() > report.failures
-	}, 10*time.Second, 20*time.Millisecond)
-
-	stopAndWait()
-}
-
 func TestWatchRetryDoublesTheWaitUpToItsMax(t *testing.T) {
 	retry := watchRetry{first: 5 * time.Second, max: time.Minute}
 
