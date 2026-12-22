@@ -962,7 +962,8 @@
   "resolve-names": "bool"
  },
  "snapshot docker": {
-  "dry-run": "bool"
+  "dry-run": "bool",
+  "generic": "bool"
  },
  "snapshot ecs": {
   "aws-key-id": "string",

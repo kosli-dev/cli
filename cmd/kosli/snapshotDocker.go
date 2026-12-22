@@ -36,7 +36,9 @@ kosli snapshot docker yourEnvironmentName \
 	--api-token yourAPIToken \
 	--org yourOrgName`
 
-type snapshotDockerOptions struct{}
+type snapshotDockerOptions struct {
+	generic bool
+}
 
 func newSnapshotDockerCmd(out io.Writer) *cobra.Command {
 	o := new(snapshotDockerOptions)
@@ -58,11 +60,15 @@ func newSnapshotDockerCmd(out io.Writer) *cobra.Command {
 			return o.run(args)
 		},
 	}
+	addGenericFlag(cmd, &o.generic)
 	addDryRunFlag(cmd)
 	return cmd
 }
 
 func (o *snapshotDockerOptions) run(args []string) error {
+	if o.generic {
+		return o.runGeneric(args)
+	}
 	envName := args[0]
 	return newSnapshotReporter().report(envName, "docker", func() (any, string, error) {
 		artifacts, err := CreateDockerArtifactsData()
