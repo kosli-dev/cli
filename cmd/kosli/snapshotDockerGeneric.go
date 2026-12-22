@@ -73,7 +73,8 @@ func dockerWorkloads(containers []fingerprintedContainer) []envreport.Workload {
 }
 
 // dockerWorkload is one container running its image, and its own only instance,
-// so both have the container's id.
+// so both have the container's id. Its start is when the container was created, not
+// last restarted, as that is the time the typed report sends.
 func dockerWorkload(c fingerprintedContainer) envreport.Workload {
 	name := containerName(c.summary)
 	return envreport.Workload{
