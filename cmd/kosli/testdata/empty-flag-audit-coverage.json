@@ -1053,6 +1053,7 @@
   "dry-run": "bool",
   "e": "stringSlice",
   "exclude": "stringSlice",
+  "generic": "bool",
   "paths": "stringSlice"
  },
  "status": {
