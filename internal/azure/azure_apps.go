@@ -73,6 +73,8 @@ type AppData struct {
 	DigestsSource string            `json:"digests_source"`
 	Digests       map[string]string `json:"digests"`
 	StartedAt     int64             `json:"creationTimestamp"`
+	// SiteID is the app's Azure resource ID, which only the --generic report has a place for.
+	SiteID string `json:"-"`
 }
 
 // AzureAppsRequest represents the PUT request body to be sent to Kosli from CLI
@@ -158,6 +160,7 @@ func (staticCreds *AzureStaticCredentials) getAzureAppsData(filter *filters.Comp
 			}
 
 			if !data.IsEmpty() {
+				data.SiteID = value(app.ID)
 				appsChan <- &data
 			}
 		}(app)
@@ -384,7 +387,7 @@ func (azureClient *AzureClient) fingerprintZipService(app *armappservice.Site, l
 	// if deploymentTime != nil {
 	// 	startedAt = deploymentTime.Unix()
 	// }
-	return AppData{*app.Name, *app.Kind, "kosli-cli", artifacts[0].Digests, 0}, nil
+	return AppData{AppName: *app.Name, AppKind: *app.Kind, DigestsSource: "kosli-cli", Digests: artifacts[0].Digests, StartedAt: 0}, nil
 }
 
 // unzip extracts a zip archive to a specified destination directory.
@@ -545,7 +548,7 @@ func (azureClient *AzureClient) fingerprintDockerService(app *armappservice.Site
 
 	logger.Debug("For app %s found: image=%s, fingerprint=%s, startedAt=%d", *app.Name, imageName, fingerprint, startedAt)
 
-	return AppData{*app.Name, *app.Kind, fingerprintSource, map[string]string{imageName: fingerprint}, startedAt}, nil
+	return AppData{AppName: *app.Name, AppKind: *app.Kind, DigestsSource: fingerprintSource, Digests: map[string]string{imageName: fingerprint}, StartedAt: startedAt}, nil
 }
 
 // acrLoginServerSuffixes are the Azure Container Registry login-server suffixes
