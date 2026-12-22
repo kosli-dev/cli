@@ -39,7 +39,7 @@ Each new long-running feature has had to solve stopping again. A context from th
 
    A failed build keeps precedence: when `kosli attest artifact` ran a build command, the build's exit code is kosli's exit code, as today. An interrupted build already reports `128 + signal`, which is the same value.
 
-   The proposed codes are 130 for SIGINT and 143 for SIGTERM, the shell conventions. The codes are open: #714 proposes differentiated exit codes for the CLI and leaves signals undecided, so the two have to be agreed together.
+   The codes are 130 for SIGINT and 143 for SIGTERM: `128 + signal`, the convention shells, CI systems and process supervisors already read, and the value an interrupted build command already reports through kosli. This record decides them. Any other exit-code scheme for the CLI, including the one proposed in #714, takes them as given and keeps the range above 128 for signals.
 
 ## Alternatives considered
 
@@ -59,5 +59,5 @@ Each new long-running feature has had to solve stopping again. A context from th
 
 - #1557, the issue this record belongs to
 - #1550, requests to Kosli have no timeout
-- #714, differentiated exit codes
+- #714, differentiated exit codes. It leaves signals undecided; this record settles them, and takes precedence over #714 where the two meet
 - [docs/plans/1557-command-context.md](../plans/1557-command-context.md), the phased plan

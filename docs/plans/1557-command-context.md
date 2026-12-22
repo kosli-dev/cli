@@ -108,7 +108,7 @@ The first three belong in the decision record, because they change behaviour or 
 | Decision | Proposal | Needed by |
 | --- | --- | --- |
 | What a second Ctrl+C does | It ends the process at once, as watch mode does today. Without this, code that ignores the context cannot be stopped. | Phase 1 |
-| Exit code and message when interrupted | Exit code 130 for SIGINT and 143 for SIGTERM, the shell conventions, with one line saying the command was interrupted. To be agreed with #714, which defines exit codes 0 to 4 and leaves signals open. | Phase 1 |
+| Exit code and message when interrupted | Exit code 130 for SIGINT and 143 for SIGTERM, the `128 + signal` convention, with one line saying the command was interrupted. Decided in the decision record, which takes precedence over #714: that proposal defines exit codes 0 to 4 and leaves signals open. | Phase 1 |
 | Where the interrupt's exit code comes from | From the context: the signal is its cause, and `main` reads `context.Cause` before the dry-run handling. An interrupt under `--dry-run` therefore exits non-zero. A failed build's exit code still wins. | Phase 1 |
 | Which signals cancel the context | SIGINT and SIGTERM only. SIGHUP and SIGQUIT keep ending the process, as today. | Phase 1 |
 | What happens to the build command's signal relay | `internal/buildexec` keeps it. Both it and the context act on the same signal, and the second-signal exit waits for a running build to end. | Phase 1 |
@@ -155,7 +155,7 @@ Other issues and pull requests in `kosli-dev/cli` that touch this work, found by
 
 | Item | State | Relation |
 | --- | --- | --- |
-| [#714](https://github.com/kosli-dev/cli/pull/714) Differentiated exit codes (0/1/2/3/4) | Open, draft | Overlaps with phase 1. It rewrites how `cmd/kosli/main.go` exits and brings its own ADR on exit codes. A review comment there asks what the CLI does on SIGTERM. The exit code for an interrupted command has to be agreed with it, not decided here alone. |
+| [#714](https://github.com/kosli-dev/cli/pull/714) Differentiated exit codes (0/1/2/3/4) | Open, draft | Overlaps with phase 1. It rewrites how `cmd/kosli/main.go` exits and brings its own ADR on exit codes. A review comment there asks what the CLI does on SIGTERM. The decision record answers that with 130 and 143, and #714 has to fit around it. |
 | [#824](https://github.com/kosli-dev/cli/issues/824) Performance audit | Open | Its item 1 is phase 5 for AWS: API calls with no timeout and no cancellation. Item 2 lists HTTP clients without a time limit. Item 9 is unbounded goroutines in the Kubernetes pod listing. The audit dates from before October 2026, so each item needs checking against today's code. |
 | [#722](https://github.com/kosli-dev/cli/pull/722) Add request timeout configuration | Closed, not merged | An earlier attempt at request time limits using `context.WithTimeout`, bundled with unrelated changes. Background for #1550 and phase 2. |
 | [#1469](https://github.com/kosli-dev/cli/issues/1469) CLI startup refactor | Open | An outside contributor's proposed refactor of root-command startup in `root.go`. It may touch the same code as phase 1. |
