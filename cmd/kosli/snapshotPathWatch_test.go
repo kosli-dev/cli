@@ -155,17 +155,17 @@ func TestSnapshotPathsWatchReportsChangesInTwoPathsOnce(t *testing.T) {
 				done <- o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
 			}()
 
-			// The first report is sent before the watch is set up, so the burst is
-			// written again until it is seen. The tick is longer than the quiet
-			// window, which a faster rewrite would never let pass.
-			require.Eventually(t, func() bool {
-				if recordedCount(fake) < 2 {
-					writeWatchedFile(t, configDir, "app.conf")
-					writeWatchedFile(t, binDir, "app")
-				}
-				return recordedCount(fake) == 2
-			}, 20*time.Second, 3*debounce)
-			require.Never(t, func() bool { return recordedCount(fake) > 2 }, 3*debounce, 20*time.Millisecond)
+			// A report still on its way from start-up would be counted as one
+			// of the burst's.
+			require.Eventually(t, func() bool { return recordedCount(fake) >= 1 }, 10*time.Second, 20*time.Millisecond)
+			time.Sleep(3 * debounce)
+			sent := recordedCount(fake)
+
+			writeWatchedFile(t, configDir, "app.conf")
+			writeWatchedFile(t, binDir, "app")
+
+			require.Eventually(t, func() bool { return recordedCount(fake) > sent }, 20*time.Second, 20*time.Millisecond)
+			require.Never(t, func() bool { return recordedCount(fake) > sent+1 }, 3*debounce, 20*time.Millisecond)
 
 			close(stop)
 			require.NoError(t, <-done)
@@ -673,9 +673,11 @@ func requireAChangeDuringTheFirstReportIsReported(t *testing.T, file string, run
 	t.Cleanup(release)
 	reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
 
-	stop := make(chan struct{})
+	stopCh := make(chan struct{})
+	stop := sync.OnceFunc(func() { close(stopCh) })
+	t.Cleanup(stop)
 	done := make(chan error, 1)
-	go func() { done <- run(reporter, stop) }()
+	go func() { done <- run(reporter, stopCh) }()
 	require.Eventually(t, func() bool { return requests.Load() >= 1 }, 10*time.Second, 10*time.Millisecond)
 	require.NoError(t, os.WriteFile(file, []byte("changed while the first report was on its way"), 0o600))
 	// A watch started on macOS right after a change is still told of it, which
@@ -684,7 +686,7 @@ func requireAChangeDuringTheFirstReportIsReported(t *testing.T, file string, run
 	release()
 
 	require.Eventually(t, func() bool { return requests.Load() >= 2 }, 5*time.Second, 20*time.Millisecond)
-	close(stop)
+	stop()
 	require.NoError(t, <-done)
 }
 
