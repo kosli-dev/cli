@@ -58,15 +58,23 @@ func TestGetCETaskData_ScanThatFinishesWithinMaxWait_IsPickedUp(t *testing.T) {
 	}
 }
 
-func TestGetCETaskData_ScanStillPendingAtMaxWait_WasCheckedNearTheEnd(t *testing.T) {
+func TestGetCETaskData_ScanStillPendingAtMaxWait_WasLastCheckedAtMaxWait(t *testing.T) {
 	_, checkedAt, err := waitForScan(t, time.Hour, 30)
 
 	if err == nil || !strings.Contains(err.Error(), "not yet available") {
 		t.Fatalf("expected the not-yet-available error, got: %v", err)
 	}
-	last := checkedAt[len(checkedAt)-1]
-	if last < 25*time.Second || last > 30*time.Second {
-		t.Errorf("expected the last check in the final 5 seconds of the 30, checked at %v", checkedAt)
+	if want := "[0s 1s 3s 7s 12s 17s 22s 27s 30s]"; fmt.Sprint(checkedAt) != want {
+		t.Errorf("expected checks at %s, checked at %v", want, checkedAt)
+	}
+}
+
+// A scan that finishes during the last wait is not reported as still pending.
+func TestGetCETaskData_ScanThatFinishesInTheLastSeconds_IsPickedUp(t *testing.T) {
+	analysisID, checkedAt, err := waitForScan(t, 29*time.Second, 30)
+
+	if err != nil || analysisID != "analysis-1" {
+		t.Fatalf("expected analysis-1, checked at %v, got %q and: %v", checkedAt, analysisID, err)
 	}
 }
 
