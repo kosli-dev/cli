@@ -9,6 +9,7 @@ import (
 	"github.com/kosli-dev/cli/internal/gke"
 	"github.com/kosli-dev/cli/internal/kube"
 	"github.com/spf13/cobra"
+	corev1 "k8s.io/api/core/v1"
 )
 
 const snapshotGKEShortDesc = `Report a snapshot of running pods in GKE clusters to Kosli, read from Cloud Asset Inventory.  `
@@ -78,6 +79,7 @@ type snapshotGKEOptions struct {
 	folder       string
 	organization string
 	filter       gke.Filter
+	generic      bool
 }
 
 func newSnapshotGKECmd(out io.Writer) *cobra.Command {
@@ -123,6 +125,7 @@ func newSnapshotGKECmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringSliceVar(&o.filter.Namespaces.IncludeNamesRegex, "namespaces-regex", []string{}, gkeNamespacesRegexFlag)
 	cmd.Flags().StringSliceVarP(&o.filter.Namespaces.ExcludeNames, "exclude-namespaces", "x", []string{}, gkeExcludeNamespacesFlag)
 	cmd.Flags().StringSliceVar(&o.filter.Namespaces.ExcludeNamesRegex, "exclude-namespaces-regex", []string{}, gkeExcludeNamespacesRegexFlag)
+	addGenericFlag(cmd, &o.generic)
 	addDryRunFlag(cmd)
 	return cmd
 }
@@ -157,31 +160,44 @@ func (o *snapshotGKEOptions) parent() string {
 	}
 }
 
+// selectedPods returns the pods in scope that the filters keep, in any phase. It
+// warns when there are none, since that empties the snapshot of envName.
+func (o *snapshotGKEOptions) selectedPods(envName string) ([]corev1.Pod, error) {
+	ctx := context.Background()
+	client, err := newGKEClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if closer, ok := client.(io.Closer); ok {
+		defer func() { _ = closer.Close() }()
+	}
+	parent := o.parent()
+	pods, err := client.ListPods(ctx, parent)
+	if err != nil {
+		return nil, gke.Classify(err, parent)
+	}
+	selected, err := o.filter.Select(pods)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case len(pods) == 0:
+		logger.Warn("Asset Inventory returned no GKE pods in %s; reporting an empty snapshot to environment %s", parent, envName)
+	case len(selected) == 0:
+		logger.Warn("none of the %d pods in %s matched the cluster, location and namespace filters; reporting an empty snapshot to environment %s", len(pods), parent, envName)
+	}
+	return selected, nil
+}
+
 func (o *snapshotGKEOptions) run(args []string) error {
+	if o.generic {
+		return o.runGeneric(args)
+	}
 	envName := args[0]
 	return newSnapshotReporter().report(envName, "K8S", func() (any, string, error) {
-		ctx := context.Background()
-		client, err := newGKEClient(ctx)
+		selected, err := o.selectedPods(envName)
 		if err != nil {
 			return nil, "", err
-		}
-		if closer, ok := client.(io.Closer); ok {
-			defer func() { _ = closer.Close() }()
-		}
-		parent := o.parent()
-		pods, err := client.ListPods(ctx, parent)
-		if err != nil {
-			return nil, "", gke.Classify(err, parent)
-		}
-		selected, err := o.filter.Select(pods)
-		if err != nil {
-			return nil, "", err
-		}
-		switch {
-		case len(pods) == 0:
-			logger.Warn("Asset Inventory returned no GKE pods in %s; reporting an empty snapshot to environment %s", parent, envName)
-		case len(selected) == 0:
-			logger.Warn("none of the %d pods in %s matched the cluster, location and namespace filters; reporting an empty snapshot to environment %s", len(pods), parent, envName)
 		}
 		podsData, err := kube.ProcessPods(selected, logger)
 		if err != nil {

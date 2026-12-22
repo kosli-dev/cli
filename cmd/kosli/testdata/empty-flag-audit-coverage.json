@@ -989,6 +989,7 @@
   "exclude-namespaces": "stringSlice",
   "exclude-namespaces-regex": "stringSlice",
   "folder": "string",
+  "generic": "bool",
   "locations": "stringSlice",
   "namespaces": "stringSlice",
   "namespaces-regex": "stringSlice",
