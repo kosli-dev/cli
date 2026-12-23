@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/x509"
 	"net/http"
 	"net/http/httptest"
@@ -48,7 +49,7 @@ const (
 // pinned by digest so the assertion can be exact.
 func (suite *FingerprintCaptureTestSuite) SetupSuite() {
 	suite.dockerImage = "library/alpine@sha256:" + alpineFingerprint
-	err := docker.PullDockerImage(suite.dockerImage)
+	err := docker.PullDockerImage(context.Background(), suite.dockerImage)
 	require.NoError(suite.T(), err)
 }
 

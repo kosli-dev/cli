@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -37,13 +38,13 @@ func (suite *SnapshotDockerTestSuite) SetupTest() {
 
 func (suite *SnapshotDockerTestSuite) SetupSuite() {
 	suite.imageName = "library/alpine@sha256:e15947432b813e8ffa90165da919953e2ce850bef511a0ad1287d7cb86de84b5"
-	err := docker.PullDockerImage(suite.imageName)
+	err := docker.PullDockerImage(context.Background(), suite.imageName)
 	require.NoError(suite.T(), err)
 }
 
 func (suite *SnapshotDockerTestSuite) TearDownSuite() {
 	for _, id := range suite.createdContainerIDs {
-		err := docker.RemoveDockerContainer(id)
+		err := docker.RemoveDockerContainer(context.Background(), id)
 		require.NoError(suite.T(), err, fmt.Sprintf("RemoveDockerContainer: %s", id))
 	}
 }
@@ -93,7 +94,7 @@ func (suite *SnapshotDockerTestSuite) TestSnapshotDockerGenericCmd() {
 }
 
 func (suite *SnapshotDockerTestSuite) withRunningContainer(imageName string) {
-	containerID, err := docker.RunDockerContainer(imageName)
+	containerID, err := docker.RunDockerContainer(context.Background(), imageName)
 	require.NoError(suite.T(), err, fmt.Sprintf("RunDockerContainer for %s", imageName))
 	suite.createdContainerIDs = append(suite.createdContainerIDs, containerID)
 }

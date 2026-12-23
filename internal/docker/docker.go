@@ -18,13 +18,13 @@ func newDockerClient() (*client.Client, error) {
 }
 
 // PullDockerImage pulls a docker image or returns an error
-func PullDockerImage(imageName string) error {
+func PullDockerImage(ctx context.Context, imageName string) error {
 	cli, err := newDockerClient()
 	if err != nil {
 		return err
 	}
 
-	rc, err := cli.ImagePull(context.Background(), imageName, client.ImagePullOptions{})
+	rc, err := cli.ImagePull(ctx, imageName, client.ImagePullOptions{})
 	if err != nil {
 		return err
 	}
@@ -42,7 +42,7 @@ func PullDockerImage(imageName string) error {
 }
 
 // PushDockerImage pushes a docker image to the local registry or returns an error
-func PushDockerImage(imageName string) error {
+func PushDockerImage(ctx context.Context, imageName string) error {
 	cli, err := newDockerClient()
 	if err != nil {
 		return err
@@ -55,7 +55,7 @@ func PushDockerImage(imageName string) error {
 	authConfigEncoded := base64.URLEncoding.EncodeToString(authConfigBytes)
 	opts := client.ImagePushOptions{RegistryAuth: authConfigEncoded}
 
-	rc, err := cli.ImagePush(context.Background(), imageName, opts)
+	rc, err := cli.ImagePush(ctx, imageName, opts)
 	if err != nil {
 		return err
 	}
@@ -73,24 +73,24 @@ func PushDockerImage(imageName string) error {
 }
 
 // TagDockerImage tags a docker image or returns an error
-func TagDockerImage(sourceName, targetName string) error {
+func TagDockerImage(ctx context.Context, sourceName, targetName string) error {
 	cli, err := newDockerClient()
 	if err != nil {
 		return err
 	}
 
-	_, err = cli.ImageTag(context.Background(), client.ImageTagOptions{Source: sourceName, Target: targetName})
+	_, err = cli.ImageTag(ctx, client.ImageTagOptions{Source: sourceName, Target: targetName})
 	return err
 }
 
 // RemoveDockerImage deletes a docker image or return an error
-func RemoveDockerImage(imageName string) error {
+func RemoveDockerImage(ctx context.Context, imageName string) error {
 	cli, err := newDockerClient()
 	if err != nil {
 		return err
 	}
 
-	_, err = cli.ImageRemove(context.Background(), imageName, client.ImageRemoveOptions{Force: true})
+	_, err = cli.ImageRemove(ctx, imageName, client.ImageRemoveOptions{Force: true})
 	if err != nil {
 		return err
 	}
@@ -99,12 +99,11 @@ func RemoveDockerImage(imageName string) error {
 }
 
 // RunDockerContainer runs a docker container that sleeps for 6 minutes and returns its ID or returns an error
-func RunDockerContainer(imageName string) (string, error) {
+func RunDockerContainer(ctx context.Context, imageName string) (string, error) {
 	cli, err := newDockerClient()
 	if err != nil {
 		return "", err
 	}
-	ctx := context.Background()
 	resp, err := cli.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Config: &container.Config{
 			Image: imageName,
@@ -121,12 +120,12 @@ func RunDockerContainer(imageName string) (string, error) {
 }
 
 // RemoveDockerContainer remove a docker container or returns an error
-func RemoveDockerContainer(containerID string) error {
+func RemoveDockerContainer(ctx context.Context, containerID string) error {
 	cli, err := newDockerClient()
 	if err != nil {
 		return err
 	}
 
-	_, err = cli.ContainerRemove(context.Background(), containerID, client.ContainerRemoveOptions{Force: true})
+	_, err = cli.ContainerRemove(ctx, containerID, client.ContainerRemoveOptions{Force: true})
 	return err
 }

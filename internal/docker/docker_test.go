@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -17,7 +18,7 @@ func (suite *DockerTestSuite) SetupSuite() {
 }
 
 func (suite *DockerTestSuite) SetupTest() {
-	err := PullDockerImage(suite.testImageName)
+	err := PullDockerImage(context.Background(), suite.testImageName)
 	require.NoError(suite.T(), err)
 }
 
@@ -39,7 +40,7 @@ func (suite *DockerTestSuite) TestPullDockerImage() {
 	}
 	for _, tt := range tests {
 		suite.Run(tt.name, func() {
-			err := PullDockerImage(tt.imageName)
+			err := PullDockerImage(context.Background(), tt.imageName)
 			if tt.wantErr {
 				require.Error(suite.T(), err)
 			} else {
@@ -70,13 +71,13 @@ func (suite *DockerTestSuite) TestPushDockerImage() {
 	for _, tt := range tests {
 		suite.Run(tt.name, func() {
 			if tt.tagImageAs != "" {
-				err := TagDockerImage(tt.imageName, tt.tagImageAs)
+				err := TagDockerImage(context.Background(), tt.imageName, tt.tagImageAs)
 				require.NoError(suite.T(), err)
 			} else {
 				tt.tagImageAs = tt.imageName
 			}
 
-			err := PushDockerImage(tt.tagImageAs)
+			err := PushDockerImage(context.Background(), tt.tagImageAs)
 			if tt.wantErr {
 				require.Error(suite.T(), err)
 			} else {
@@ -87,25 +88,25 @@ func (suite *DockerTestSuite) TestPushDockerImage() {
 }
 
 func (suite *DockerTestSuite) TestTagDockerImage() {
-	err := TagDockerImage(suite.testImageName, "new-tag")
+	err := TagDockerImage(context.Background(), suite.testImageName, "new-tag")
 	require.NoError(suite.T(), err)
 }
 
 func (suite *DockerTestSuite) TestRemoveDockerImage() {
-	err := RemoveDockerImage(suite.testImageName)
+	err := RemoveDockerImage(context.Background(), suite.testImageName)
 	require.NoError(suite.T(), err)
-	err = RemoveDockerImage("non-existing-image")
+	err = RemoveDockerImage(context.Background(), "non-existing-image")
 	require.Error(suite.T(), err)
 }
 
 func (suite *DockerTestSuite) TestRunDockerContainer() {
-	id, err := RunDockerContainer(suite.testImageName)
+	id, err := RunDockerContainer(context.Background(), suite.testImageName)
 	require.NoError(suite.T(), err)
 	require.NotEmpty(suite.T(), id)
-	err = RemoveDockerContainer(id)
+	err = RemoveDockerContainer(context.Background(), id)
 	require.NoError(suite.T(), err)
 
-	id, err = RunDockerContainer("not-existing-image")
+	id, err = RunDockerContainer(context.Background(), "not-existing-image")
 	require.Error(suite.T(), err)
 	require.Empty(suite.T(), id)
 }
