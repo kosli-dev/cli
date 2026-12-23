@@ -1,6 +1,7 @@
 package bitbucket
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -80,20 +81,20 @@ func (c *Config) ProviderAndLabel() (string, string) {
 }
 
 // This is the old implementation, it will be removed after the PR payload is enhanced for Bitbucket
-func (c *Config) PREvidenceForCommitV1(commit string) ([]*types.PREvidence, error) {
-	return c.getPullRequestsFromBitbucketApi(commit, 1)
+func (c *Config) PREvidenceForCommitV1(ctx context.Context, commit string) ([]*types.PREvidence, error) {
+	return c.getPullRequestsFromBitbucketApi(ctx, commit, 1)
 }
 
-func (c *Config) PREvidenceForCommitHybrid(commit string) ([]*types.PREvidence, error) {
-	return c.PREvidenceForCommitV2(commit)
+func (c *Config) PREvidenceForCommitHybrid(ctx context.Context, commit string) ([]*types.PREvidence, error) {
+	return c.PREvidenceForCommitV2(ctx, commit)
 }
 
 // This is the new implementation, it will be used for Bitbucket
-func (c *Config) PREvidenceForCommitV2(commit string) ([]*types.PREvidence, error) {
-	return c.getPullRequestsFromBitbucketApi(commit, 2)
+func (c *Config) PREvidenceForCommitV2(ctx context.Context, commit string) ([]*types.PREvidence, error) {
+	return c.getPullRequestsFromBitbucketApi(ctx, commit, 2)
 }
 
-func (c *Config) getPullRequestsFromBitbucketApi(commit string, version int) ([]*types.PREvidence, error) {
+func (c *Config) getPullRequestsFromBitbucketApi(ctx context.Context, commit string, version int) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
 
 	url, err := url.JoinPath("https://api.bitbucket.org/2.0/repositories", c.Workspace, c.Repository, "commit", commit, "pullrequests")
@@ -103,6 +104,7 @@ func (c *Config) getPullRequestsFromBitbucketApi(commit string, version int) ([]
 	c.Logger.Debug("getting pull requests from %s", url)
 
 	reqParams := &requests.RequestParams{
+		Context:  ctx,
 		Method:   http.MethodGet,
 		URL:      url,
 		Username: c.Username,
@@ -115,7 +117,7 @@ func (c *Config) getPullRequestsFromBitbucketApi(commit string, version int) ([]
 	}
 	switch response.Resp.StatusCode {
 	case 200:
-		pullRequestsEvidence, err = c.parseBitbucketResponse(commit, response, version)
+		pullRequestsEvidence, err = c.parseBitbucketResponse(ctx, commit, response, version)
 		if err != nil {
 			return pullRequestsEvidence, err
 		}
@@ -131,7 +133,7 @@ func (c *Config) getPullRequestsFromBitbucketApi(commit string, version int) ([]
 }
 
 // parseBitbucketResponse parses the response from the Bitbucket API and returns the pull requests evidence
-func (c *Config) parseBitbucketResponse(commit string, response *requests.HTTPResponse, version int) ([]*types.PREvidence, error) {
+func (c *Config) parseBitbucketResponse(ctx context.Context, commit string, response *requests.HTTPResponse, version int) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
 	var responseData map[string]any
 	err := json.Unmarshal([]byte(response.Body), &responseData)
@@ -148,7 +150,7 @@ func (c *Config) parseBitbucketResponse(commit string, response *requests.HTTPRe
 		if apiURL == "" {
 			return pullRequestsEvidence, fmt.Errorf("a pull request in the Bitbucket reply has no links.self.href")
 		}
-		evidence, err := c.getPullRequestDetailsFromBitbucket(apiURL, str(obj(links, "html"), "href"), commit, version)
+		evidence, err := c.getPullRequestDetailsFromBitbucket(ctx, apiURL, str(obj(links, "html"), "href"), commit, version)
 		if err != nil {
 			return pullRequestsEvidence, err
 		}
@@ -159,11 +161,12 @@ func (c *Config) parseBitbucketResponse(commit string, response *requests.HTTPRe
 }
 
 // getPullRequestDetailsFromBitbucket gets the details of a pull request from the Bitbucket API
-func (c *Config) getPullRequestDetailsFromBitbucket(prApiUrl, prHtmlLink, commit string, version int) (*types.PREvidence, error) {
+func (c *Config) getPullRequestDetailsFromBitbucket(ctx context.Context, prApiUrl, prHtmlLink, commit string, version int) (*types.PREvidence, error) {
 	c.Logger.Debug("getting pull request details for %s", prApiUrl)
 	evidence := &types.PREvidence{}
 
 	reqParams := &requests.RequestParams{
+		Context:  ctx,
 		Method:   http.MethodGet,
 		URL:      prApiUrl,
 		Username: c.Username,
@@ -232,7 +235,7 @@ func (c *Config) getPullRequestDetailsFromBitbucket(prApiUrl, prHtmlLink, commit
 			if !ok {
 				return evidence, fmt.Errorf("the pull request at %s has no id", prApiUrl)
 			}
-			prCommits, err := c.getPullRequestCommitsFromBitbucket(int(prID))
+			prCommits, err := c.getPullRequestCommitsFromBitbucket(ctx, int(prID))
 			if err != nil {
 				return evidence, err
 			}
@@ -306,7 +309,7 @@ func bitbucketBranchName(prData map[string]any, side string) string {
 }
 
 // getPullRequestCommitsFromBitbucket gets the commits of a pull request from the Bitbucket API
-func (c *Config) getPullRequestCommitsFromBitbucket(prID int) ([]types.Commit, error) {
+func (c *Config) getPullRequestCommitsFromBitbucket(ctx context.Context, prID int) ([]types.Commit, error) {
 	url, err := url.JoinPath("https://api.bitbucket.org/2.0/repositories", c.Workspace, c.Repository, "pullrequests", strconv.Itoa(prID), "commits")
 	if err != nil {
 		return nil, err
@@ -321,6 +324,7 @@ func (c *Config) getPullRequestCommitsFromBitbucket(prID int) ([]types.Commit, e
 			return nil, fmt.Errorf("aborting after %d pages of commits for pull request %d", defaultMaxPages, prID)
 		}
 		reqParams := &requests.RequestParams{
+			Context:  ctx,
 			Method:   http.MethodGet,
 			URL:      currentURL,
 			Username: c.Username,

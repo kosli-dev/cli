@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -121,7 +122,7 @@ func newAttestOverrideCmd(out io.Writer) *cobra.Command {
 		},
 
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -149,7 +150,7 @@ func newAttestOverrideCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *attestOverrideOptions) run(args []string) error {
+func (o *attestOverrideOptions) run(ctx context.Context, args []string) error {
 	url, err := url.JoinPath(global.Host, "api/v2/attestations", global.Org, o.flowName, "trail", o.trailName, "override")
 	if err != nil {
 		return err
@@ -161,6 +162,7 @@ func (o *attestOverrideOptions) run(args []string) error {
 	}
 
 	reqParams := &requests.RequestParams{
+		Context: ctx,
 		Method:  http.MethodPost,
 		URL:     url,
 		Payload: o.payload,

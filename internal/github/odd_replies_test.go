@@ -1,6 +1,7 @@
 package github
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -208,7 +209,7 @@ var oddEntryPoints = []oddEntryPoint{
 		name:    "PREvidenceForCommitV2",
 		replies: []string{replyForCommit, replyCommitPage, replyReviewPage, replySigners},
 		run: func(c *GithubConfig) (*types.PREvidence, error) {
-			prs, err := c.PREvidenceForCommitV2("merge-sha")
+			prs, err := c.PREvidenceForCommitV2(context.Background(), "merge-sha")
 			if len(prs) == 0 {
 				return nil, err
 			}

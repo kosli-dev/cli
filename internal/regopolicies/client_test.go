@@ -1,6 +1,7 @@
 package regopolicies
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -74,7 +75,7 @@ const pendingBody = `{"identifier":"pr-approved","version":1,"status":"pending",
 func TestPublishSendsTheRequestTheAPIExpects(t *testing.T) {
 	server, seen := newFakeServer(t, http.StatusAccepted, pendingBody)
 
-	_, err := newTestClient(t, server.URL, false).Publish("my-org", aPublishRequest())
+	_, err := newTestClient(t, server.URL, false).Publish(context.Background(), "my-org", aPublishRequest())
 	require.NoError(t, err)
 
 	require.Equal(t, 1, seen.hits)
@@ -87,7 +88,7 @@ func TestPublishSendsTheRequestTheAPIExpects(t *testing.T) {
 func TestPublishSendsExactlyTheAgreedPayload(t *testing.T) {
 	server, seen := newFakeServer(t, http.StatusAccepted, pendingBody)
 
-	_, err := newTestClient(t, server.URL, false).Publish("my-org", aPublishRequest())
+	_, err := newTestClient(t, server.URL, false).Publish(context.Background(), "my-org", aPublishRequest())
 	require.NoError(t, err)
 
 	// The server forbids unknown fields, so anything extra is a refusal.
@@ -103,7 +104,7 @@ func TestPublishSendsAnEmptyCommentRatherThanLeavingItOut(t *testing.T) {
 	request := aPublishRequest()
 	request.Comment = ""
 
-	_, err := newTestClient(t, server.URL, false).Publish("my-org", request)
+	_, err := newTestClient(t, server.URL, false).Publish(context.Background(), "my-org", request)
 	require.NoError(t, err)
 
 	require.Contains(t, seen.body, "comment")
@@ -116,7 +117,7 @@ func TestPublishSendsTheNameAndDescriptionOnlyWhenGiven(t *testing.T) {
 	request.Name = "Pull request approved"
 	request.Description = "Every change reached main through an approved PR"
 
-	_, err := newTestClient(t, server.URL, false).Publish("my-org", request)
+	_, err := newTestClient(t, server.URL, false).Publish(context.Background(), "my-org", request)
 	require.NoError(t, err)
 
 	require.Equal(t, "Pull request approved", seen.body["name"])
@@ -126,7 +127,7 @@ func TestPublishSendsTheNameAndDescriptionOnlyWhenGiven(t *testing.T) {
 func TestPublishReadsThePendingVersionBack(t *testing.T) {
 	server, _ := newFakeServer(t, http.StatusAccepted, pendingBody)
 
-	version, err := newTestClient(t, server.URL, false).Publish("my-org", aPublishRequest())
+	version, err := newTestClient(t, server.URL, false).Publish(context.Background(), "my-org", aPublishRequest())
 	require.NoError(t, err)
 
 	require.Equal(t, &Version{
@@ -156,7 +157,7 @@ func TestPublishSurfacesARefusalInTheServersWords(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			server, _ := newFakeServer(t, test.status, `{"message":"`+test.message+`"}`)
 
-			version, err := newTestClient(t, server.URL, false).Publish("my-org", aPublishRequest())
+			version, err := newTestClient(t, server.URL, false).Publish(context.Background(), "my-org", aPublishRequest())
 
 			require.Nil(t, version)
 			var apiError *requests.APIError
@@ -170,7 +171,7 @@ func TestPublishSurfacesARefusalInTheServersWords(t *testing.T) {
 func TestPublishSendsNothingOnADryRun(t *testing.T) {
 	server, seen := newFakeServer(t, http.StatusAccepted, pendingBody)
 
-	version, err := newTestClient(t, server.URL, true).Publish("my-org", aPublishRequest())
+	version, err := newTestClient(t, server.URL, true).Publish(context.Background(), "my-org", aPublishRequest())
 
 	require.NoError(t, err)
 	require.Nil(t, version)
@@ -187,7 +188,7 @@ func TestPublishKeepsTheIdentifierInOneSegment(t *testing.T) {
 			request := aPublishRequest()
 			request.Identifier = identifier
 
-			_, err := newTestClient(t, server.URL, false).Publish("my-org", request)
+			_, err := newTestClient(t, server.URL, false).Publish(context.Background(), "my-org", request)
 			require.NoError(t, err)
 
 			require.Equal(t, escaped, seen.escapedPath)
@@ -202,7 +203,7 @@ func TestPublishRefusesAnIdentifierThatIsNotASegment(t *testing.T) {
 			request := aPublishRequest()
 			request.Identifier = identifier
 
-			version, err := newTestClient(t, server.URL, false).Publish("my-org", request)
+			version, err := newTestClient(t, server.URL, false).Publish(context.Background(), "my-org", request)
 
 			require.Nil(t, version)
 			require.EqualError(t, err, fmt.Sprintf("%q is not a valid rego policy identifier", identifier))
@@ -217,7 +218,7 @@ func TestPublishDoesNotRetryAConflict(t *testing.T) {
 	httpClient, err := requests.NewKosliClient("", 2, false, logger.NewLogger(io.Discard, io.Discard, false))
 	require.NoError(t, err)
 
-	version, err := NewClient(httpClient, server.URL, "test-token", false).Publish("my-org", aPublishRequest())
+	version, err := NewClient(httpClient, server.URL, "test-token", false).Publish(context.Background(), "my-org", aPublishRequest())
 
 	require.Nil(t, version)
 	var apiError *requests.APIError

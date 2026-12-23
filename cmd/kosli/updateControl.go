@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/url"
@@ -52,7 +53,7 @@ func newUpdateControlCmd(out io.Writer) *cobra.Command {
 			return RequireAtLeastOneOfFlags(cmd, []string{"name", "description", "link"})
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(cmd, args)
+			return o.run(cmd.Context(), cmd, args)
 		},
 	}
 
@@ -65,7 +66,7 @@ func newUpdateControlCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *updateControlOptions) run(cmd *cobra.Command, args []string) error {
+func (o *updateControlOptions) run(ctx context.Context, cmd *cobra.Command, args []string) error {
 	url, err := url.JoinPath(global.Host, "api/v2/controls", global.Org, args[0])
 	if err != nil {
 		return err
@@ -86,6 +87,7 @@ func (o *updateControlOptions) run(cmd *cobra.Command, args []string) error {
 	}
 
 	reqParams := &requests.RequestParams{
+		Context: ctx,
 		Method:  http.MethodPut,
 		URL:     url,
 		Payload: payload,

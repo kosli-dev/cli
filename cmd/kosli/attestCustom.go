@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -148,7 +149,7 @@ func newAttestCustomCmd(out io.Writer) *cobra.Command {
 		},
 
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -166,7 +167,7 @@ func newAttestCustomCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *attestCustomOptions) run(args []string) error {
+func (o *attestCustomOptions) run(ctx context.Context, args []string) error {
 	err := o.CommonAttestationOptions.run(args, o.payload.CommonAttestationPayload)
 	if err != nil {
 		return err
@@ -177,7 +178,7 @@ func (o *attestCustomOptions) run(args []string) error {
 		return fmt.Errorf("failed to load attestation data. %s", err)
 	}
 
-	return newAttestationSubmitter().submit(attestationSubmission{
+	return newAttestationSubmitter().submit(ctx, attestationSubmission{
 		flow:        o.flowName,
 		trail:       o.trailName,
 		slug:        "custom",

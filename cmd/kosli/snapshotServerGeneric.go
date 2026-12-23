@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 
@@ -10,9 +11,9 @@ import (
 
 // runGeneric reports the paths as a version 1 report: one workload per path
 // found, from the same fingerprinting the typed report makes.
-func (o *snapshotServerOptions) runGeneric(args []string) error {
+func (o *snapshotServerOptions) runGeneric(ctx context.Context, args []string) error {
 	envName := args[0]
-	return newSnapshotReporter().reportGeneric(envName, "server", func() (any, string, error) {
+	return newSnapshotReporter().reportGeneric(ctx, envName, "server", func() (any, string, error) {
 		artifacts, err := server.CreateServerArtifactsData(o.paths, o.excludePaths, logger)
 		if err != nil {
 			return nil, "", err

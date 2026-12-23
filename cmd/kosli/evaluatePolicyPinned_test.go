@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func (suite *EvaluatePolicyPinnedTestSuite) SetupTest() {
 			"--host %s --org %s --api-token %s --max-api-retries 0",
 		suite.identifier, global.Host, global.Org, global.ApiToken))
 	published, err := regopolicies.NewClient(kosliClient, global.Host, global.ApiToken, false).
-		GetVersion(global.Org, suite.identifier, 1)
+		GetVersion(context.Background(), global.Org, suite.identifier, 1)
 	require.NoError(suite.T(), err, "publish: %v", publishErr)
 	require.Equal(suite.T(), "pending", published.Status)
 }

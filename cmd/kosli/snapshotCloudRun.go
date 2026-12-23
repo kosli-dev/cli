@@ -130,7 +130,7 @@ func newSnapshotCloudRunCmd(out io.Writer) *cobra.Command {
 			return o.resourceFilter.Validate()
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -151,13 +151,13 @@ func newSnapshotCloudRunCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *snapshotCloudRunOptions) run(args []string) error {
+func (o *snapshotCloudRunOptions) run(ctx context.Context, args []string) error {
 	if o.generic {
-		return o.runGeneric(args)
+		return o.runGeneric(ctx, args)
 	}
 	envName := args[0]
-	return newSnapshotReporter().report(envName, "cloud-run", func() (any, string, error) {
-		services, jobs, err := o.selected()
+	return newSnapshotReporter().report(ctx, envName, "cloud-run", func() (any, string, error) {
+		services, jobs, err := o.selected(ctx)
 		if err != nil {
 			return nil, "", err
 		}
@@ -169,11 +169,10 @@ func (o *snapshotCloudRunOptions) run(args []string) error {
 
 // selected lists the services and jobs of the project and region that the filters
 // keep, warning when they leave out all of them.
-func (o *snapshotCloudRunOptions) selected() ([]cloudrun.Service, []cloudrun.Job, error) {
+func (o *snapshotCloudRunOptions) selected(ctx context.Context) ([]cloudrun.Service, []cloudrun.Job, error) {
 	// compile the filter patterns once, instead of once per service and job
 	compiledFilter := o.resourceFilter.Compile()
 
-	ctx := context.Background()
 	client, err := newCloudRunClient(ctx, o.resolveNames)
 	if err != nil {
 		return nil, nil, err

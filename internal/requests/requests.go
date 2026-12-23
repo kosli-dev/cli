@@ -113,7 +113,9 @@ func (c *Client) withSourcedToken(p *RequestParams) (*RequestParams, bool, error
 	if c.tokenSource == nil || p.DryRun || p.Token == "" || p.Token != c.sourcedToken {
 		return p, false, nil
 	}
-	token, err := c.tokenSource(context.Background())
+	// Without cancellation: a refresh spends a single-use token, so one cut
+	// short loses the stored login.
+	token, err := c.tokenSource(context.WithoutCancel(p.Context))
 	if err != nil {
 		return nil, false, err
 	}
@@ -133,7 +135,9 @@ func (c *Client) prepareRetry(req *http.Request) error {
 	if sourced, _ := req.Context().Value(sourcedTokenKey{}).(bool); !sourced || c.tokenSource == nil {
 		return nil
 	}
-	token, err := c.tokenSource(req.Context())
+	// Without cancellation: a refresh spends a single-use token, so one cut
+	// short loses the stored login.
+	token, err := c.tokenSource(context.WithoutCancel(req.Context()))
 	if err != nil {
 		return err
 	}
@@ -262,6 +266,9 @@ func NewKosliClient(httpProxyURL string, maxAPIRetries int, debug bool, logger *
 }
 
 type RequestParams struct {
+	// Context is the command's context. Cancelling it aborts the request, and
+	// a cancelled request is not retried.
+	Context           context.Context
 	Method            string
 	URL               string
 	Payload           any
@@ -310,7 +317,7 @@ func (p *RequestParams) newHTTPRequest() (*http.Request, map[string]any, error) 
 		}
 	}
 
-	req, err := http.NewRequest(p.Method, p.URL, body)
+	req, err := http.NewRequestWithContext(p.Context, p.Method, p.URL, body)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to create %s request to %s : %v", p.Method, p.URL, err)
 	}
@@ -413,7 +420,26 @@ func createMultipartRequestBody(items []FormItem) (string, *bytes.Buffer, map[st
 	return contentType, body, jsonFields, nil
 }
 
+// errNoContext reports a request built without the command's context, which
+// nothing could cancel.
+func errNoContext(url string) error {
+	return fmt.Errorf("request to %s has no context", RedactSecurityToken(url))
+}
+
+// cancelledError is the error of a request that failed because its context
+// ended, or nil when the context is still live. It wraps the context's error,
+// so that a caller can match it.
+func cancelledError(req *http.Request) error {
+	if err := req.Context().Err(); err != nil {
+		return fmt.Errorf("%s request to %s: %w", req.Method, RedactSecurityToken(req.URL.String()), err)
+	}
+	return nil
+}
+
 func (c *Client) Do(p *RequestParams) (*HTTPResponse, error) {
+	if p.Context == nil {
+		return nil, errNoContext(p.URL)
+	}
 	sent, sourced, err := c.withSourcedToken(p)
 	if err != nil {
 		return nil, err
@@ -423,7 +449,9 @@ func (c *Client) Do(p *RequestParams) (*HTTPResponse, error) {
 	if !sourced || c.renewToken == nil || !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusUnauthorized {
 		return resp, err
 	}
-	token, err := c.renewToken(context.Background(), apiErr.sentToken)
+	// Without cancellation: a refresh spends a single-use token, so one cut
+	// short loses the stored login.
+	token, err := c.renewToken(context.WithoutCancel(p.Context), apiErr.sentToken)
 	if err != nil {
 		return nil, err
 	}
@@ -479,6 +507,9 @@ func (c *Client) do(p *RequestParams, sourced bool) (*HTTPResponse, error) {
 		}
 		resp, err := c.HttpClient.Do(req)
 		if err != nil {
+			if cancelled := cancelledError(req); cancelled != nil {
+				return nil, cancelled
+			}
 			// err from retryable client is detailed enough
 			return nil, fmt.Errorf("%v", err)
 		}
@@ -490,6 +521,9 @@ func (c *Client) do(p *RequestParams, sourced bool) (*HTTPResponse, error) {
 		}()
 		body, err := io.ReadAll(resp.Body)
 		if err != nil {
+			if cancelled := cancelledError(req); cancelled != nil {
+				return nil, cancelled
+			}
 			return nil, fmt.Errorf("failed to read response from %s request to %s : %v", req.Method, req.URL, err)
 		}
 
@@ -552,6 +586,8 @@ func RedactSecurityToken(text string) string {
 // credentials, so no Kosli token goes with it, and Headers are the signed ones
 // the server handed back, sent exactly as given.
 type UploadParams struct {
+	// Context is the command's context. Cancelling it aborts the upload.
+	Context context.Context
 	Method  string
 	URL     string
 	Headers map[string]string
@@ -559,7 +595,7 @@ type UploadParams struct {
 	Size    int64
 }
 
-// seekCloser keeps Seek visible on a request body. http.NewRequest wraps a
+// seekCloser keeps Seek visible on a request body. http.NewRequestWithContext wraps a
 // plain ReadSeeker in io.NopCloser, which hides it, and the retry client then
 // copies the whole body into memory to be able to resend it; with Seek in
 // view it rewinds instead.
@@ -571,7 +607,10 @@ func (seekCloser) Close() error { return nil }
 // and rewound on each retry. A transport error names the URL, so it is
 // returned with the session token blanked.
 func (c *Client) Upload(p *UploadParams) error {
-	req, err := http.NewRequest(p.Method, p.URL, seekCloser{p.Body})
+	if p.Context == nil {
+		return errNoContext(p.URL)
+	}
+	req, err := http.NewRequestWithContext(p.Context, p.Method, p.URL, seekCloser{p.Body})
 	if err != nil {
 		return fmt.Errorf("failed to create %s request to %s : %v", p.Method, p.URL, err)
 	}
@@ -585,6 +624,9 @@ func (c *Client) Upload(p *UploadParams) error {
 
 	resp, err := c.HttpClient.Do(req)
 	if err != nil {
+		if cancelled := cancelledError(req); cancelled != nil {
+			return cancelled
+		}
 		return errors.New(RedactSecurityToken(err.Error()))
 	}
 	defer func() {
@@ -594,6 +636,9 @@ func (c *Client) Upload(p *UploadParams) error {
 	}()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
+		if cancelled := cancelledError(req); cancelled != nil {
+			return cancelled
+		}
 		return fmt.Errorf("failed to read response from %s request to %s : %v", req.Method, RedactSecurityToken(req.URL.String()), err)
 	}
 	c.Logger.Debug("request made to %s and got status %d", RedactSecurityToken(req.URL.String()), resp.StatusCode)

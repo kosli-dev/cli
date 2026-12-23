@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -32,7 +33,7 @@ func TestSnapshotPathWatchReportsUntilStopped(t *testing.T) {
 	o := &snapshotPathOptions{path: dir, artifactName: "app-config", watch: true}
 
 	runWatchUntilRecorded(t, fake, []string{file}, 2, func(stop <-chan struct{}) error {
-		return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+		return o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
 	})
 
 	fake.mu.Lock()
@@ -55,7 +56,7 @@ func TestSnapshotPathsWatchReportsUntilStopped(t *testing.T) {
 	o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true}
 
 	runWatchUntilRecorded(t, fake, []string{configFile, binFile}, 3, func(stop <-chan struct{}) error {
-		return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+		return o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
 	})
 
 	fake.mu.Lock()
@@ -210,7 +211,7 @@ func TestSnapshotPathsWatchReportsChangesInTwoPathsOnce(t *testing.T) {
 			stop := make(chan struct{})
 			done := make(chan error, 1)
 			go func() {
-				done <- o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+				done <- o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
 			}()
 
 			// A report still on its way from start-up would be counted as one
@@ -247,7 +248,7 @@ func TestSnapshotPathCommandsRejectANegativeWatchDebounce(t *testing.T) {
 		reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
 		o := &snapshotPathOptions{path: t.TempDir(), artifactName: "app", watch: true, watchDebounce: -time.Second}
 
-		err := o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return nil })
+		err := o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return nil })
 
 		require.EqualError(t, err, "--watch-debounce must not be negative, got -1s")
 		require.Zero(t, recordedCount(fake))
@@ -257,7 +258,7 @@ func TestSnapshotPathCommandsRejectANegativeWatchDebounce(t *testing.T) {
 		reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
 		o := &snapshotPathsOptions{pathSpecFile: "unread.yml", watch: true, watchDebounce: -time.Second}
 
-		err := o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return nil })
+		err := o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return nil })
 
 		require.EqualError(t, err, "--watch-debounce must not be negative, got -1s")
 		require.Zero(t, recordedCount(fake))
@@ -472,7 +473,7 @@ func TestSnapshotPathWatchReportsAFileArtifactUntilStopped(t *testing.T) {
 			o := &snapshotPathOptions{path: file, artifactName: "app", watch: true, generic: generic}
 
 			runWatchUntilRecorded(t, fake, []string{file}, 2, func(stop <-chan struct{}) error {
-				return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+				return o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
 			})
 		})
 	}
@@ -629,7 +630,7 @@ func TestSnapshotPathWatchOpensAConnectionForEachReport(t *testing.T) {
 			o := &snapshotPathOptions{path: dir, artifactName: "app-config", watch: true, generic: generic}
 
 			requireAConnectionPerReport(t, file, func(reporter *snapshotReporter, stop <-chan struct{}) error {
-				return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+				return o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
 			})
 		})
 	}
@@ -646,7 +647,7 @@ func TestSnapshotPathsWatchOpensAConnectionForEachReport(t *testing.T) {
 			o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true, generic: generic}
 
 			requireAConnectionPerReport(t, file, func(reporter *snapshotReporter, stop <-chan struct{}) error {
-				return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+				return o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
 			})
 		})
 	}
@@ -745,7 +746,7 @@ func TestSnapshotPathWatchReportsAChangeMadeDuringTheFirstReport(t *testing.T) {
 	o := &snapshotPathOptions{path: dir, artifactName: "app-config", watch: true}
 
 	requireAChangeDuringTheFirstReportIsReported(t, file, func(reporter *snapshotReporter, stop <-chan struct{}) error {
-		return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+		return o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
 	})
 }
 
@@ -757,6 +758,6 @@ func TestSnapshotPathsWatchReportsAChangeMadeDuringTheFirstReport(t *testing.T) 
 	o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true}
 
 	requireAChangeDuringTheFirstReportIsReported(t, file, func(reporter *snapshotReporter, stop <-chan struct{}) error {
-		return o.runUntil(reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+		return o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
 	})
 }

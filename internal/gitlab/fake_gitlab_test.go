@@ -1,6 +1,7 @@
 package gitlab
 
 import (
+	"context"
 	"testing"
 
 	"github.com/kosli-dev/cli/internal/types"
@@ -21,7 +22,7 @@ func TestFakeGitlabClientReturnsEmptyNotNilForUnknownCommit(t *testing.T) {
 
 	for _, retrieve := range []struct {
 		name string
-		call func(string) ([]*types.PREvidence, error)
+		call func(context.Context, string) ([]*types.PREvidence, error)
 	}{
 		{"V2", client.PREvidenceForCommitV2},
 		{"V1", client.PREvidenceForCommitV1},
@@ -29,7 +30,7 @@ func TestFakeGitlabClientReturnsEmptyNotNilForUnknownCommit(t *testing.T) {
 	} {
 		for _, commit := range []string{"unknown", "seeded-nil"} {
 			t.Run(retrieve.name+"/"+commit, func(t *testing.T) {
-				mrs, err := retrieve.call(commit)
+				mrs, err := retrieve.call(context.Background(), commit)
 				require.NoError(t, err)
 				require.NotNil(t, mrs, "must be an empty slice, not nil")
 				require.Empty(t, mrs)

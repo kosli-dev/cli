@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"regexp"
@@ -294,7 +295,7 @@ func newAttestJiraCmd(out io.Writer) *cobra.Command {
 
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -319,7 +320,7 @@ func newAttestJiraCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *attestJiraOptions) run(args []string) error {
+func (o *attestJiraOptions) run(ctx context.Context, args []string) error {
 	o.commitRequiredFor = "search for Jira issue keys"
 	err := o.CommonAttestationOptions.run(args, o.payload.CommonAttestationPayload)
 	if err != nil {
@@ -422,7 +423,7 @@ func (o *attestJiraOptions) run(args []string) error {
 			jiraAssertHeadline(len(issueIDs)-issueFoundCount-len(unconfirmedIDs), len(unconfirmedIDs)), issueSource, issueLog, reasonLog))
 	}
 
-	return newAttestationSubmitter().submit(attestationSubmission{
+	return newAttestationSubmitter().submit(ctx, attestationSubmission{
 		flow:           o.flowName,
 		trail:          o.trailName,
 		slug:           "jira",

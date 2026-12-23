@@ -1,6 +1,7 @@
 package cloudrun
 
 import (
+	"context"
 	"errors"
 	"io"
 	"testing"
@@ -107,7 +108,7 @@ type fakeResolver struct {
 	err     error
 }
 
-func (f *fakeResolver) Resolve(image string) (string, error) {
+func (f *fakeResolver) Resolve(_ context.Context, image string) (string, error) {
 	if f.err != nil {
 		return "", f.err
 	}
@@ -125,7 +126,7 @@ func TestResolveTagPinnedDigests_FillsEmptyDigestKeepingTagPinnedKey(t *testing.
 	c := &Client{resolver: &fakeResolver{
 		digests: map[string]string{tagPinned: "abc123"},
 	}}
-	c.resolveTagPinnedDigests(digests)
+	c.resolveTagPinnedDigests(context.Background(), digests)
 
 	require.Equal(t, map[string]string{tagPinned: "abc123"}, digests,
 		"tag-pinned key must be preserved; only the digest value is filled in")
@@ -136,7 +137,7 @@ func TestResolveTagPinnedDigests_LeavesAlreadyResolvedAlone(t *testing.T) {
 	digests := map[string]string{digestPinned: "abc123"}
 
 	c := &Client{resolver: &fakeResolver{}} // empty fake; would error on any call
-	c.resolveTagPinnedDigests(digests)
+	c.resolveTagPinnedDigests(context.Background(), digests)
 
 	require.Equal(t, map[string]string{digestPinned: "abc123"}, digests)
 }
@@ -149,7 +150,7 @@ func TestResolveTagPinnedDigests_FailureLeavesEntryInPlace(t *testing.T) {
 		resolver: &fakeResolver{err: errors.New("registry unreachable")},
 		log:      newDiscardLogger(t),
 	}
-	c.resolveTagPinnedDigests(digests)
+	c.resolveTagPinnedDigests(context.Background(), digests)
 
 	require.Equal(t, map[string]string{tagPinned: ""}, digests,
 		"failed resolution must leave the original tag-pinned entry untouched")
@@ -160,7 +161,7 @@ func TestResolveTagPinnedDigests_NilResolverIsNoOp(t *testing.T) {
 	digests := map[string]string{tagPinned: ""}
 
 	c := &Client{} // no resolver
-	c.resolveTagPinnedDigests(digests)
+	c.resolveTagPinnedDigests(context.Background(), digests)
 
 	require.Equal(t, map[string]string{tagPinned: ""}, digests)
 }
@@ -271,7 +272,7 @@ type fakeTagResolver struct {
 	err  error
 }
 
-func (f *fakeTagResolver) LatestTag(image string) (string, error) {
+func (f *fakeTagResolver) LatestTag(_ context.Context, image string) (string, error) {
 	if f.err != nil {
 		return "", f.err
 	}
@@ -289,7 +290,7 @@ func TestResolveNamesForDigestPinned_RewritesDigestToTag(t *testing.T) {
 	c := &Client{tagResolver: &fakeTagResolver{
 		tags: map[string]string{digestPinned: "v1.0.0"},
 	}}
-	c.resolveNamesForDigestPinned(digests)
+	c.resolveNamesForDigestPinned(context.Background(), digests)
 
 	require.Equal(t, map[string]string{
 		"europe-west1-docker.pkg.dev/proj/repo/img:v1.0.0": "abc",
@@ -301,7 +302,7 @@ func TestResolveNamesForDigestPinned_LeavesTagPinnedAlone(t *testing.T) {
 	digests := map[string]string{tagPinned: "abc"}
 
 	c := &Client{tagResolver: &fakeTagResolver{}} // empty fake; would error on any call
-	c.resolveNamesForDigestPinned(digests)
+	c.resolveNamesForDigestPinned(context.Background(), digests)
 
 	require.Equal(t, map[string]string{tagPinned: "abc"}, digests)
 }
@@ -314,7 +315,7 @@ func TestResolveNamesForDigestPinned_FailureLeavesEntryInPlace(t *testing.T) {
 		tagResolver: &fakeTagResolver{err: errors.New("api down")},
 		log:         newDiscardLogger(t),
 	}
-	c.resolveNamesForDigestPinned(digests)
+	c.resolveNamesForDigestPinned(context.Background(), digests)
 
 	require.Equal(t, map[string]string{digestPinned: "abc"}, digests)
 }
@@ -324,7 +325,7 @@ func TestResolveNamesForDigestPinned_NilResolverIsNoOp(t *testing.T) {
 	digests := map[string]string{digestPinned: "abc"}
 
 	c := &Client{} // no tagResolver
-	c.resolveNamesForDigestPinned(digests)
+	c.resolveNamesForDigestPinned(context.Background(), digests)
 
 	require.Equal(t, map[string]string{digestPinned: "abc"}, digests)
 }
@@ -340,7 +341,7 @@ func TestResolveTagPinnedDigests_MixedMap(t *testing.T) {
 	c := &Client{resolver: &fakeResolver{
 		digests: map[string]string{tagPinned: "newhex"},
 	}}
-	c.resolveTagPinnedDigests(digests)
+	c.resolveTagPinnedDigests(context.Background(), digests)
 
 	require.Equal(t, map[string]string{
 		already:   "already",

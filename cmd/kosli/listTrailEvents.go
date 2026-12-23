@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -105,7 +106,7 @@ func newListTrailEventsCmd(out io.Writer) *cobra.Command {
 			return o.validate(cmd)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out, args)
+			return o.run(cmd.Context(), out, args)
 		},
 	}
 
@@ -124,7 +125,7 @@ func newListTrailEventsCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *listTrailEventsOptions) run(out io.Writer, args []string) error {
+func (o *listTrailEventsOptions) run(ctx context.Context, out io.Writer, args []string) error {
 	base, err := neturl.JoinPath(global.Host, "api/v2/trails", global.Org, o.flowName, args[0], "events")
 	if err != nil {
 		return err
@@ -140,9 +141,10 @@ func (o *listTrailEventsOptions) run(out io.Writer, args []string) error {
 	}
 
 	response, err := kosliClient.Do(&requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    base + "?" + q.Encode(),
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     base + "?" + q.Encode(),
+		Token:   global.ApiToken,
 	})
 	if err != nil {
 		return err

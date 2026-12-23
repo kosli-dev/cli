@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -64,7 +65,7 @@ func newAssertPullRequestBitbucketCmd(out io.Writer) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -82,8 +83,8 @@ func newAssertPullRequestBitbucketCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *assertPullRequestBitbucketOptions) run(args []string) error {
-	pullRequestsEvidence, err := o.bbConfig.PREvidenceForCommitV1(o.commit)
+func (o *assertPullRequestBitbucketOptions) run(ctx context.Context, args []string) error {
+	pullRequestsEvidence, err := o.bbConfig.PREvidenceForCommitV1(ctx, o.commit)
 	if err != nil {
 		return err
 	}

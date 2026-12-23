@@ -19,7 +19,7 @@ func newAssertStatusCmd(out io.Writer) *cobra.Command {
 		Long:  assertStatusLongDesc,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out)
+			return o.run(cmd.Context(), out)
 		},
 	}
 	return cmd

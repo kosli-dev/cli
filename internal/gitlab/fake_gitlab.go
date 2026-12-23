@@ -1,6 +1,7 @@
 package gitlab
 
 import (
+	"context"
 	"github.com/kosli-dev/cli/internal/types"
 )
 
@@ -25,7 +26,7 @@ func (f *FakeGitlabClient) ProviderAndLabel() (string, string) {
 //
 // The result is always non-nil. The real client builds its slice up front, and
 // a nil slice would serialise as null, which the API rejects for pull_requests.
-func (f *FakeGitlabClient) PREvidenceForCommitV2(commit string) ([]*types.PREvidence, error) {
+func (f *FakeGitlabClient) PREvidenceForCommitV2(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	if f.Err != nil {
 		return nil, f.Err
 	}
@@ -38,12 +39,12 @@ func (f *FakeGitlabClient) PREvidenceForCommitV2(commit string) ([]*types.PREvid
 
 // PREvidenceForCommitV1 mirrors the real client, which serves V1 from the same
 // merge request lookup as V2.
-func (f *FakeGitlabClient) PREvidenceForCommitV1(commit string) ([]*types.PREvidence, error) {
-	return f.PREvidenceForCommitV2(commit)
+func (f *FakeGitlabClient) PREvidenceForCommitV1(ctx context.Context, commit string) ([]*types.PREvidence, error) {
+	return f.PREvidenceForCommitV2(ctx, commit)
 }
 
 // PREvidenceForCommitHybrid mirrors the real client, which has no V1 fallback
 // for GitLab and always serves V2.
-func (f *FakeGitlabClient) PREvidenceForCommitHybrid(commit string) ([]*types.PREvidence, error) {
-	return f.PREvidenceForCommitV2(commit)
+func (f *FakeGitlabClient) PREvidenceForCommitHybrid(ctx context.Context, commit string) ([]*types.PREvidence, error) {
+	return f.PREvidenceForCommitV2(ctx, commit)
 }

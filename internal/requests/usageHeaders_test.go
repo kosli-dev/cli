@@ -1,6 +1,7 @@
 package requests
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -42,7 +43,7 @@ func TestUsageHeadersAreSentToTheKosliHost(t *testing.T) {
 	client.SetUsageHeaders(kosli.URL, testUsageHeaders)
 
 	for range 2 {
-		_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL + "/api/v2/flows/acme"})
+		_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: kosli.URL + "/api/v2/flows/acme"})
 		require.NoError(t, err)
 	}
 
@@ -61,7 +62,7 @@ func TestUsageHeadersAreNotSentToAnotherHost(t *testing.T) {
 	client := newTestClient(t)
 	client.SetUsageHeaders(kosli.URL, testUsageHeaders)
 
-	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: other.URL + "/v2/registry/manifests/latest"})
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: other.URL + "/v2/registry/manifests/latest"})
 	require.NoError(t, err)
 
 	require.Len(t, *seen, 1)
@@ -74,7 +75,7 @@ func TestUsageHeadersAreNotSentWhenNeverSet(t *testing.T) {
 	kosli, seen := recordingServer(t)
 	client := newTestClient(t)
 
-	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL})
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: kosli.URL})
 	require.NoError(t, err)
 
 	for name := range testUsageHeaders {
@@ -88,7 +89,7 @@ func TestUsageHeadersAreDisabledByAnUnparseableKosliHost(t *testing.T) {
 	client.SetUsageHeaders(kosli.URL, testUsageHeaders)
 	client.SetUsageHeaders("://not a url", testUsageHeaders)
 
-	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL})
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: kosli.URL})
 	require.NoError(t, err)
 
 	for name := range testUsageHeaders {
@@ -131,7 +132,7 @@ func TestUsageHeadersAreNotForwardedOnARedirectToAnotherHost(t *testing.T) {
 	client := newTestClient(t)
 	client.SetUsageHeaders(kosli.URL, testUsageHeaders)
 
-	_, err := client.Do(&RequestParams{Method: http.MethodGet, URL: kosli.URL + "/api/v2/evidence/acme/download"})
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: kosli.URL + "/api/v2/evidence/acme/download"})
 	require.NoError(t, err)
 
 	require.Len(t, kosliSeen, 1)
@@ -150,7 +151,7 @@ func TestUsageHeadersAreSentThroughTheHTTPProxy(t *testing.T) {
 	require.NoError(t, err)
 	client.SetUsageHeaders("http://kosli.example", testUsageHeaders)
 
-	_, err = client.Do(&RequestParams{Method: http.MethodGet, URL: "http://kosli.example/api/v2/flows/acme"})
+	_, err = client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: "http://kosli.example/api/v2/flows/acme"})
 	require.NoError(t, err)
 
 	require.Len(t, *seen, 1)

@@ -40,7 +40,7 @@ func (e *StillPendingError) Error() string {
 }
 
 // Get reads one evaluation. A pending one is a normal answer, not an error.
-func (c *Client) Get(org, id string) (*Evaluation, error) {
+func (c *Client) Get(ctx context.Context, org, id string) (*Evaluation, error) {
 	endpoint, err := evaluationURL(c.host, org, id)
 	if err != nil {
 		return nil, err
@@ -49,9 +49,10 @@ func (c *Client) Get(org, id string) (*Evaluation, error) {
 	// DryRun is deliberately not set: it means do not write, and a read writes
 	// nothing. That matches how every other read in this CLI is made.
 	response, err := c.http.Do(&requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    endpoint,
-		Token:  c.token,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     endpoint,
+		Token:   c.token,
 	})
 	if err != nil {
 		return nil, err
@@ -71,7 +72,7 @@ func (c *Client) Get(org, id string) (*Evaluation, error) {
 func (c *Client) WaitForTerminal(ctx context.Context, org, id string, options WaitOptions) (*Evaluation, error) {
 	evaluation, err := poll.Until(ctx, options.Or(DefaultWaitOptions),
 		func() (*Evaluation, bool, error) {
-			evaluation, err := c.Get(org, id)
+			evaluation, err := c.Get(ctx, org, id)
 			if err != nil {
 				return nil, false, err
 			}
@@ -99,12 +100,13 @@ func evaluationURL(host, org, id string) (string, error) {
 // Input reads the document the evaluation's policy reads as input, as the
 // server sent it. Its 409 says the input cannot be built, which no retry
 // changes.
-func (c *Client) Input(org, id string) (string, error) {
+func (c *Client) Input(ctx context.Context, org, id string) (string, error) {
 	endpoint, err := evaluationURL(c.host, org, id)
 	if err != nil {
 		return "", err
 	}
 	response, err := c.http.Do(&requests.RequestParams{
+		Context:              ctx,
 		Method:               http.MethodGet,
 		URL:                  endpoint + "/input",
 		Token:                c.token,

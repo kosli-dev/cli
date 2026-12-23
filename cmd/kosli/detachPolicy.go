@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/url"
@@ -45,7 +46,7 @@ func newDetachPolicyCmd(out io.Writer) *cobra.Command {
 
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -60,7 +61,7 @@ func newDetachPolicyCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *detachPolicyOptions) run(args []string) error {
+func (o *detachPolicyOptions) run(ctx context.Context, args []string) error {
 	var err error
 	for _, env := range o.environments {
 		url, err := url.JoinPath(global.Host, "api/v2/environments", global.Org, env, "policies")
@@ -69,6 +70,7 @@ func (o *detachPolicyOptions) run(args []string) error {
 		}
 		o.payload.PolicyNames = []string{args[0]}
 		reqParams := &requests.RequestParams{
+			Context: ctx,
 			Method:  http.MethodDelete,
 			URL:     url,
 			Payload: o.payload,

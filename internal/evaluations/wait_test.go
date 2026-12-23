@@ -63,7 +63,7 @@ const (
 func TestGetReadsTheEvaluationBack(t *testing.T) {
 	server, seen := newFakeServer(t, http.StatusOK, deniedBody)
 
-	evaluation, err := newTestClient(t, server.URL, false).Get("my-org", "01JABCDEF")
+	evaluation, err := newTestClient(t, server.URL, false).Get(context.Background(), "my-org", "01JABCDEF")
 	require.NoError(t, err)
 
 	require.Equal(t, http.MethodGet, seen.method)
@@ -81,7 +81,7 @@ func TestGetReadsTheEvaluationBack(t *testing.T) {
 func TestGetReadsAClassifiedFailure(t *testing.T) {
 	server, _ := newFakeServer(t, http.StatusOK, brokenBody)
 
-	evaluation, err := newTestClient(t, server.URL, false).Get("my-org", "01JABCDEF")
+	evaluation, err := newTestClient(t, server.URL, false).Get(context.Background(), "my-org", "01JABCDEF")
 	require.NoError(t, err)
 
 	require.Equal(t, StatusFailed, evaluation.Status)
@@ -101,7 +101,7 @@ func TestGetKeepsTheViolationsShapeItWasSent(t *testing.T) {
 	t.Run("an absent list stays absent", func(t *testing.T) {
 		server, _ := newFakeServer(t, http.StatusOK, noViolations)
 
-		evaluation, err := newTestClient(t, server.URL, false).Get("my-org", "01JABCDEF")
+		evaluation, err := newTestClient(t, server.URL, false).Get(context.Background(), "my-org", "01JABCDEF")
 		require.NoError(t, err)
 		require.Nil(t, evaluation.Result.Violations)
 	})
@@ -109,7 +109,7 @@ func TestGetKeepsTheViolationsShapeItWasSent(t *testing.T) {
 	t.Run("an empty list stays empty and present", func(t *testing.T) {
 		server, _ := newFakeServer(t, http.StatusOK, emptyListBody)
 
-		evaluation, err := newTestClient(t, server.URL, false).Get("my-org", "01JABCDEF")
+		evaluation, err := newTestClient(t, server.URL, false).Get(context.Background(), "my-org", "01JABCDEF")
 		require.NoError(t, err)
 		require.NotNil(t, evaluation.Result.Violations)
 		require.Empty(t, evaluation.Result.Violations)
@@ -119,7 +119,7 @@ func TestGetKeepsTheViolationsShapeItWasSent(t *testing.T) {
 func TestGetSurfacesAMissingEvaluation(t *testing.T) {
 	server, _ := newFakeServer(t, http.StatusNotFound, notFoundBody)
 
-	evaluation, err := newTestClient(t, server.URL, false).Get("my-org", "01JABCDEF")
+	evaluation, err := newTestClient(t, server.URL, false).Get(context.Background(), "my-org", "01JABCDEF")
 
 	require.Nil(t, evaluation)
 	var apiError *requests.APIError

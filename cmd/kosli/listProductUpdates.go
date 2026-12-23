@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -100,7 +101,7 @@ func newListProductUpdatesCmd(out io.Writer) *cobra.Command {
 			return o.validate(cmd)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out)
+			return o.run(cmd.Context(), out)
 		},
 	}
 
@@ -119,16 +120,17 @@ func (o *listProductUpdatesOptions) validate(cmd *cobra.Command) error {
 	return nil
 }
 
-func (o *listProductUpdatesOptions) run(out io.Writer) error {
+func (o *listProductUpdatesOptions) run(ctx context.Context, out io.Writer) error {
 	reqURL, err := url.JoinPath(global.Host, "api/v2/product-updates", global.Org)
 	if err != nil {
 		return err
 	}
 
 	response, err := kosliClient.Do(&requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    reqURL,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     reqURL,
+		Token:   global.ApiToken,
 	})
 	if err != nil {
 		return err
@@ -150,7 +152,7 @@ func (o *listProductUpdatesOptions) run(out io.Writer) error {
 		return err
 	}
 
-	if err := markProductUpdatesSeen(selected.unreadIDs); err != nil {
+	if err := markProductUpdatesSeen(ctx, selected.unreadIDs); err != nil {
 		return err
 	}
 	// A count after the JSON would make the output unparseable.

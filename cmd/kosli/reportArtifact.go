@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -84,7 +85,7 @@ func newReportArtifactCmd(out io.Writer) *cobra.Command {
 			return ValidateRegistryFlags(cmd, o.fingerprintOptions)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -108,7 +109,7 @@ func newReportArtifactCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *reportArtifactOptions) run(args []string) error {
+func (o *reportArtifactOptions) run(ctx context.Context, args []string) error {
 
 	if o.name != "" {
 		o.payload.Filename = o.name
@@ -140,7 +141,7 @@ func (o *reportArtifactOptions) run(args []string) error {
 	}
 	o.payload.GitCommit = commitObject.Sha1
 
-	previousCommit, err := o.latestCommit(currentBranch(gitView))
+	previousCommit, err := o.latestCommit(ctx, currentBranch(gitView))
 	if err == nil {
 		o.payload.CommitsList, err = gitView.ChangeLog(o.payload.GitCommit, previousCommit, logger)
 		if err != nil && !global.DryRun {
@@ -161,6 +162,7 @@ func (o *reportArtifactOptions) run(args []string) error {
 	}
 
 	reqParams := &requests.RequestParams{
+		Context: ctx,
 		Method:  http.MethodPost,
 		URL:     url,
 		Payload: o.payload,
@@ -175,15 +177,16 @@ func (o *reportArtifactOptions) run(args []string) error {
 }
 
 // latestCommit retrieves the git commit of the latest artifact for a flow in Kosli
-func (o *reportArtifactOptions) latestCommit(branchName string) (string, error) {
+func (o *reportArtifactOptions) latestCommit(ctx context.Context, branchName string) (string, error) {
 	latestCommitUrl := fmt.Sprintf(
 		"%s/api/v2/artifacts/%s/%s/%s/latest_commit%s",
 		global.Host, global.Org, o.flowName, o.payload.Fingerprint, asBranchParameter(branchName))
 
 	reqParams := &requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    latestCommitUrl,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     latestCommitUrl,
+		Token:   global.ApiToken,
 	}
 	response, err := kosliClient.Do(reqParams)
 	if err != nil {

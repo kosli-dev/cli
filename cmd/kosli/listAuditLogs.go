@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -139,7 +140,7 @@ func newListAuditLogsCmd(out io.Writer) *cobra.Command {
 			return o.validate(cmd)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out)
+			return o.run(cmd.Context(), out)
 		},
 	}
 
@@ -154,7 +155,7 @@ func newListAuditLogsCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *listAuditLogsOptions) run(out io.Writer) error {
+func (o *listAuditLogsOptions) run(ctx context.Context, out io.Writer) error {
 	base, err := url.JoinPath(global.Host, "api/v2/membership-audit-log", global.Org)
 	if err != nil {
 		return err
@@ -184,9 +185,10 @@ func (o *listAuditLogsOptions) run(out io.Writer) error {
 	reqURL := base + "?" + params.Encode()
 
 	reqParams := &requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    reqURL,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     reqURL,
+		Token:   global.ApiToken,
 	}
 	response, err := kosliClient.Do(reqParams)
 	if err != nil {

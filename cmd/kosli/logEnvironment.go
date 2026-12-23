@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -116,7 +117,7 @@ func newLogEnvironmentCmd(out io.Writer) *cobra.Command {
 			return o.validate(cmd)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out, args)
+			return o.run(cmd.Context(), out, args)
 		},
 	}
 
@@ -132,16 +133,16 @@ func newLogEnvironmentCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *logEnvironmentOptions) run(out io.Writer, args []string) error {
+func (o *logEnvironmentOptions) run(ctx context.Context, out io.Writer, args []string) error {
 	envName := args[0]
 
-	return o.getEnvironmentEvents(out, envName, o.interval)
+	return o.getEnvironmentEvents(ctx, out, envName, o.interval)
 
 }
 
 // events
 
-func (o *logEnvironmentOptions) getEnvironmentEvents(out io.Writer, envName, interval string) error {
+func (o *logEnvironmentOptions) getEnvironmentEvents(ctx context.Context, out io.Writer, envName, interval string) error {
 	u, err := url.Parse(global.Host)
 	if err != nil {
 		return fmt.Errorf("failed to parse host URL: %w", err)
@@ -175,9 +176,10 @@ func (o *logEnvironmentOptions) getEnvironmentEvents(out io.Writer, envName, int
 	u.RawQuery = q.Encode()
 
 	reqParams := &requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    u.String(),
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     u.String(),
+		Token:   global.ApiToken,
 	}
 	response, err := kosliClient.Do(reqParams)
 	if err != nil {

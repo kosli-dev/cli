@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"io/fs"
@@ -131,7 +132,7 @@ func newAttestJunitCmd(out io.Writer) *cobra.Command {
 
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -148,7 +149,7 @@ func newAttestJunitCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *attestJunitOptions) run(args []string) error {
+func (o *attestJunitOptions) run(ctx context.Context, args []string) error {
 	err := o.CommonAttestationOptions.run(args, o.payload.CommonAttestationPayload)
 	if err != nil {
 		return err
@@ -164,7 +165,7 @@ func (o *attestJunitOptions) run(args []string) error {
 		o.attachments = append(o.attachments, junitFilenames...)
 	}
 
-	return newAttestationSubmitter().submit(attestationSubmission{
+	return newAttestationSubmitter().submit(ctx, attestationSubmission{
 		flow:        o.flowName,
 		trail:       o.trailName,
 		slug:        "junit",

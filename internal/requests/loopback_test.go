@@ -61,7 +61,7 @@ func TestHTTPRequestToLocalhostNeverLeavesTheMachine(t *testing.T) {
 	require.NoError(t, err)
 
 	start := time.Now()
-	_, err = client.Do(&RequestParams{Method: http.MethodGet, URL: "http://localhost:8001/api/v2/flows/acme", Token: "secret"})
+	_, err = client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: "http://localhost:8001/api/v2/flows/acme", Token: "secret"})
 
 	require.ErrorContains(t, err, "which is not on this machine")
 	require.Contains(t, err.Error(), "giving up after 1 attempt(s)")

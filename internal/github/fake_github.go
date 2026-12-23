@@ -1,6 +1,7 @@
 package github
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -34,7 +35,7 @@ func (f *FakeGitHubClient) ProviderAndLabel() (string, string) {
 // PREvidenceForCommitV1 mirrors the REST API: returns an error for commits
 // not present in PRsByCommit (matching the real GitHub V1 behaviour of
 // returning 422 for unknown commits).
-func (f *FakeGitHubClient) PREvidenceForCommitV1(commit string) ([]*types.PREvidence, error) {
+func (f *FakeGitHubClient) PREvidenceForCommitV1(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	if f.Err != nil {
 		return nil, f.Err
 	}
@@ -48,11 +49,11 @@ func (f *FakeGitHubClient) PREvidenceForCommitV1(commit string) ([]*types.PREvid
 // PREvidenceForCommitHybrid mirrors the hybrid strategy: tries V2 (PRsByCommit)
 // first; if empty, falls back through PRNumbersByCommit + PREvidenceByPRNumber.
 // Returns empty (no error) when the commit is not found in either map.
-func (f *FakeGitHubClient) PREvidenceForCommitHybrid(commit string) ([]*types.PREvidence, error) {
+func (f *FakeGitHubClient) PREvidenceForCommitHybrid(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	if f.Err != nil {
 		return nil, f.Err
 	}
-	prs, err := f.PREvidenceForCommitV2(commit)
+	prs, err := f.PREvidenceForCommitV2(ctx, commit)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +92,7 @@ func (f *FakeGitHubClient) PREvidenceByPRNumber(prNumber int) (*types.PREvidence
 // PREvidenceForCommitV2 mirrors the GraphQL API: returns empty with no error
 // for commits not present in PRsByCommit (matching the real GitHub V2 behaviour
 // of returning null for unknown commits).
-func (f *FakeGitHubClient) PREvidenceForCommitV2(commit string) ([]*types.PREvidence, error) {
+func (f *FakeGitHubClient) PREvidenceForCommitV2(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	if f.Err != nil {
 		return nil, f.Err
 	}

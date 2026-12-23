@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -34,7 +35,7 @@ type uploadResponse struct {
 // uploadAttachment mints an upload for the file at path, sends the file to the
 // landing bucket and returns the upload id the attestation attaches it by.
 // The file is hashed and sent from disk, never held in memory.
-func (s *attestationSubmitter) uploadAttachment(path string) (string, error) {
+func (s *attestationSubmitter) uploadAttachment(ctx context.Context, path string) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return "", err
@@ -51,7 +52,7 @@ func (s *attestationSubmitter) uploadAttachment(path string) (string, error) {
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}
-	uploadID, err := s.upload(filepath.Base(path), file, info.Size(), fmt.Sprintf("%x", hasher.Sum(nil)))
+	uploadID, err := s.upload(ctx, filepath.Base(path), file, info.Size(), fmt.Sprintf("%x", hasher.Sum(nil)))
 	if err != nil {
 		return "", fmt.Errorf("failed to upload attachment %s: %w", path, err)
 	}
@@ -60,8 +61,8 @@ func (s *attestationSubmitter) uploadAttachment(path string) (string, error) {
 
 // uploadBytes is uploadAttachment for evidence a command already holds in
 // memory, so the bytes it hashed are the bytes the bucket receives.
-func (s *attestationSubmitter) uploadBytes(evidence requests.FileBytes) (string, error) {
-	uploadID, err := s.upload(evidence.Name, bytes.NewReader(evidence.Data), int64(len(evidence.Data)),
+func (s *attestationSubmitter) uploadBytes(ctx context.Context, evidence requests.FileBytes) (string, error) {
+	uploadID, err := s.upload(ctx, evidence.Name, bytes.NewReader(evidence.Data), int64(len(evidence.Data)),
 		fmt.Sprintf("%x", sha256.Sum256(evidence.Data)))
 	if err != nil {
 		return "", fmt.Errorf("failed to upload attachment %s: %w", evidence.Name, err)
@@ -72,14 +73,15 @@ func (s *attestationSubmitter) uploadBytes(evidence requests.FileBytes) (string,
 // upload mints an upload for body and sends it to the landing bucket. The
 // server never carries the bytes: S3 checks them against the SHA-256 the
 // mint declared.
-func (s *attestationSubmitter) upload(name string, body io.ReadSeeker, size int64, sha256Hex string) (string, error) {
+func (s *attestationSubmitter) upload(ctx context.Context, name string, body io.ReadSeeker, size int64, sha256Hex string) (string, error) {
 	mintURL, err := url.JoinPath(s.host, "api/v2/attestations", s.org, "uploads")
 	if err != nil {
 		return "", err
 	}
 	resp, err := s.client.Do(&requests.RequestParams{
-		Method: http.MethodPost,
-		URL:    mintURL,
+		Context: ctx,
+		Method:  http.MethodPost,
+		URL:     mintURL,
 		Payload: uploadRequest{
 			Filename:  name,
 			SizeBytes: size,
@@ -106,6 +108,7 @@ func (s *attestationSubmitter) upload(name string, body io.ReadSeeker, size int6
 
 	s.logger.Debug("uploading %s (%d bytes) to %s", name, size, requests.RedactSecurityToken(minted.URL))
 	err = s.client.Upload(&requests.UploadParams{
+		Context: ctx,
 		Method:  minted.Method,
 		URL:     minted.URL,
 		Headers: minted.Headers,

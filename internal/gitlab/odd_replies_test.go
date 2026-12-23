@@ -1,6 +1,7 @@
 package gitlab
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -150,7 +151,7 @@ func oddRepliesServer(t *testing.T, replies map[string]string) *httptest.Server 
 
 func oddEvidence(t *testing.T, replies map[string]string) ([]*types.PREvidence, error) {
 	ts := oddRepliesServer(t, replies)
-	return newPaginationConfig(ts.URL).PREvidenceForCommitV2(oddCommit)
+	return newPaginationConfig(ts.URL).PREvidenceForCommitV2(context.Background(), oddCommit)
 }
 
 func TestOddReplies_BaselineGivesFullEvidence(t *testing.T) {
@@ -200,9 +201,13 @@ var listItemPath = regexp.MustCompile(`([A-Za-z_]*\[\d+\])$`)
 // emptied list gives no error; a null list item gives an error naming it.
 func TestOddReplies(t *testing.T) {
 	// `kosli assert pullrequest gitlab` calls V2 and `attest` calls Hybrid.
-	entryPoints := map[string]func(*GitlabConfig) func(string) ([]*types.PREvidence, error){
-		"V2":     func(c *GitlabConfig) func(string) ([]*types.PREvidence, error) { return c.PREvidenceForCommitV2 },
-		"Hybrid": func(c *GitlabConfig) func(string) ([]*types.PREvidence, error) { return c.PREvidenceForCommitHybrid },
+	entryPoints := map[string]func(*GitlabConfig) func(context.Context, string) ([]*types.PREvidence, error){
+		"V2": func(c *GitlabConfig) func(context.Context, string) ([]*types.PREvidence, error) {
+			return c.PREvidenceForCommitV2
+		},
+		"Hybrid": func(c *GitlabConfig) func(context.Context, string) ([]*types.PREvidence, error) {
+			return c.PREvidenceForCommitHybrid
+		},
 	}
 	for entry, fetchFor := range entryPoints {
 		for _, name := range oddReplyNames {
@@ -216,7 +221,7 @@ func TestOddReplies(t *testing.T) {
 					ts := oddRepliesServer(t, replies)
 					var fetchErr error
 					outcome := testHelpers.Outcome(func() error {
-						_, fetchErr = fetchFor(newPaginationConfig(ts.URL))(oddCommit)
+						_, fetchErr = fetchFor(newPaginationConfig(ts.URL))(context.Background(), oddCommit)
 						return fetchErr
 					})
 					require.NotContains(t, outcome, "panic")

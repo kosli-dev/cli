@@ -401,9 +401,10 @@ func withRecordingKosli(t *testing.T) *recordingKosli {
 
 func getEnvironments(g *GlobalOpts) error {
 	_, err := kosliClient.Do(&requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    g.Host + "/api/v2/environments/" + g.Org,
-		Token:  g.ApiToken,
+		Context: context.Background(),
+		Method:  http.MethodGet,
+		URL:     g.Host + "/api/v2/environments/" + g.Org,
+		Token:   g.ApiToken,
 	})
 	return err
 }
@@ -471,7 +472,7 @@ func TestAnEnvironmentAutoCreatedWithARejectedTokenKeepsTheAPIError(t *testing.T
 	kosliClient, err = requests.NewKosliClient("", 1, false, logger)
 	require.NoError(t, err)
 
-	err = createEnvironmentForSnapshot("prod", "K8S")
+	err = createEnvironmentForSnapshot(context.Background(), "prod", "K8S")
 	var apiErr *requests.APIError
 	require.ErrorAs(t, err, &apiErr, "so that a rejected stored login is recognised as one")
 	require.Equal(t, http.StatusUnauthorized, apiErr.StatusCode)

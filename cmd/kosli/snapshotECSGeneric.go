@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/kosli-dev/cli/internal/envreport"
@@ -20,9 +21,9 @@ func addGenericFlag(cmd *cobra.Command, generic *bool) {
 
 // runGeneric reports the ECS clusters and services the filters keep as a
 // version 1 report: a workload per service, an instance per task.
-func (o *snapshotECSOptions) runGeneric(args []string) error {
+func (o *snapshotECSOptions) runGeneric(ctx context.Context, args []string) error {
 	envName := args[0]
-	return newSnapshotReporter().reportGeneric(envName, "ECS", func() (any, string, error) {
+	return newSnapshotReporter().reportGeneric(ctx, envName, "ECS", func() (any, string, error) {
 		workloads, err := o.awsStaticCreds.GetEcsWorkloads(o.clustersFilter, o.serviceFilter, logger)
 		if err != nil {
 			return nil, "", err

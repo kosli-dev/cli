@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
@@ -11,7 +12,7 @@ func TestSnapshotReporterPutsAGenericReportToTheEnvironmentURL(t *testing.T) {
 	server, fake := newFakeSnapshotServer(t)
 	reporter, _, _ := newTestSnapshotReporter(t, server.URL, false)
 
-	err := reporter.reportGeneric("prod", "ECS", oneWorkload)
+	err := reporter.reportGeneric(context.Background(), "prod", "ECS", oneWorkload)
 
 	require.NoError(t, err)
 	require.Len(t, fake.recorded, 1)
@@ -25,7 +26,7 @@ func TestSnapshotReporterEnsuresTheEnvironmentBeforeAGenericReport(t *testing.T)
 	reporter, ensured, _ := newTestSnapshotReporter(t, server.URL, false)
 	var ensuredWhenCollecting []string
 
-	err := reporter.reportGeneric("prod", "ECS", func() (any, string, error) {
+	err := reporter.reportGeneric(context.Background(), "prod", "ECS", func() (any, string, error) {
 		ensuredWhenCollecting = append([]string{}, ensured.calls...)
 		return oneWorkload()
 	})
@@ -38,7 +39,7 @@ func TestSnapshotReporterLogsTheGenericReportedLine(t *testing.T) {
 	server, _ := newFakeSnapshotServer(t)
 	reporter, _, out := newTestSnapshotReporter(t, server.URL, false)
 
-	err := reporter.reportGeneric("prod", "ECS", oneWorkload)
+	err := reporter.reportGeneric(context.Background(), "prod", "ECS", oneWorkload)
 
 	require.NoError(t, err)
 	require.Equal(t, "[1] workloads were reported to environment prod\n", out.String())
@@ -48,7 +49,7 @@ func TestSnapshotReporterSendsNoGenericReportInDryRun(t *testing.T) {
 	server, fake := newFakeSnapshotServer(t)
 	reporter, _, out := newTestSnapshotReporter(t, server.URL, true)
 
-	err := reporter.reportGeneric("prod", "ECS", oneWorkload)
+	err := reporter.reportGeneric(context.Background(), "prod", "ECS", oneWorkload)
 
 	require.NoError(t, err)
 	require.Empty(t, fake.recorded)

@@ -1,6 +1,7 @@
 package github
 
 import (
+	"context"
 	"os"
 	"testing"
 
@@ -25,7 +26,7 @@ func runGitHubContractTests(t *testing.T, provider types.PRRetriever, commitWith
 	t.Helper()
 
 	t.Run("V2 returns PRs for commit with PRs", func(t *testing.T) {
-		prs, err := provider.PREvidenceForCommitV2(commitWithPR)
+		prs, err := provider.PREvidenceForCommitV2(context.Background(), commitWithPR)
 		require.NoError(t, err)
 		require.NotEmpty(t, prs)
 		require.NotEmpty(t, prs[0].URL, "URL should be present")
@@ -34,13 +35,13 @@ func runGitHubContractTests(t *testing.T, provider types.PRRetriever, commitWith
 	})
 
 	t.Run("V2 returns empty with no error for unknown commit", func(t *testing.T) {
-		prs, err := provider.PREvidenceForCommitV2(commitUnknown)
+		prs, err := provider.PREvidenceForCommitV2(context.Background(), commitUnknown)
 		require.NoError(t, err)
 		require.Empty(t, prs)
 	})
 
 	t.Run("V1 returns PRs for commit with PRs", func(t *testing.T) {
-		prs, err := provider.PREvidenceForCommitV1(commitWithPR)
+		prs, err := provider.PREvidenceForCommitV1(context.Background(), commitWithPR)
 		require.NoError(t, err)
 		require.NotEmpty(t, prs)
 		require.NotEmpty(t, prs[0].URL, "URL should be present")
@@ -49,12 +50,12 @@ func runGitHubContractTests(t *testing.T, provider types.PRRetriever, commitWith
 	})
 
 	t.Run("V1 returns error for unknown commit", func(t *testing.T) {
-		_, err := provider.PREvidenceForCommitV1(commitUnknown)
+		_, err := provider.PREvidenceForCommitV1(context.Background(), commitUnknown)
 		require.Error(t, err)
 	})
 
 	t.Run("Hybrid returns PRs for commit with PRs", func(t *testing.T) {
-		prs, err := provider.PREvidenceForCommitHybrid(commitWithPR)
+		prs, err := provider.PREvidenceForCommitHybrid(context.Background(), commitWithPR)
 		require.NoError(t, err)
 		require.NotEmpty(t, prs)
 		require.NotEmpty(t, prs[0].URL, "URL should be present")
@@ -117,14 +118,14 @@ func TestGitHubContract_Fake(t *testing.T) {
 	t.Run("V2 returns error when Err is injected", func(t *testing.T) {
 		client.Err = errInjected
 		defer func() { client.Err = nil }()
-		_, err := client.PREvidenceForCommitV2(commitWithPR)
+		_, err := client.PREvidenceForCommitV2(context.Background(), commitWithPR)
 		require.Error(t, err)
 	})
 
 	t.Run("V1 returns error when Err is injected", func(t *testing.T) {
 		client.Err = errInjected
 		defer func() { client.Err = nil }()
-		_, err := client.PREvidenceForCommitV1(commitWithPR)
+		_, err := client.PREvidenceForCommitV1(context.Background(), commitWithPR)
 		require.Error(t, err)
 	})
 
@@ -147,14 +148,14 @@ func TestGitHubContract_Fake(t *testing.T) {
 	}
 
 	t.Run("Hybrid returns PRs via fallback path when V2 returns empty", func(t *testing.T) {
-		prs, err := fallbackClient.PREvidenceForCommitHybrid(commitFallback)
+		prs, err := fallbackClient.PREvidenceForCommitHybrid(context.Background(), commitFallback)
 		require.NoError(t, err)
 		require.NotEmpty(t, prs)
 		require.Equal(t, fallbackPR.URL, prs[0].URL)
 	})
 
 	t.Run("Hybrid returns empty when commit has no PRs in either path", func(t *testing.T) {
-		prs, err := fallbackClient.PREvidenceForCommitHybrid("commit-with-no-prs")
+		prs, err := fallbackClient.PREvidenceForCommitHybrid(context.Background(), "commit-with-no-prs")
 		require.NoError(t, err)
 		require.Empty(t, prs)
 	})
@@ -162,7 +163,7 @@ func TestGitHubContract_Fake(t *testing.T) {
 	t.Run("Hybrid returns error when Err is injected", func(t *testing.T) {
 		client.Err = errInjected
 		defer func() { client.Err = nil }()
-		_, err := client.PREvidenceForCommitHybrid(commitWithPR)
+		_, err := client.PREvidenceForCommitHybrid(context.Background(), commitWithPR)
 		require.Error(t, err)
 	})
 }

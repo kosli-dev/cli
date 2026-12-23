@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"time"
@@ -101,7 +102,7 @@ func newSnapshotPathCmd(out io.Writer) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -120,8 +121,8 @@ func newSnapshotPathCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *snapshotPathOptions) run(args []string) error {
-	return o.runUntil(newSnapshotReporter(), args, interrupted)
+func (o *snapshotPathOptions) run(ctx context.Context, args []string) error {
+	return o.runUntil(ctx, newSnapshotReporter(), args, interrupted)
 }
 
 // runUntil is run through reporter; with --watch it watches until the channel
@@ -129,7 +130,7 @@ func (o *snapshotPathOptions) run(args []string) error {
 // reporter for a fake server and a stop channel it controls.
 // stopWhen is called only when watching, as listening for Ctrl+C turns off its
 // default exit.
-func (o *snapshotPathOptions) runUntil(reporter *snapshotReporter, args []string, stopWhen func() <-chan struct{}) error {
+func (o *snapshotPathOptions) runUntil(ctx context.Context, reporter *snapshotReporter, args []string, stopWhen func() <-chan struct{}) error {
 	envName := args[0]
 	reporter.newConnectionPerReport = o.watch
 	if err := validateWatchDebounce(o.watchDebounce); err != nil {
@@ -146,7 +147,7 @@ func (o *snapshotPathOptions) runUntil(reporter *snapshotReporter, args []string
 		},
 	}
 
-	report := pathsReport(reporter, envName, o.generic)
+	report := pathsReport(ctx, reporter, envName, o.generic)
 	if o.watch {
 		return watchPaths(watchedPaths{spec: ps}, nil, stopWhen(), report, defaultWatchTiming(o.watchDebounce))
 	}
@@ -156,15 +157,15 @@ func (o *snapshotPathOptions) runUntil(reporter *snapshotReporter, args []string
 
 // pathsReport is a report of a spec's named paths to envName: a version 1
 // report when generic, otherwise a server environment report.
-func pathsReport(reporter *snapshotReporter, envName string, generic bool) func(*server.PathsSpec) error {
+func pathsReport(ctx context.Context, reporter *snapshotReporter, envName string, generic bool) func(*server.PathsSpec) error {
 	if generic {
-		return func(ps *server.PathsSpec) error { return reportArtifactsGeneric(reporter, ps, envName) }
+		return func(ps *server.PathsSpec) error { return reportArtifactsGeneric(ctx, reporter, ps, envName) }
 	}
-	return func(ps *server.PathsSpec) error { return reportArtifacts(reporter, ps, envName) }
+	return func(ps *server.PathsSpec) error { return reportArtifacts(ctx, reporter, ps, envName) }
 }
 
-func reportArtifacts(reporter *snapshotReporter, ps *server.PathsSpec, envName string) error {
-	return reporter.report(envName, "server", func() (any, string, error) {
+func reportArtifacts(ctx context.Context, reporter *snapshotReporter, ps *server.PathsSpec, envName string) error {
+	return reporter.report(ctx, envName, "server", func() (any, string, error) {
 		artifacts, err := server.CreatePathsArtifactsData(ps, logger)
 		if err != nil {
 			return nil, "", err

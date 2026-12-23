@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -71,7 +72,7 @@ func newDeleteApiKeyCmd(out io.Writer) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(cmd.InOrStdin(), args)
+			return o.run(cmd.Context(), cmd.InOrStdin(), args)
 		},
 	}
 
@@ -87,7 +88,7 @@ func newDeleteApiKeyCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *deleteApiKeyOptions) run(in io.Reader, args []string) error {
+func (o *deleteApiKeyOptions) run(ctx context.Context, in io.Reader, args []string) error {
 	if !o.assumeYes && !global.DryRun {
 		confirmed, err := confirmApiKeyDeletion(args, o.owner, in)
 		if err != nil {
@@ -115,10 +116,11 @@ func (o *deleteApiKeyOptions) run(in io.Reader, args []string) error {
 		}
 
 		reqParams := &requests.RequestParams{
-			Method: http.MethodDelete,
-			URL:    url,
-			DryRun: global.DryRun,
-			Token:  global.ApiToken,
+			Context: ctx,
+			Method:  http.MethodDelete,
+			URL:     url,
+			DryRun:  global.DryRun,
+			Token:   global.ApiToken,
 		}
 		if _, err := kosliClient.Do(reqParams); err != nil {
 			reportAlreadyDeleted(i)

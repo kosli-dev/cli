@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -97,7 +98,7 @@ func newListReposCmd(out io.Writer) *cobra.Command {
 			return o.validate(cmd)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out)
+			return o.run(cmd.Context(), out)
 		},
 	}
 
@@ -113,7 +114,7 @@ func newListReposCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *listReposOptions) run(out io.Writer) error {
+func (o *listReposOptions) run(ctx context.Context, out io.Writer) error {
 	params := neturl.Values{}
 	params.Set("page", fmt.Sprintf("%d", o.pageNumber))
 	params.Set("per_page", fmt.Sprintf("%d", o.pageLimit))
@@ -142,9 +143,10 @@ func (o *listReposOptions) run(out io.Writer) error {
 	reqURL := base + "?" + params.Encode()
 
 	reqParams := &requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    reqURL,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     reqURL,
+		Token:   global.ApiToken,
 	}
 	response, err := kosliClient.Do(reqParams)
 	if err != nil {

@@ -128,7 +128,7 @@ func newPublishRegoPolicyCmd(out io.Writer) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out, args[0])
+			return o.run(cmd.Context(), out, args[0])
 		},
 	}
 
@@ -148,7 +148,7 @@ func newPublishRegoPolicyCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *publishRegoPolicyOptions) run(out io.Writer, identifier string) error {
+func (o *publishRegoPolicyOptions) run(ctx context.Context, out io.Writer, identifier string) error {
 	// Checked before publishing, so a bad format cannot fail a command whose version is stored.
 	printVersion, known := regoPolicyPrinters[o.output]
 	if !known {
@@ -170,7 +170,7 @@ func (o *publishRegoPolicyOptions) run(out io.Writer, identifier string) error {
 	}
 
 	client := regopolicies.NewClient(kosliClient, global.Host, global.ApiToken, global.DryRun)
-	published, err := client.Publish(global.Org, regopolicies.PublishRequest{
+	published, err := client.Publish(ctx, global.Org, regopolicies.PublishRequest{
 		Identifier:  identifier,
 		Name:        o.name,
 		Description: o.description,

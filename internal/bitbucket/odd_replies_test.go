@@ -1,6 +1,7 @@
 package bitbucket
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -197,9 +198,9 @@ func runOddRepliesWithStatus(t *testing.T, version int, replies map[string]strin
 		},
 	}
 	if version == 1 {
-		return c.PREvidenceForCommitV1(oddCommit)
+		return c.PREvidenceForCommitV1(context.Background(), oddCommit)
 	}
-	return c.PREvidenceForCommitV2(oddCommit)
+	return c.PREvidenceForCommitV2(context.Background(), oddCommit)
 }
 
 func TestOddReplies_BaselineGivesFullEvidenceV1(t *testing.T) {

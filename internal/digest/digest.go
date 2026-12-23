@@ -500,13 +500,14 @@ func extractImageDigestFromRepoDigest(imageID string, repoDigests []string) (str
 }
 
 // requestManifestFromRegistry makes an API request to a remote registry to get image manifest
-func requestManifestFromRegistry(client *requests.Client, registryEndPoint, imageName, imageTag, registryToken string,
+func requestManifestFromRegistry(ctx context.Context, client *requests.Client, registryEndPoint, imageName, imageTag, registryToken string,
 	dockerHeaders map[string]string) (*requests.HTTPResponse, error) {
 	url, err := url.JoinPath(registryEndPoint, imageName, "manifests", imageTag)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build registry URL: %v", err)
 	}
 	reqParams := &requests.RequestParams{
+		Context:           ctx,
 		Method:            http.MethodGet,
 		URL:               url,
 		Token:             registryToken,
@@ -530,7 +531,7 @@ func requestManifestFromRegistry(client *requests.Client, registryEndPoint, imag
 // Callers pass a reusable *requests.Client so a single connection pool can
 // be reused across many manifest lookups (e.g. when resolving digests for
 // every artifact in a Cloud Run snapshot).
-func RemoteDockerImageSha256(client *requests.Client, imageName, imageTag, registryEndPoint, registryToken string) (string, error) {
+func RemoteDockerImageSha256(ctx context.Context, client *requests.Client, imageName, imageTag, registryEndPoint, registryToken string) (string, error) {
 	acceptHeader := strings.Join([]string{
 		"application/vnd.docker.distribution.manifest.list.v2+json",
 		"application/vnd.docker.distribution.manifest.v2+json",
@@ -538,7 +539,7 @@ func RemoteDockerImageSha256(client *requests.Client, imageName, imageTag, regis
 		"application/vnd.oci.image.manifest.v1+json",
 	}, ", ")
 
-	res, err := requestManifestFromRegistry(client, registryEndPoint, imageName, imageTag, registryToken,
+	res, err := requestManifestFromRegistry(ctx, client, registryEndPoint, imageName, imageTag, registryToken,
 		map[string]string{"Accept": acceptHeader})
 	if err != nil {
 		return "", err

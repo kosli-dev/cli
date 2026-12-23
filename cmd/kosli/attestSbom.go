@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -185,7 +186,7 @@ func newAttestSbomCmd(out io.Writer) *cobra.Command {
 		},
 
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -205,7 +206,7 @@ func newAttestSbomCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *attestSbomOptions) run(args []string) error {
+func (o *attestSbomOptions) run(ctx context.Context, args []string) error {
 	err := o.CommonAttestationOptions.run(args, o.payload.CommonAttestationPayload)
 	if err != nil {
 		return err
@@ -216,7 +217,7 @@ func (o *attestSbomOptions) run(args []string) error {
 		return err
 	}
 
-	return newAttestationSubmitter().submit(attestationSubmission{
+	return newAttestationSubmitter().submit(ctx, attestationSubmission{
 		flow:  o.flowName,
 		trail: o.trailName,
 		// The slug is the attestation family, not the type. The server tells

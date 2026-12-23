@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/url"
@@ -50,7 +51,7 @@ func newUpdateServiceAccountCmd(out io.Writer) *cobra.Command {
 			return RequireAtLeastOneOfFlags(cmd, []string{"description", "privilege"})
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(cmd, args)
+			return o.run(cmd.Context(), cmd, args)
 		},
 	}
 
@@ -61,7 +62,7 @@ func newUpdateServiceAccountCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *updateServiceAccountOptions) run(cmd *cobra.Command, args []string) error {
+func (o *updateServiceAccountOptions) run(ctx context.Context, cmd *cobra.Command, args []string) error {
 	url, err := url.JoinPath(global.Host, "api/v2/service-accounts", global.Org, args[0])
 	if err != nil {
 		return err
@@ -79,6 +80,7 @@ func (o *updateServiceAccountOptions) run(cmd *cobra.Command, args []string) err
 	}
 
 	reqParams := &requests.RequestParams{
+		Context: ctx,
 		Method:  http.MethodPatch,
 		URL:     url,
 		Payload: payload,

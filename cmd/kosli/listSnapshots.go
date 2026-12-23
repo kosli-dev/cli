@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -77,7 +78,7 @@ func newListSnapshotsCmd(out io.Writer) *cobra.Command {
 			return o.validate(cmd)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out, args)
+			return o.run(cmd.Context(), out, args)
 		},
 	}
 
@@ -88,13 +89,13 @@ func newListSnapshotsCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *listSnapshotsOptions) run(out io.Writer, args []string) error {
+func (o *listSnapshotsOptions) run(ctx context.Context, out io.Writer, args []string) error {
 	envName := args[0]
-	return o.getSnapshotsList(out, envName, o.interval)
+	return o.getSnapshotsList(ctx, out, envName, o.interval)
 
 }
 
-func (o *listSnapshotsOptions) getSnapshotsList(out io.Writer, envName, interval string) error {
+func (o *listSnapshotsOptions) getSnapshotsList(ctx context.Context, out io.Writer, envName, interval string) error {
 	base, err := url.JoinPath(global.Host, "api/v2/snapshots", global.Org, envName)
 	if err != nil {
 		return err
@@ -107,9 +108,10 @@ func (o *listSnapshotsOptions) getSnapshotsList(out io.Writer, envName, interval
 	reqURL := base + "?" + params.Encode()
 
 	reqParams := &requests.RequestParams{
-		Method: http.MethodGet,
-		URL:    reqURL,
-		Token:  global.ApiToken,
+		Context: ctx,
+		Method:  http.MethodGet,
+		URL:     reqURL,
+		Token:   global.ApiToken,
 	}
 	response, err := kosliClient.Do(reqParams)
 	if err != nil {

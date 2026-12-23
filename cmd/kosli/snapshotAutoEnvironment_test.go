@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"testing"
@@ -60,7 +61,7 @@ func (suite *SnapshotAutoEnvironmentTestSuite) createLogicalEnv(name string, inc
 			IncludedEnvironments: included,
 		},
 	}
-	require.NoError(suite.T(), o.run([]string{name}), "logical env should be created without error")
+	require.NoError(suite.T(), o.run(context.Background(), []string{name}), "logical env should be created without error")
 }
 
 func (suite *SnapshotAutoEnvironmentTestSuite) TestSnapshotAutoEnvironment() {

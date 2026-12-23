@@ -78,7 +78,7 @@ func (c *AzureConfig) ProviderAndLabel() (string, string) {
 }
 
 // This is the old implementation, it will be removed after the PR payload is enhanced for Azure
-func (c *AzureConfig) PREvidenceForCommitV1(commit string) ([]*types.PREvidence, error) {
+func (c *AzureConfig) PREvidenceForCommitV1(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
 	prs, err := c.PullRequestsForCommit(commit)
 	if err != nil {
@@ -94,12 +94,12 @@ func (c *AzureConfig) PREvidenceForCommitV1(commit string) ([]*types.PREvidence,
 	return pullRequestsEvidence, nil
 }
 
-func (c *AzureConfig) PREvidenceForCommitHybrid(commit string) ([]*types.PREvidence, error) {
-	return c.PREvidenceForCommitV2(commit)
+func (c *AzureConfig) PREvidenceForCommitHybrid(ctx context.Context, commit string) ([]*types.PREvidence, error) {
+	return c.PREvidenceForCommitV2(ctx, commit)
 }
 
 // This is the new implementation, it will be used for Azure
-func (c *AzureConfig) PREvidenceForCommitV2(commit string) ([]*types.PREvidence, error) {
+func (c *AzureConfig) PREvidenceForCommitV2(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
 	prs, err := c.PullRequestsForCommit(commit)
 	if err != nil {

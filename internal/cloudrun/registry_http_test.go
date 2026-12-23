@@ -1,6 +1,7 @@
 package cloudrun
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -64,7 +65,7 @@ func TestLatestTag_EscapesNestedImagePath(t *testing.T) {
 	}}
 	r := &gcpArtifactRegistryTagResolver{tokens: staticToken(), client: newFakeRegistryClient(t, registry), log: newDiscardLogger(t)}
 
-	tag, err := r.LatestTag("europe-west1-docker.pkg.dev/proj/repo/parent/child/img@sha256:" + testHex)
+	tag, err := r.LatestTag(context.Background(), "europe-west1-docker.pkg.dev/proj/repo/parent/child/img@sha256:"+testHex)
 
 	require.NoError(t, err)
 	require.Equal(t, "v1", tag)
@@ -107,7 +108,7 @@ func TestResolve_ReadsDigestFromArtifactRegistryTag(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			registry := &fakeRegistry{responses: map[string]fakeResponse{c.tag: tagResponse(c.tag)}}
 
-			hex, err := newTestDigestResolver(t, registry).Resolve(c.image)
+			hex, err := newTestDigestResolver(t, registry).Resolve(context.Background(), c.image)
 
 			require.NoError(t, err)
 			require.Equal(t, testHex, hex)
@@ -136,7 +137,7 @@ func TestResolve_FallsBackToManifestRead(t *testing.T) {
 				manifest: manifestResponse(),
 			}}
 
-			hex, err := newTestDigestResolver(t, registry).Resolve(image)
+			hex, err := newTestDigestResolver(t, registry).Resolve(context.Background(), image)
 
 			require.NoError(t, err)
 			require.Equal(t, testHex, hex)
@@ -149,7 +150,7 @@ func TestResolve_HostOutsideArtifactRegistryAPIReadsManifest(t *testing.T) {
 	const manifest = "docker.pkg.dev/v2/proj/repo/img/manifests/v1"
 	registry := &fakeRegistry{responses: map[string]fakeResponse{manifest: manifestResponse()}}
 
-	hex, err := newTestDigestResolver(t, registry).Resolve("docker.pkg.dev/proj/repo/img:v1")
+	hex, err := newTestDigestResolver(t, registry).Resolve(context.Background(), "docker.pkg.dev/proj/repo/img:v1")
 
 	require.NoError(t, err)
 	require.Equal(t, testHex, hex)
@@ -159,7 +160,7 @@ func TestResolve_HostOutsideArtifactRegistryAPIReadsManifest(t *testing.T) {
 func TestResolve_BothLookupsFail(t *testing.T) {
 	registry := &fakeRegistry{}
 
-	_, err := newTestDigestResolver(t, registry).Resolve("europe-west1-docker.pkg.dev/proj/repo/img:v1")
+	_, err := newTestDigestResolver(t, registry).Resolve(context.Background(), "europe-west1-docker.pkg.dev/proj/repo/img:v1")
 
 	require.Error(t, err)
 	require.Len(t, registry.requested, 2)
@@ -168,7 +169,7 @@ func TestResolve_BothLookupsFail(t *testing.T) {
 func TestResolve_NonGCPRegistrySendsNoRequest(t *testing.T) {
 	registry := &fakeRegistry{}
 
-	_, err := newTestDigestResolver(t, registry).Resolve("docker.io/library/nginx:1.27")
+	_, err := newTestDigestResolver(t, registry).Resolve(context.Background(), "docker.io/library/nginx:1.27")
 
 	require.ErrorIs(t, err, errNonGCPRegistry)
 	require.Empty(t, registry.requested)
@@ -182,7 +183,7 @@ func TestLatestTag_GCRHost(t *testing.T) {
 	}}
 	r := &gcpArtifactRegistryTagResolver{tokens: staticToken(), client: newFakeRegistryClient(t, registry), log: newDiscardLogger(t)}
 
-	tag, err := r.LatestTag("eu.gcr.io/proj/team/img@sha256:" + testHex)
+	tag, err := r.LatestTag(context.Background(), "eu.gcr.io/proj/team/img@sha256:"+testHex)
 
 	require.NoError(t, err)
 	require.Equal(t, "v1", tag)
@@ -196,7 +197,7 @@ func TestLatestTag_PlainImagePathIsSentUnescaped(t *testing.T) {
 	}}
 	r := &gcpArtifactRegistryTagResolver{tokens: staticToken(), client: newFakeRegistryClient(t, registry), log: newDiscardLogger(t)}
 
-	tag, err := r.LatestTag("europe-west1-docker.pkg.dev/proj/repo/hello-world_v2.app@sha256:" + testHex)
+	tag, err := r.LatestTag(context.Background(), "europe-west1-docker.pkg.dev/proj/repo/hello-world_v2.app@sha256:"+testHex)
 
 	require.NoError(t, err)
 	require.Equal(t, "v1", tag)
@@ -206,7 +207,7 @@ func TestLatestTag_NonGCPRegistrySendsNoRequest(t *testing.T) {
 	registry := &fakeRegistry{}
 	r := &gcpArtifactRegistryTagResolver{tokens: staticToken(), client: newFakeRegistryClient(t, registry), log: newDiscardLogger(t)}
 
-	_, err := r.LatestTag("docker.io/library/nginx@sha256:" + testHex)
+	_, err := r.LatestTag(context.Background(), "docker.io/library/nginx@sha256:"+testHex)
 
 	require.Error(t, err)
 	require.Empty(t, registry.requested)

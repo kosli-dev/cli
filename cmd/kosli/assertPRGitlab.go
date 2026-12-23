@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -39,7 +40,7 @@ func newAssertPullRequestGitlabCmd(out io.Writer) *cobra.Command {
 		Example: assertPRGitlabExample,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args)
+			return o.run(cmd.Context(), args)
 		},
 	}
 
@@ -58,8 +59,8 @@ func newAssertPullRequestGitlabCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *assertPullRequestGitlabOptions) run(args []string) error {
-	pullRequestsEvidence, err := o.gitlabConfig.PREvidenceForCommitV2(o.commit)
+func (o *assertPullRequestGitlabOptions) run(ctx context.Context, args []string) error {
+	pullRequestsEvidence, err := o.gitlabConfig.PREvidenceForCommitV2(ctx, o.commit)
 	if err != nil {
 		return err
 	}
