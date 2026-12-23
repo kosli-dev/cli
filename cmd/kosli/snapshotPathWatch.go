@@ -1,17 +1,16 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/kosli-dev/cli/internal/digest"
@@ -23,21 +22,6 @@ const defaultWatchDebounce = 2 * time.Second
 
 // watchMaxDelayDebounces is how many debounces a change waits at most.
 const watchMaxDelayDebounces = 10
-
-// interrupted is a channel closed on the first Ctrl+C or SIGTERM, which is what
-// a process supervisor sends to stop a service. A second signal ends the
-// process, for when it is slow to stop.
-func interrupted() <-chan struct{} {
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	stop := make(chan struct{})
-	go func() {
-		<-signals
-		signal.Stop(signals)
-		close(stop)
-	}()
-	return stop
-}
 
 // watchTiming is when a watch reports.
 type watchTiming struct {
@@ -132,22 +116,16 @@ type pathsSource struct {
 	load func() (watchedPaths, error)
 }
 
-// watchPaths calls report once, and then after each change that can alter the
-// fingerprint of one of the artifacts of paths, until stop is closed.
+// watchPaths calls report once, and then after each change that can alter what
+// is reported, until ctx is cancelled: a change to an artifact's fingerprint, a
+// path that now leads somewhere else, or, with a source, a change to which
+// artifacts its file and patterns name. The watch runs before the first
+// report, so a change made during that report is not missed.
 //
-// At the start, the watch is running before the first report reads the paths,
-// so a change made while that report is sent is reported after it. With a
-// source, the paths are loaded again before that report, as they were loaded
-// before the watch could see them change. A first report that fails is
-// returned. When the watch cannot be set up, the paths are reported once and
-// the watch's error is returned.
-//
-// After that, a path that leads somewhere else, because a symlink on it was
-// pointed at another target, is such a change, and its new target is watched
-// from then on. With a source, a change to its file or to what its patterns
-// match is one too: the paths are loaded again, and report is from then on
-// called with what they name.
-func watchPaths(paths watchedPaths, source *pathsSource, stop <-chan struct{}, report func(*server.PathsSpec) error, timing watchTiming) error {
+// Cancelling ctx is how a watch is stopped, so it then returns nil, also when
+// that cut a report short. It returns an error when the first report fails,
+// and, after reporting once, when the watch cannot be set up.
+func watchPaths(ctx context.Context, paths watchedPaths, source *pathsSource, report func(*server.PathsSpec) error, timing watchTiming) error {
 	start := func(paths watchedPaths) (*pathsWatch, error) {
 		watch, err := startPathsWatch(specArtifacts(paths.spec))
 		if err != nil {
@@ -206,9 +184,12 @@ func watchPaths(paths watchedPaths, source *pathsSource, stop <-chan struct{}, r
 		}
 	}
 	if err := report(paths.spec); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
 		return err
 	}
-	return watch.run(stop, func() error { return report(paths.spec) }, timing)
+	return watch.run(ctx, func() error { return report(paths.spec) }, timing)
 }
 
 // watchedArtifact is an artifact as the watch compares changes against it.
@@ -545,10 +526,10 @@ func (w *pathsWatch) affectsFingerprint(path string) bool {
 }
 
 // run calls report once the paths have been unchanged for timing.debounce after
-// a change that can alter what is reported, until stop is closed. A change to
+// a change that can alter what is reported, until ctx is cancelled. A change to
 // the paths file reloads it first. A report that fails is called again after
 // the next change or after timing.retry's wait, whichever comes first.
-func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watchTiming) error {
+func (w *pathsWatch) run(ctx context.Context, report func() error, timing watchTiming) error {
 	watched := func() string { return strings.Join(w.paths, ", ") }
 	logger.Info("watching for file changes in [%s]. Press Ctrl+C to exit...", watched())
 
@@ -562,6 +543,10 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 	failures := 0
 	tryReport := func() {
 		if err := report(); err != nil {
+			// Cut short by the stop, which the loop below acts on.
+			if ctx.Err() != nil {
+				return
+			}
 			failures++
 			wait := timing.retry.wait(failures)
 			retryDue = time.After(wait)
@@ -665,7 +650,7 @@ func (w *pathsWatch) run(stop <-chan struct{}, report func() error, timing watch
 		case <-retryDue:
 			logger.Info("trying the failed report again")
 			tryReport()
-		case <-stop:
+		case <-ctx.Done():
 			logger.Info("\nstopping file watcher for [%s] ...", watched())
 			return nil
 		}

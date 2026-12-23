@@ -122,15 +122,13 @@ func newSnapshotPathCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *snapshotPathOptions) run(ctx context.Context, args []string) error {
-	return o.runUntil(ctx, newSnapshotReporter(), args, interrupted)
+	return o.runWith(ctx, newSnapshotReporter(), args)
 }
 
-// runUntil is run through reporter; with --watch it watches until the channel
-// stopWhen makes is closed. It is separate from run so a test can pass a
-// reporter for a fake server and a stop channel it controls.
-// stopWhen is called only when watching, as listening for Ctrl+C turns off its
-// default exit.
-func (o *snapshotPathOptions) runUntil(ctx context.Context, reporter *snapshotReporter, args []string, stopWhen func() <-chan struct{}) error {
+// runWith is run through reporter; with --watch it watches until ctx is
+// cancelled. It is separate from run so a test can pass a reporter for a fake
+// server.
+func (o *snapshotPathOptions) runWith(ctx context.Context, reporter *snapshotReporter, args []string) error {
 	envName := args[0]
 	reporter.newConnectionPerReport = o.watch
 	if err := validateWatchDebounce(o.watchDebounce); err != nil {
@@ -149,7 +147,7 @@ func (o *snapshotPathOptions) runUntil(ctx context.Context, reporter *snapshotRe
 
 	report := pathsReport(ctx, reporter, envName, o.generic)
 	if o.watch {
-		return watchPaths(watchedPaths{spec: ps}, nil, stopWhen(), report, defaultWatchTiming(o.watchDebounce))
+		return watchPaths(ctx, watchedPaths{spec: ps}, nil, report, defaultWatchTiming(o.watchDebounce))
 	}
 
 	return report(ps)
