@@ -1083,7 +1083,7 @@ func (suite *DigestTestSuite) TestDockerImageSha256() {
 	} {
 		suite.Run(t.name, func() {
 			if t.pullImage {
-				err := docker.PullDockerImage(t.imageName)
+				err := docker.PullDockerImage(context.Background(), t.imageName)
 				require.NoErrorf(suite.T(), err, "TestDockerImageSha256: test image should be pullable")
 			}
 			actual, err := DockerImageSha256(t.imageName)
@@ -1141,14 +1141,14 @@ func (suite *DigestTestSuite) TestRemoteDockerImageSha256() {
 	} {
 		suite.Run(t.name, func() {
 			if t.pullImage {
-				err := docker.PullDockerImage(t.imageName)
+				err := docker.PullDockerImage(context.Background(), t.imageName)
 				require.NoErrorf(suite.T(), err, "TestRemoteDockerImageSha256: test image should be pullable")
 
 				localImage := fmt.Sprintf("localhost:5001/%s:%s", t.localImageName, t.localImageTag)
-				err = docker.TagDockerImage(t.imageName, localImage)
+				err = docker.TagDockerImage(context.Background(), t.imageName, localImage)
 				require.NoErrorf(suite.T(), err, "TestRemoteDockerImageSha256: test image should be taggable")
 
-				err = docker.PushDockerImage(localImage)
+				err = docker.PushDockerImage(context.Background(), localImage)
 				require.NoErrorf(suite.T(), err, "TestRemoteDockerImageSha256: test image should be pushable")
 			}
 			client, clientErr := requests.NewKosliClient("", 1, false, logger.NewStandardLogger())
