@@ -53,8 +53,8 @@ func TestSnapshotLambdaAndS3CallAWSWithTheCommandsContext(t *testing.T) {
 	}
 }
 
-// snapshot ecs has no fake client, so it is run with a context that is
-// already cancelled, which the AWS client refuses before it sends anything.
+// snapshot ecs is run on the real AWS client, with a context that is already
+// cancelled, which that client refuses before it sends anything.
 func TestSnapshotECSCancelledFailsBeforeAnythingIsSent(t *testing.T) {
 	for name, args := range map[string][]string{
 		"typed":   {"snapshot", "ecs", "prod"},

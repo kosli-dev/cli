@@ -566,7 +566,7 @@ func (suite *AWSTestSuite) TestCompilePathRegex() {
 	}
 }
 
-func (suite *AWSTestSuite) TestGetEcsTasksData() {
+func (suite *AWSTestSuite) TestGetEcsReports() {
 	for _, t := range []struct {
 		name                 string
 		requireEnvVars       bool // indicates that a test case needs real credentials from env vars
@@ -698,11 +698,11 @@ func (suite *AWSTestSuite) TestGetEcsTasksData() {
 			if t.serviceFilter == nil {
 				t.serviceFilter = new(filters.ResourceFilterOptions)
 			}
-			data, err := t.creds.GetEcsTasksData(context.Background(), t.clusterFilter, t.serviceFilter, logger.NewStandardLogger())
+			reports, err := t.creds.GetEcsReports(context.Background(), t.clusterFilter, t.serviceFilter, logger.NewStandardLogger())
 			require.False(suite.T(), (err != nil) != t.wantErr,
-				"GetEcsTasksData(context.Background()) error = %v, wantErr %v", err, t.wantErr)
+				"GetEcsReports(context.Background()) error = %v, wantErr %v", err, t.wantErr)
 			if !t.wantErr {
-				require.GreaterOrEqual(suite.T(), len(data), t.minNumberOfArtifacts)
+				require.GreaterOrEqual(suite.T(), len(reports.TasksData), t.minNumberOfArtifacts)
 			}
 		})
 	}

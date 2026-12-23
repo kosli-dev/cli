@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/kosli-dev/cli/internal/aws"
+	"github.com/kosli-dev/cli/internal/envreport"
 	"github.com/kosli-dev/cli/internal/filters"
 	"github.com/spf13/cobra"
 )
@@ -201,12 +202,15 @@ func (o *snapshotECSOptions) run(ctx context.Context, args []string) error {
 		return o.runGeneric(ctx, args)
 	}
 	envName := args[0]
-	return newSnapshotReporter().report(ctx, envName, "ECS", func() (any, string, error) {
-		tasksData, err := o.awsStaticCreds.GetEcsTasksData(ctx, o.clustersFilter, o.serviceFilter, logger)
+	return newSnapshotReporter().reportGenericOrTyped(ctx, envName, "ECS", func() (snapshotReports, error) {
+		reports, err := o.awsStaticCreds.GetEcsReports(ctx, o.clustersFilter, o.serviceFilter, logger)
 		if err != nil {
-			return nil, "", err
+			return snapshotReports{}, err
 		}
-		reported := fmt.Sprintf("[%d] containers were reported to environment %s", len(tasksData), envName)
-		return &aws.EcsEnvRequest{Artifacts: tasksData}, reported, nil
+		return snapshotReports{
+			generic:  envreport.FullReport(reports.Workloads),
+			typed:    &aws.EcsEnvRequest{Artifacts: reports.TasksData},
+			reported: fmt.Sprintf("[%d] containers were reported to environment %s", len(reports.TasksData), envName),
+		}, nil
 	})
 }
