@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -110,7 +111,7 @@ func TestMultiHostSendsNothingWhenOneHostIsInsecure(t *testing.T) {
 	defer func(original []string) { os.Args = original }(os.Args)
 	os.Args = args
 
-	_, _, err := runMultiHost(args)
+	_, _, err := runMultiHost(context.Background(), args)
 
 	require.ErrorContains(t, err, "[http://other.example]\n[kosli list flows cli-version="+version.GetVersion()+"] host [http://other.example] must start with https://")
 	require.Zero(t, requests.Load())
@@ -130,7 +131,7 @@ func TestMultiHostSendsNothingWhenAnHTTPHostMeetsAProxy(t *testing.T) {
 	defer func(original []string) { os.Args = original }(os.Args)
 	os.Args = args
 
-	_, _, err := runMultiHost(args)
+	_, _, err := runMultiHost(context.Background(), args)
 
 	require.ErrorContains(t, err, "cannot be combined with --http-proxy")
 	require.Zero(t, requests.Load())

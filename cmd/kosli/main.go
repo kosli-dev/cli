@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -28,26 +29,42 @@ func init() {
 }
 
 func main() {
-	var err error
+	ctx := interruptContext()
+	exitFor(ctx, runCommandLine(ctx, os.Args))
+}
+
+// runCommandLine runs the command line in args, once or once per host.
+func runCommandLine(ctx context.Context, args []string) error {
 	if getMultiOpts().runsPerHost() {
-		var output, errOutput string
-		output, errOutput, err = runMultiHost(os.Args)
+		output, errOutput, err := runMultiHost(ctx, args)
 		_, _ = fmt.Fprint(logger.ErrOut, errOutput)
 		fmt.Print(output)
-	} else {
-		var cmd *cobra.Command
-		cmd, err = newRootCmd(logger.Out, logger.ErrOut, os.Args[1:])
-		if err == nil {
-			err = innerMain(cmd, os.Args)
-		}
+		return err
 	}
+	cmd, err := newRootCmd(logger.Out, logger.ErrOut, args[1:])
+	if err != nil {
+		return err
+	}
+	return innerMain(ctx, cmd, args)
+}
+
+// exitFor ends the process when the command failed, with the exit code its error
+// and ctx call for. It returns when err is nil, so that main exits 0.
+func exitFor(ctx context.Context, err error) {
 	if code, ok := buildExitCode(err); ok {
 		_, _ = fmt.Fprintf(logger.ErrOut, "Error: %s\n", err)
 		os.Exit(code)
 	}
-	if err != nil {
-		logger.Error("%s", err.Error())
+	if err == nil {
+		return
 	}
+	// Read from the context, not from err: an error passed up through retries
+	// and %v wraps cannot be relied on to still match context.Canceled.
+	if sig, ok := interruptSignal(ctx); ok {
+		_, _ = fmt.Fprintf(logger.ErrOut, "Error: %s: %s\n", context.Cause(ctx), err)
+		os.Exit(interruptExitCode(sig))
+	}
+	logger.Error("%s", err.Error())
 }
 
 // buildFailedError reports a build command that failed or did not produce its
@@ -170,7 +187,7 @@ func findUnknownCommand(args []string) error {
 // innerMain runs cmd against args (args[0] being the program name) and turns
 // the outcome into the process-level error, printing the update notice on the
 // --version path and reporting errors in the friendliest available form.
-func innerMain(cmd *cobra.Command, args []string) error {
+func innerMain(ctx context.Context, cmd *cobra.Command, args []string) error {
 	if len(args) > 1 {
 		normalized := normalizeBoolFlagArgs(cmd, args[1:])
 		cmd.SetArgs(normalized)
@@ -186,7 +203,7 @@ func innerMain(cmd *cobra.Command, args []string) error {
 			return err
 		}
 	}
-	executedCmd, err := cmd.ExecuteC()
+	executedCmd, err := cmd.ExecuteContextC(ctx)
 	if err == nil {
 		// Cobra handles --version internally and bypasses all hooks, so we print
 		// the update notice here after the fact.
@@ -243,6 +260,10 @@ func innerMain(cmd *cobra.Command, args []string) error {
 	err = storedLoginRejected(err)
 	// --dry-run tolerates Kosli errors, but a failed build must never exit 0.
 	if _, ok := buildExitCode(err); ok {
+		return enrichError(executedCmd, err)
+	}
+	// Before the dry-run handling, so that an interrupt never exits 0.
+	if _, interrupted := interruptSignal(ctx); interrupted {
 		return enrichError(executedCmd, err)
 	}
 	if global.DryRun {

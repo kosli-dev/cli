@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -73,7 +74,7 @@ func (suite *RootCommandTestSuite) TestInnerMainPreservesGlobalAfterProbe() {
 	cmd, err := newRootCmd(io.Discard, io.Discard, args)
 	suite.Require().NoError(err)
 
-	err = innerMain(cmd, append([]string{"kosli"}, args...))
+	err = innerMain(context.Background(), cmd, append([]string{"kosli"}, args...))
 
 	suite.Require().NoError(err)
 	suite.Equal("https://example.kosli.com", global.Host,
@@ -167,7 +168,7 @@ func (suite *RootCommandTestSuite) TestInnerMainRejectsEmptyValueAfterBoolFlag()
 	cmd, err := newRootCmd(io.Discard, io.Discard, args)
 	suite.Require().NoError(err)
 
-	err = innerMain(cmd, append([]string{"kosli"}, args...))
+	err = innerMain(context.Background(), cmd, append([]string{"kosli"}, args...))
 
 	suite.Require().Error(err)
 	suite.ErrorContains(err, "--new-compliance-status")
@@ -269,7 +270,7 @@ func (suite *RootCommandTestSuite) TestInnerMainEnrichesError() {
 	suite.Require().NoError(err)
 	cmd.SetArgs(args)
 
-	err = innerMain(cmd, append([]string{"kosli"}, args...))
+	err = innerMain(context.Background(), cmd, append([]string{"kosli"}, args...))
 	suite.Require().Error(err)
 	suite.ErrorContains(err, "[kosli attest snyk flow=cyber-dojo trail=live-snyk-scan cli-version="+version.GetVersion()+"]")
 }
@@ -304,7 +305,7 @@ func (suite *RootCommandTestSuite) TestInnerMainAcceptsSpaceSeparatedBoolFlag() 
 	cmd, err := newRootCmd(out, io.Discard, args)
 	suite.Require().NoError(err)
 
-	err = innerMain(cmd, append([]string{"kosli"}, args...))
+	err = innerMain(context.Background(), cmd, append([]string{"kosli"}, args...))
 
 	suite.Require().NoError(err)
 	suite.Equal("1bef738d0bb1e690500f99a5b57d958caf3a5eb3e00d9012e1f4369fc6812e01\n", out.String())
@@ -441,7 +442,7 @@ func (suite *UpdateNoticeTestSuite) TestVersionFlagPrintsNotice() {
 	})()
 
 	cmd.SetArgs([]string{"--version"})
-	suite.NoError(innerMain(cmd, []string{"kosli", "--version"}))
+	suite.NoError(innerMain(context.Background(), cmd, []string{"kosli", "--version"}))
 	suite.True(called, "expected CheckForUpdate override to be called for --version")
 	suite.Contains(errBuf.String(), "A new version")
 }
@@ -575,7 +576,7 @@ func TestInnerMainReturnsBuildFailureUnderDryRun(t *testing.T) {
 	}
 	cmd.SetArgs([]string{})
 
-	code, ok := buildExitCode(innerMain(cmd, []string{"kosli"}))
+	code, ok := buildExitCode(innerMain(context.Background(), cmd, []string{"kosli"}))
 	require.True(t, ok)
 	require.Equal(t, 3, code)
 }

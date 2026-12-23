@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -126,7 +127,7 @@ func (suite *MultiHostTestSuite) TestRunDoubledHost() {
 	} {
 		defer func(original []string) { os.Args = original }(os.Args)
 		os.Args = t.args
-		output, _, err := runMultiHost(t.args)
+		output, _, err := runMultiHost(context.Background(), t.args)
 
 		assert.Equal(suite.T(), t.err, err, fmt.Sprintf("TestRunDoubleHost: %s\n\texpected: '%v'\n\t--actual: '%v'\n", t.name, t.err, err))
 
@@ -151,7 +152,7 @@ func (suite *MultiHostTestSuite) TestRunMultiHostRefusesAnEmptyHostInTheList() {
 
 	defer func(original []string) { os.Args = original }(os.Args)
 	os.Args = args
-	_, _, err := runMultiHost(args)
+	_, _, err := runMultiHost(context.Background(), args)
 
 	assert.EqualError(suite.T(), err,
 		"\n[]\n[kosli status cli-version="+version.GetVersion()+"] flag '--host' was given an empty value")
@@ -175,7 +176,7 @@ func (suite *MultiHostTestSuite) TestRunDoubledHostAcceptsSpaceSeparatedBoolFlag
 
 	defer func(original []string) { os.Args = original }(os.Args)
 	os.Args = args
-	output, _, err := runMultiHost(args)
+	output, _, err := runMultiHost(context.Background(), args)
 
 	assert.Equal(suite.T(), error(nil), err)
 	assert.Equal(suite.T(), "", diff(want, strings.Split(output, "\n")))
@@ -198,7 +199,7 @@ func (suite *MultiHostTestSuite) TestRunDoubledHostKeepsStderrOutOfStdout() {
 
 	defer func(original []string) { os.Args = original }(os.Args)
 	os.Args = args
-	stdOut, stdErr, err := runMultiHost(args)
+	stdOut, stdErr, err := runMultiHost(context.Background(), args)
 
 	assert.Equal(suite.T(), error(nil), err)
 	assert.True(suite.T(), json.Valid([]byte(stdOut)), "stdout is not JSON: %q", stdOut)
@@ -221,7 +222,7 @@ func (suite *MultiHostTestSuite) TestRunDoubledHostDebugGoesToStderr() {
 
 	defer func(original []string) { os.Args = original }(os.Args)
 	os.Args = args
-	stdOut, stdErr, err := runMultiHost(args)
+	stdOut, stdErr, err := runMultiHost(context.Background(), args)
 
 	assert.Equal(suite.T(), error(nil), err)
 	assert.NotContains(suite.T(), stdOut, "calculated fingerprint")
@@ -255,7 +256,7 @@ func (suite *MultiHostTestSuite) TestRunTripledHost() {
 	} {
 		defer func(original []string) { os.Args = original }(os.Args)
 		os.Args = t.args
-		output, _, err := runMultiHost(t.args)
+		output, _, err := runMultiHost(context.Background(), t.args)
 
 		assert.Equal(suite.T(), t.err, err, fmt.Sprintf("TestRunTripledHost: %s\n\texpected: '%v'\n\t--actual: '%v'\n", t.name, t.err, err))
 

@@ -181,7 +181,7 @@ func newAttestArtifactCmd(out io.Writer) *cobra.Command {
 			o.usageHeaders = usageHeaders(cmd)
 			args = args[:len(args)-len(o.buildCmd)]
 			if len(o.buildCmd) > 0 {
-				if err := o.runBuild(args[0], cmd.InOrStdin(), out, cmd.ErrOrStderr()); err != nil {
+				if err := o.runBuild(cmd.Context(), args[0], cmd.InOrStdin(), out, cmd.ErrOrStderr()); err != nil {
 					return err
 				}
 			}
@@ -249,17 +249,27 @@ func validateBuildCommand(buildCmd []string, fingerprint string) error {
 
 // runBuild runs the build command, then fingerprints the artifact it built and
 // records the build in the attestation's annotations.
-func (o *attestArtifactOptions) runBuild(artifactName string, stdin io.Reader, stdout, stderr io.Writer) error {
+func (o *attestArtifactOptions) runBuild(ctx context.Context, artifactName string, stdin io.Reader, stdout, stderr io.Writer) error {
+	// Checked here because the build below runs with a context that hides it.
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
 	var before string
 	// Only files: hashing a large directory twice would slow down every build.
 	if o.fingerprintOptions.artifactType == "file" {
 		before, _ = GetSha256Digest(artifactName, o.fingerprintOptions, logger)
 	}
 
-	result, err := buildexec.Run(context.Background(), o.buildCmd, []string{"KOSLI_SHIM_DISABLED=1"}, stdin, stdout, stderr)
+	buildEnded := holdInterruptExit(ctx)
+	// Not the command's context: cancelling it would kill the build at once,
+	// and buildexec's signal relay gives the build time to stop.
+	result, err := buildexec.Run(context.WithoutCancel(ctx), o.buildCmd, []string{"KOSLI_SHIM_DISABLED=1"}, stdin, stdout, stderr)
 	if err != nil {
+		// The hold is kept, so that kosli ending itself after an interrupt
+		// cannot replace the build's exit code.
 		return &buildFailedError{code: result.ExitCode, err: err}
 	}
+	buildEnded()
 
 	o.payload.Fingerprint, err = GetSha256Digest(artifactName, o.fingerprintOptions, logger)
 	if err != nil {

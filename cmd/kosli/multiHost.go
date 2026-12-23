@@ -18,6 +18,7 @@ comma-separated values. Note cyber-dojo must ensure its api-tokens do not contai
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -47,7 +48,7 @@ func hasMultipleHosts(hosts, apiTokens []string) bool {
 	return len(hosts) > 1 && len(apiTokens) > 1 && len(hosts) == len(apiTokens)
 }
 
-func runMultiHost(args []string) (string, string, error) {
+func runMultiHost(ctx context.Context, args []string) (string, string, error) {
 	// Calls "innerMain" at least twice:
 	//  - with the 0th host/api-token (primary)
 	//  - with the 1st, 2nd, 3rd, etc host/api-token (secondaries)
@@ -73,7 +74,7 @@ func runMultiHost(args []string) (string, string, error) {
 		if hostErr := validateHost(host, opts.httpProxy); hostErr != nil {
 			// The refused host's own call fails before sending anything, and
 			// words the error as every other command error is worded.
-			_, stdErr, err := runBufferedInnerMain(argsAppendHostApiTokenFlags(i))
+			_, stdErr, err := runBufferedInnerMain(ctx, argsAppendHostApiTokenFlags(i))
 			if err == nil {
 				err = hostErr
 			}
@@ -82,7 +83,7 @@ func runMultiHost(args []string) (string, string, error) {
 	}
 
 	args0 := argsAppendHostApiTokenFlags(0)
-	stdOut, stdErr, err0 := runBufferedInnerMain(args0)
+	stdOut, stdErr, err0 := runBufferedInnerMain(ctx, args0)
 
 	var errorMessage string
 
@@ -94,8 +95,13 @@ func runMultiHost(args []string) (string, string, error) {
 	secondariesOut := ""
 	secondariesErr := ""
 	for i := 1; i < len(opts.hosts); i++ {
+		// Reported as an error: a run that skipped a host must not exit 0.
+		if ctx.Err() != nil {
+			errorMessage += fmt.Sprintf("\n[%s]\nnot run", opts.hosts[i])
+			continue
+		}
 		argsN := argsAppendHostApiTokenFlags(i)
-		outputN, stdErrN, errN := runBufferedInnerMain(argsN)
+		outputN, stdErrN, errN := runBufferedInnerMain(ctx, argsN)
 
 		// Return subsidiary-call's output in debug mode only.
 		if opts.debug && outputN != "" {
@@ -131,7 +137,7 @@ func runMultiHost(args []string) (string, string, error) {
 	return stdOut, stdErr, err
 }
 
-func runBufferedInnerMain(args []string) (string, string, error) {
+func runBufferedInnerMain(ctx context.Context, args []string) (string, string, error) {
 	// There is a logger.Error(..) call at the end of main. It must be restored to
 	// the original global logger so the error messages actually appear.
 	globalLogger := &logger
@@ -160,7 +166,7 @@ func runBufferedInnerMain(args []string) (string, string, error) {
 	defer func(original *GlobalOpts) { *globalPtr = original }(global)
 
 	// innerMain uses its argument for custom error messages
-	err = innerMain(cmd, args)
+	err = innerMain(ctx, cmd, args)
 	// SetOut also redirects cobra's deprecated-command notice, so move it back.
 	executedCmd, _, _ := cmd.Find(normalizeBoolFlagArgs(cmd, args[1:]))
 	stdOut, stdErr := moveDeprecationNoticeToStderr(executedCmd, fmt.Sprint(&outBuffer), fmt.Sprint(&errBuffer))
