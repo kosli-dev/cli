@@ -356,13 +356,13 @@ func getLambdaPackageDataFromClient(ctx context.Context, client LambdaAPI, filte
 
 	wg.Wait()
 	// Return (first) error, if any:
+	if err := ctx.Err(); err != nil {
+		return lambdaData, err
+	}
 	select {
 	case err := <-errs:
 		return lambdaData, err
 	default:
-	}
-	if err := ctx.Err(); err != nil {
-		return lambdaData, err
 	}
 
 	return lambdaData, nil
@@ -925,13 +925,13 @@ feed:
 	close(work)
 	wg.Wait()
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	select {
 	case err := <-firstErr:
 		return nil, err
 	default:
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
 	}
 	if len(unusable) == 0 {
 		return nil, nil
