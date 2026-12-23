@@ -71,7 +71,7 @@ func (o *snapshotDockerOptions) run(ctx context.Context, args []string) error {
 	}
 	envName := args[0]
 	return newSnapshotReporter().report(ctx, envName, "docker", func() (any, string, error) {
-		artifacts, err := CreateDockerArtifactsData()
+		artifacts, err := CreateDockerArtifactsData(ctx)
 		if err != nil {
 			return nil, "", err
 		}
@@ -80,13 +80,13 @@ func (o *snapshotDockerOptions) run(ctx context.Context, args []string) error {
 	})
 }
 
-func CreateDockerArtifactsData() ([]*server.ServerData, error) {
+func CreateDockerArtifactsData(ctx context.Context) ([]*server.ServerData, error) {
 	cli, err := client.New(client.FromEnv)
 	if err != nil {
 		return []*server.ServerData{}, err
 	}
 
-	containers, err := cli.ContainerList(context.Background(), client.ContainerListOptions{})
+	containers, err := cli.ContainerList(ctx, client.ContainerListOptions{})
 	if err != nil {
 		return []*server.ServerData{}, err
 	}

@@ -21,7 +21,7 @@ func (o *snapshotDockerOptions) runGeneric(ctx context.Context, args []string) e
 		if err != nil {
 			return nil, "", err
 		}
-		running, err := cli.ContainerList(context.Background(), client.ContainerListOptions{})
+		running, err := cli.ContainerList(ctx, client.ContainerListOptions{})
 		if err != nil {
 			return nil, "", err
 		}

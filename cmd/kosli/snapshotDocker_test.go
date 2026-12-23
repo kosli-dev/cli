@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -99,7 +100,7 @@ func (suite *SnapshotDockerTestSuite) withRunningContainer(imageName string) {
 }
 
 func (suite *SnapshotDockerTestSuite) containerDigests() []string {
-	data, err := CreateDockerArtifactsData()
+	data, err := CreateDockerArtifactsData(context.Background())
 	require.NoError(suite.T(), err, "CreateDockerArtifactsData")
 
 	var actualDigests []string

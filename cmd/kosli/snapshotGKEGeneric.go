@@ -15,7 +15,7 @@ import (
 func (o *snapshotGKEOptions) runGeneric(ctx context.Context, args []string) error {
 	envName := args[0]
 	return newSnapshotReporter().reportGeneric(ctx, envName, "K8S", func() (any, string, error) {
-		selected, err := o.selectedPods(envName)
+		selected, err := o.selectedPods(ctx, envName)
 		if err != nil {
 			return nil, "", err
 		}
