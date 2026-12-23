@@ -256,7 +256,12 @@ func (clientset *K8SConnection) listPods(ctx context.Context, filter *filters.Re
 			wg.Add(1)
 			go func(ns string) {
 				defer wg.Done()
-				sem <- struct{}{}        // acquire the semaphore
+				// acquire the semaphore, unless the listing has ended meanwhile
+				select {
+				case sem <- struct{}{}:
+				case <-listCtx.Done():
+					return
+				}
 				defer func() { <-sem }() // release the semaphore
 				// Check if any error occurred in any other gorouties:
 				select {

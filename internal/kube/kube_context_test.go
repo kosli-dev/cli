@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/kosli-dev/cli/internal/filters"
 	"github.com/kosli-dev/cli/internal/logger"
@@ -96,10 +97,16 @@ func TestListingPodsCancelledPartWayReturnsAnErrorNotThePodsFoundSoFar(t *testin
 		<-r.Context().Done()
 	})
 	go func() {
+		defer cancel()
 		answered.Wait()
-		<-waiting
-		<-waiting
-		cancel()
+		for range 2 {
+			select {
+			case <-waiting:
+			case <-time.After(10 * time.Second):
+				t.Error("namespaces b and c were not listed at the same time")
+				return
+			}
+		}
 	}()
 
 	podsData, err := clientset.GetPodsData(ctx, &filters.ResourceFilterOptions{IncludeNames: []string{"a", "b", "c"}}, logger.NewStandardLogger())
