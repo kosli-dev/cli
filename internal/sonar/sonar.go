@@ -194,7 +194,7 @@ func analysesSearchURL(sonarResults *SonarResults, project *Project) (string, er
 	return sonarURL(sonarResults.ServerUrl, "api/project_analyses/search", params)
 }
 
-func (sc *SonarConfig) GetSonarResults(logger *log.Logger) (*SonarResults, error) {
+func (sc *SonarConfig) GetSonarResults(ctx context.Context, logger *log.Logger) (*SonarResults, error) {
 	var analysisID string
 	var err error
 	project := &Project{}
@@ -258,7 +258,7 @@ func (sc *SonarConfig) GetSonarResults(logger *log.Logger) (*SonarResults, error
 
 	if analysisID == "" && sc.CETaskUrl != "" {
 		//Get the analysis ID, status, project name and branch data from the ceTaskURL (ce API)
-		analysisID, err = GetCETaskData(httpClient, project, sonarResults, sc.CETaskUrl, sc.maxWait, logger)
+		analysisID, err = GetCETaskData(ctx, httpClient, project, sonarResults, sc.CETaskUrl, sc.maxWait, logger)
 		if err != nil {
 			return nil, err
 		}
@@ -346,8 +346,8 @@ func (sc *SonarConfig) readFile(project *Project, results *SonarResults, logger 
 	return nil
 }
 
-func GetCETaskData(httpClient *http.Client, project *Project, sonarResults *SonarResults, ceTaskURL string, maxWait int, logger *log.Logger) (string, error) {
-	taskRequest, err := http.NewRequest("GET", ceTaskURL, nil)
+func GetCETaskData(ctx context.Context, httpClient *http.Client, project *Project, sonarResults *SonarResults, ceTaskURL string, maxWait int, logger *log.Logger) (string, error) {
+	taskRequest, err := http.NewRequestWithContext(ctx, "GET", ceTaskURL, nil)
 	if err != nil {
 		return "", err
 	}
@@ -357,7 +357,7 @@ func GetCETaskData(httpClient *http.Client, project *Project, sonarResults *Sona
 	taskResponseData := &TaskResponse{}
 	started := time.Now()
 	checks := 0
-	_, err = poll.Until(context.Background(), ceTaskWait(maxWait), func() (*TaskResponse, bool, error) {
+	_, err = poll.Until(ctx, ceTaskWait(maxWait), func() (*TaskResponse, bool, error) {
 		checks++
 		taskResponse, err := httpClient.Do(taskRequest)
 		if err != nil {

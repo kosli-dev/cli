@@ -1,6 +1,7 @@
 package sonar
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	log "github.com/kosli-dev/cli/internal/logger"
+	"github.com/stretchr/testify/require"
 )
 
 // scanDoneAfter answers the task URL as SonarQube does for a scan that takes
@@ -40,7 +42,7 @@ func waitForScan(t *testing.T, processing time.Duration, maxWait int) (analysisI
 		results := &SonarResults{ServerUrl: "https://sonar.example.com"}
 		logger := log.NewLogger(io.Discard, io.Discard, false)
 
-		analysisID, err = GetCETaskData(&http.Client{Transport: scan}, &Project{}, results,
+		analysisID, err = GetCETaskData(context.Background(), &http.Client{Transport: scan}, &Project{}, results,
 			"https://sonar.example.com/api/ce/task?id=task-1", maxWait, logger)
 		checkedAt = scan.checkedAt
 	})
@@ -98,4 +100,29 @@ func TestGetCETaskData_MaxWaitZero_ChecksTheScanOnce(t *testing.T) {
 	if analysisID != "analysis-1" || len(checkedAt) != 1 {
 		t.Errorf("expected one check giving analysis-1, got %q after checks at %v", analysisID, checkedAt)
 	}
+}
+
+func TestGetCETaskData_CancelledDuringTheWait_ChecksTheScanNoMore(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		scan := &scanDoneAfter{start: time.Now(), processing: time.Hour}
+		results := &SonarResults{ServerUrl: "https://sonar.example.com"}
+		logger := log.NewLogger(io.Discard, io.Discard, false)
+		ctx, cancel := context.WithCancel(context.Background())
+
+		var err error
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, err = GetCETaskData(ctx, &http.Client{Transport: scan}, &Project{}, results,
+				"https://sonar.example.com/api/ce/task?id=task-1", 600, logger)
+		}()
+		synctest.Wait()
+		require.Len(t, scan.checkedAt, 1)
+
+		cancel()
+		<-done
+
+		require.ErrorIs(t, err, context.Canceled)
+		require.Len(t, scan.checkedAt, 1, "a cancelled wait checks the scan no more")
+	})
 }

@@ -193,7 +193,7 @@ func (o *publishRegoPolicyOptions) run(ctx context.Context, out io.Writer, ident
 	// Publishing the content of the newest version answers with that version, which can be terminal.
 	version := published
 	if !version.IsTerminal() {
-		version, err = client.WaitForTerminal(context.Background(), global.Org, identifier,
+		version, err = client.WaitForTerminal(ctx, global.Org, identifier,
 			published.Version, regoPolicyWaitOptions)
 		if err != nil {
 			if printErr := o.printIfJSON(out, published); printErr != nil {

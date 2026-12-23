@@ -1,6 +1,7 @@
 package sonar_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -310,7 +311,7 @@ func TestGetSonarResults_ProjectKeyPath_WithBranch(t *testing.T) {
 	defer srv.Close()
 
 	sc := sonar.NewSonarConfig("tok", t.TempDir(), "", revProjectKey, srv.URL, revRevision, "", revFeatureBranch, 5)
-	results, err := sc.GetSonarResults(discardLogger())
+	results, err := sc.GetSonarResults(context.Background(), discardLogger())
 	if err != nil {
 		t.Fatalf("expected the scan on %s to be found, got error: %v", revFeatureBranch, err)
 	}
@@ -346,7 +347,7 @@ func TestGetSonarResults_ProjectKeyPath_WithoutBranch(t *testing.T) {
 	defer srv.Close()
 
 	sc := sonar.NewSonarConfig("tok", t.TempDir(), "", revProjectKey, srv.URL, revRevision, "", "", 5)
-	_, err := sc.GetSonarResults(discardLogger())
+	_, err := sc.GetSonarResults(context.Background(), discardLogger())
 	if err == nil {
 		t.Fatal("expected the unscoped search to fail, as it does for the customer in #1116")
 	}
@@ -368,7 +369,7 @@ func TestGetSonarResults_BranchIgnoredForPullRequest(t *testing.T) {
 	defer srv.Close()
 
 	sc := sonar.NewSonarConfig("tok", t.TempDir(), "", revProjectKey, srv.URL, "", revPullRequest, revFeatureBranch, 5)
-	results, err := sc.GetSonarResults(discardLogger())
+	results, err := sc.GetSonarResults(context.Background(), discardLogger())
 	if err != nil {
 		t.Fatalf("expected the pull-request scan to be found, got error: %v", err)
 	}
@@ -416,7 +417,7 @@ func TestGetSonarResults_PullRequestRevision(t *testing.T) {
 				} else {
 					sc = sonar.NewSonarConfig("tok", t.TempDir(), "", revProjectKey, srv.URL, c.revision, revPullRequest, "", 5)
 				}
-				results, err := sc.GetSonarResults(discardLogger())
+				results, err := sc.GetSonarResults(context.Background(), discardLogger())
 
 				if !c.wantErr {
 					if err != nil {
@@ -453,7 +454,7 @@ func TestGetSonarResults_PullRequestRevision_DiscoveredWithoutFlag(t *testing.T)
 	defer srv.Close()
 
 	sc := sonar.NewSonarConfig("tok", t.TempDir(), srv.URL+"/api/ce/task?id="+revTaskID, "", "", otherRevision, "", "", 5)
-	results, err := sc.GetSonarResults(discardLogger())
+	results, err := sc.GetSonarResults(context.Background(), discardLogger())
 	if err != nil {
 		t.Fatalf("expected no check without --pull-request, got error: %v", err)
 	}
@@ -477,7 +478,7 @@ func TestGetSonarResults_NoMatchingTask_KeepsSuppliedBranch(t *testing.T) {
 	defer srv.Close()
 
 	sc := sonar.NewSonarConfig("tok", t.TempDir(), "", revProjectKey, srv.URL, revRevision, "", revFeatureBranch, 5)
-	results, err := sc.GetSonarResults(discardLogger())
+	results, err := sc.GetSonarResults(context.Background(), discardLogger())
 	if err != nil {
 		t.Fatalf("expected the scan to be found, got error: %v", err)
 	}

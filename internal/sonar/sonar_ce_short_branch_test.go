@@ -1,6 +1,7 @@
 package sonar_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -111,7 +112,7 @@ func TestGetSonarResults_CETask_ShortLivedBranch(t *testing.T) {
 			srv := httptest.NewServer(fake.handler())
 			defer srv.Close()
 
-			results, err := newCETaskConfig(t, srv.URL, viaReportTask).GetSonarResults(discardLogger())
+			results, err := newCETaskConfig(t, srv.URL, viaReportTask).GetSonarResults(context.Background(), discardLogger())
 			if err != nil {
 				t.Fatalf("expected the short-lived branch scan to be found, got error: %v", err)
 			}
@@ -141,7 +142,7 @@ func TestGetSonarResults_CETask_ShortLivedBranch_NotLatestTask(t *testing.T) {
 	srv := httptest.NewServer(fake.handler())
 	defer srv.Close()
 
-	_, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(discardLogger())
+	_, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(context.Background(), discardLogger())
 	if err == nil {
 		t.Fatal("expected an error: a later task means the branch's latest analysis may be another commit's")
 	}
@@ -162,7 +163,7 @@ func TestGetSonarResults_CETask_ShortLivedBranch_TaskInProgress(t *testing.T) {
 	srv := httptest.NewServer(fake.handler())
 	defer srv.Close()
 
-	_, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(discardLogger())
+	_, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(context.Background(), discardLogger())
 	if err == nil || !strings.Contains(err.Error(), "being processed") {
 		t.Errorf("expected an error: a task in progress may have replaced the branch's latest analysis, got: %v", err)
 	}
@@ -175,7 +176,7 @@ func TestGetSonarResults_CETask_ShortLivedBranch_OtherBranchTaskInProgress(t *te
 	srv := httptest.NewServer(fake.handler())
 	defer srv.Close()
 
-	results, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(discardLogger())
+	results, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(context.Background(), discardLogger())
 	if err != nil || results.Revision != shortLatestCommit {
 		t.Errorf("expected revision %s, got %+v, error: %v", shortLatestCommit, results, err)
 	}
@@ -187,7 +188,7 @@ func TestGetSonarResults_CETask_ShortLivedBranch_PullRequestTaskInProgress(t *te
 	srv := httptest.NewServer(fake.handler())
 	defer srv.Close()
 
-	results, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(discardLogger())
+	results, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(context.Background(), discardLogger())
 	if err != nil || results.Revision != shortLatestCommit {
 		t.Errorf("expected revision %s, got %+v, error: %v", shortLatestCommit, results, err)
 	}
@@ -199,7 +200,7 @@ func TestGetSonarResults_CETask_ShortLivedBranch_UnknownBranchTaskInProgress(t *
 	srv := httptest.NewServer(fake.handler())
 	defer srv.Close()
 
-	_, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(discardLogger())
+	_, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(context.Background(), discardLogger())
 	if err == nil || !strings.Contains(err.Error(), "being processed") {
 		t.Errorf("expected an error: the task in progress may be on our branch, got: %v", err)
 	}
@@ -211,7 +212,7 @@ func TestGetSonarResults_CETask_ShortLivedBranch_TaskPending(t *testing.T) {
 	srv := httptest.NewServer(fake.handler())
 	defer srv.Close()
 
-	results, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(discardLogger())
+	results, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(context.Background(), discardLogger())
 	if err != nil || results.Revision != shortLatestCommit {
 		t.Errorf("expected revision %s, got %+v, error: %v", shortLatestCommit, results, err)
 	}
@@ -222,7 +223,7 @@ func TestGetSonarResults_CETask_ShortLivedBranch_NoFinishedTask(t *testing.T) {
 	srv := httptest.NewServer(fake.handler())
 	defer srv.Close()
 
-	_, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(discardLogger())
+	_, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(context.Background(), discardLogger())
 	if err == nil || !strings.Contains(err.Error(), shortTaskID) {
 		t.Errorf("expected an error naming task %s, got: %v", shortTaskID, err)
 	}
@@ -233,7 +234,7 @@ func TestGetSonarResults_CETask_ShortLivedBranch_NoCommit(t *testing.T) {
 	srv := httptest.NewServer(fake.handler())
 	defer srv.Close()
 
-	_, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(discardLogger())
+	_, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(context.Background(), discardLogger())
 	if err == nil || !strings.Contains(err.Error(), "short-lived") || !strings.Contains(err.Error(), "no analysis yet") {
 		t.Errorf("expected an error saying the short-lived branch has no analysis yet, got: %v", err)
 	}
@@ -244,7 +245,7 @@ func TestGetSonarResults_CETask_ShortLivedBranch_TaskCheckFails(t *testing.T) {
 	srv := httptest.NewServer(fake.handler())
 	defer srv.Close()
 
-	_, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(discardLogger())
+	_, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(context.Background(), discardLogger())
 	if err == nil || !strings.Contains(err.Error(), "Insufficient privileges") {
 		t.Errorf("expected SonarQube's refusal of api/ce/component, got: %v", err)
 	}
@@ -259,7 +260,7 @@ func TestGetSonarResults_CETask_ShortLivedBranch_ListingFails(t *testing.T) {
 	srv := httptest.NewServer(fake.handler())
 	defer srv.Close()
 
-	_, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(discardLogger())
+	_, err := newCETaskConfig(t, srv.URL, true).GetSonarResults(context.Background(), discardLogger())
 	want := fmt.Sprintf("SonarQube error: Branch '%s' is not of type LONG", shortBranch)
 	if err == nil || err.Error() != want {
 		t.Errorf("expected %q, got: %v", want, err)
@@ -285,7 +286,7 @@ func TestGetSonarResults_CETask_NoBranch_SonarErrorUnchanged(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := newCETaskConfig(t, srv.URL, false).GetSonarResults(discardLogger())
+	_, err := newCETaskConfig(t, srv.URL, false).GetSonarResults(context.Background(), discardLogger())
 	if err == nil || err.Error() != "SonarQube error: Component key 'x' not found" {
 		t.Errorf("expected the SonarQube error unchanged, got: %v", err)
 	}
