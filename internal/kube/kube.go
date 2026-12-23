@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/distribution/reference"
 	"github.com/kosli-dev/cli/internal/digest"
@@ -210,8 +211,8 @@ func NewK8sClientSet(kubeconfigPath string) (*K8SConnection, error) {
 
 // GetPodsData lists pods in the target namespace(s) of a target cluster and creates a list of
 // PodData objects for them
-func (clientset *K8SConnection) GetPodsData(filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]*PodData, error) {
-	pods, err := clientset.listPods(filter, logger)
+func (clientset *K8SConnection) GetPodsData(ctx context.Context, filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]*PodData, error) {
+	pods, err := clientset.listPods(ctx, filter, logger)
 	if err != nil {
 		return []*PodData{}, err
 	}
@@ -219,8 +220,9 @@ func (clientset *K8SConnection) GetPodsData(filter *filters.ResourceFilterOption
 }
 
 // listPods lists the pods in the namespaces the filter keeps, or on the
-// whole cluster when the filter names none.
-func (clientset *K8SConnection) listPods(filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]corev1.Pod, error) {
+// whole cluster when the filter names none. It returns all of them or an
+// error, never the pods found before ctx was cancelled.
+func (clientset *K8SConnection) listPods(ctx context.Context, filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]corev1.Pod, error) {
 	var (
 		wg    sync.WaitGroup
 		mutex = &sync.Mutex{}
@@ -228,14 +230,14 @@ func (clientset *K8SConnection) listPods(filter *filters.ResourceFilterOptions, 
 
 	if len(filter.IncludeNames) == 0 && len(filter.IncludeNamesRegex) == 0 &&
 		len(filter.ExcludeNames) == 0 && len(filter.ExcludeNamesRegex) == 0 {
-		list, err := clientset.Clientset.CoreV1().Pods("").List(context.Background(), metav1.ListOptions{})
+		list, err := clientset.Clientset.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
 		if err != nil {
 			return nil, fmt.Errorf("could not list pods on cluster scope: %v ", err)
 		}
 		return list.Items, nil
 	} else {
 		list := &corev1.PodList{}
-		filteredNamespaces, err := clientset.filterNamespaces(filter, logger)
+		filteredNamespaces, err := clientset.filterNamespaces(ctx, filter, logger)
 		if err != nil {
 			return nil, fmt.Errorf("could not filter namespaces: %v ", err)
 		}
@@ -244,7 +246,7 @@ func (clientset *K8SConnection) listPods(filter *filters.ResourceFilterOptions, 
 
 		// run concurrently
 		errs := make(chan error, 1) // Buffered only for the first error
-		ctx, cancel := context.WithCancel(context.Background())
+		listCtx, cancel := context.WithCancel(ctx)
 		defer cancel() // Make sure it's called to release resources even if no errors
 
 		// semaphore to limit the number of concurrent requests to the API server
@@ -258,12 +260,12 @@ func (clientset *K8SConnection) listPods(filter *filters.ResourceFilterOptions, 
 				defer func() { <-sem }() // release the semaphore
 				// Check if any error occurred in any other gorouties:
 				select {
-				case <-ctx.Done():
+				case <-listCtx.Done():
 					return // Error somewhere, terminate
 				default: // Default is must to avoid blocking
 				}
 
-				pods, err := clientset.getPodsInNamespace(ns)
+				pods, err := clientset.getPodsInNamespace(listCtx, ns)
 				if err != nil {
 					// Non-blocking send of error
 					select {
@@ -282,8 +284,13 @@ func (clientset *K8SConnection) listPods(filter *filters.ResourceFilterOptions, 
 
 		wg.Wait()
 		// Return (first) error, if any:
-		if ctx.Err() != nil {
-			return nil, <-errs
+		select {
+		case err := <-errs:
+			return nil, err
+		default:
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 
 		return list.Items, nil
@@ -299,8 +306,7 @@ func ProcessPods(pods []corev1.Pod, logger *logger.Logger) ([]*PodData, error) {
 	)
 
 	errs := make(chan error, 1) // Buffered only for the first error
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel() // Make sure it's called to release resources even if no errors
+	var failed atomic.Bool
 
 	for _, pod := range pods {
 		wg.Add(1)
@@ -308,10 +314,8 @@ func ProcessPods(pods []corev1.Pod, logger *logger.Logger) ([]*PodData, error) {
 			defer wg.Done()
 
 			// Check if any error occurred in any other goroutines:
-			select {
-			case <-ctx.Done():
-				return // Error somewhere, terminate
-			default: // Default is must to avoid blocking
+			if failed.Load() {
+				return
 			}
 
 			// only report running or failed pods
@@ -323,7 +327,7 @@ func ProcessPods(pods []corev1.Pod, logger *logger.Logger) ([]*PodData, error) {
 					case errs <- err:
 					default:
 					}
-					cancel() // send cancel signal to goroutines
+					failed.Store(true)
 					return
 				}
 				// Only append if data is not nil (NewPodData returns nil for skipped pods)
@@ -337,14 +341,14 @@ func ProcessPods(pods []corev1.Pod, logger *logger.Logger) ([]*PodData, error) {
 	}
 	wg.Wait()
 	// Return (first) error, if any:
-	if ctx.Err() != nil {
+	if failed.Load() {
 		return podsData, <-errs
 	}
 	return podsData, nil
 }
 
 // filterNamespaces filters a super set of namespaces by including or excluding a subset of namespaces using regex patterns.
-func (clientset *K8SConnection) filterNamespaces(filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]string, error) {
+func (clientset *K8SConnection) filterNamespaces(ctx context.Context, filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]string, error) {
 	if len(filter.IncludeNamesRegex) == 0 && len(filter.ExcludeNamesRegex) == 0 {
 		if len(filter.IncludeNames) > 0 {
 			// cloned for the same reason Compile clones them: the caller keeps the
@@ -354,7 +358,7 @@ func (clientset *K8SConnection) filterNamespaces(filter *filters.ResourceFilterO
 	}
 	result := []string{}
 	// get all namespaces in the cluster
-	nsList, err := clientset.GetClusterNamespaces()
+	nsList, err := clientset.GetClusterNamespaces(ctx)
 	if err != nil {
 		return result, err
 	}
@@ -388,8 +392,7 @@ func selectNamespaces(names []string, filter *filters.ResourceFilterOptions, log
 }
 
 // getPodsInNamespace get pods in a specific namespace in a cluster
-func (clientset *K8SConnection) getPodsInNamespace(namespace string) ([]corev1.Pod, error) {
-	ctx := context.Background()
+func (clientset *K8SConnection) getPodsInNamespace(ctx context.Context, namespace string) ([]corev1.Pod, error) {
 	podlist, err := clientset.Clientset.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return []corev1.Pod{}, fmt.Errorf("could not list pods on namespace %s: %v ", namespace, err)
@@ -398,8 +401,7 @@ func (clientset *K8SConnection) getPodsInNamespace(namespace string) ([]corev1.P
 }
 
 // GetClusterNamespaces gets a namespace list from the cluster
-func (clientset *K8SConnection) GetClusterNamespaces() ([]corev1.Namespace, error) {
-	ctx := context.Background()
+func (clientset *K8SConnection) GetClusterNamespaces(ctx context.Context) ([]corev1.Namespace, error) {
 
 	namespaces, err := clientset.Clientset.CoreV1().Namespaces().List(ctx, metav1.ListOptions{})
 	if err != nil {

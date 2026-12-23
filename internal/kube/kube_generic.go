@@ -1,6 +1,7 @@
 package kube
 
 import (
+	"context"
 	"github.com/kosli-dev/cli/internal/envreport"
 	"github.com/kosli-dev/cli/internal/filters"
 	"github.com/kosli-dev/cli/internal/logger"
@@ -12,8 +13,8 @@ import (
 
 // GetPodWorkloads is the version 1 workload of each Running or Failed pod in
 // the namespaces the filter keeps, or on the whole cluster when it names none.
-func (clientset *K8SConnection) GetPodWorkloads(filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]envreport.Workload, error) {
-	pods, err := clientset.listPods(filter, logger)
+func (clientset *K8SConnection) GetPodWorkloads(ctx context.Context, filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]envreport.Workload, error) {
+	pods, err := clientset.listPods(ctx, filter, logger)
 	if err != nil {
 		return nil, err
 	}
