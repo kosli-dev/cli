@@ -150,3 +150,26 @@ func TestUntilWithNoBudgetReadsOnce(t *testing.T) {
 		require.Equal(t, []time.Duration{0}, *readAt)
 	})
 }
+
+func TestUntilCancelledDuringAWaitReadsNothingMore(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		read, reads := sequence("pending")
+		ctx, cancel := context.WithCancel(context.Background())
+		options := Options{Timeout: time.Hour, Initial: time.Minute, Max: time.Minute}
+
+		var err error
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, err = Until(ctx, options, read)
+		}()
+		synctest.Wait()
+		require.Equal(t, 1, *reads)
+
+		cancel()
+		<-done
+
+		require.ErrorIs(t, err, context.Canceled)
+		require.Equal(t, 1, *reads, "a cancelled wait reads nothing more")
+	})
+}

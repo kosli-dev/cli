@@ -1,6 +1,7 @@
 package sonar_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -137,7 +138,7 @@ func TestGetSonarResults_ShortLivedBranch_LatestCommit(t *testing.T) {
 	defer srv.Close()
 
 	sc := sonar.NewSonarConfig("tok", t.TempDir(), "", revProjectKey, srv.URL, shortLatestCommit, "", shortBranch, 5)
-	results, err := sc.GetSonarResults(discardLogger())
+	results, err := sc.GetSonarResults(context.Background(), discardLogger())
 	if err != nil {
 		t.Fatalf("expected the short-lived branch scan to be found, got error: %v", err)
 	}
@@ -168,7 +169,7 @@ func TestGetSonarResults_ShortLivedBranch_OtherRevision(t *testing.T) {
 	defer srv.Close()
 
 	sc := sonar.NewSonarConfig("tok", t.TempDir(), "", revProjectKey, srv.URL, otherRevision, "", shortBranch, 5)
-	_, err := sc.GetSonarResults(discardLogger())
+	_, err := sc.GetSonarResults(context.Background(), discardLogger())
 	if err == nil {
 		t.Fatal("expected an error: the branch's latest analysis is of another revision")
 	}
@@ -200,7 +201,7 @@ func TestGetSonarResults_SonarErrorOnOtherBranch_Unchanged(t *testing.T) {
 	defer srv.Close()
 
 	sc := sonar.NewSonarConfig("tok", t.TempDir(), "", revProjectKey, srv.URL, revRevision, "", longBranch, 5)
-	_, err := sc.GetSonarResults(discardLogger())
+	_, err := sc.GetSonarResults(context.Background(), discardLogger())
 	if err == nil || err.Error() != "SonarQube error: Component key 'x' not found" {
 		t.Errorf("expected the SonarQube error unchanged, got: %v", err)
 	}
@@ -223,7 +224,7 @@ func TestGetSonarResults_LongBranch_NoBranchLookup(t *testing.T) {
 	defer srv.Close()
 
 	sc := sonar.NewSonarConfig("tok", t.TempDir(), "", revProjectKey, srv.URL, revRevision, "", revFeatureBranch, 5)
-	if _, err := sc.GetSonarResults(discardLogger()); err != nil {
+	if _, err := sc.GetSonarResults(context.Background(), discardLogger()); err != nil {
 		t.Fatalf("expected the long-lived branch scan to be found, got error: %v", err)
 	}
 	if branchLookups != 0 {
@@ -244,7 +245,7 @@ func TestGetSonarResults_ShortLivedBranch_NewerAnalysisDuringLookup(t *testing.T
 	defer srv.Close()
 
 	sc := sonar.NewSonarConfig("tok", t.TempDir(), "", revProjectKey, srv.URL, shortLatestCommit, "", shortBranch, 5)
-	_, err := sc.GetSonarResults(discardLogger())
+	_, err := sc.GetSonarResults(context.Background(), discardLogger())
 	if err == nil {
 		t.Fatal("expected an error: the quality gate read may be of the newer commit")
 	}
@@ -266,7 +267,7 @@ func TestGetSonarResults_ShortLivedBranch_NoCommit(t *testing.T) {
 	defer srv.Close()
 
 	sc := sonar.NewSonarConfig("tok", t.TempDir(), "", revProjectKey, srv.URL, shortLatestCommit, "", shortBranch, 5)
-	_, err := sc.GetSonarResults(discardLogger())
+	_, err := sc.GetSonarResults(context.Background(), discardLogger())
 	if err == nil {
 		t.Fatal("expected an error for a branch with no analysed commit")
 	}
@@ -282,7 +283,7 @@ func TestGetSonarResults_UnlistedBranch_Unchanged(t *testing.T) {
 	defer srv.Close()
 
 	sc := sonar.NewSonarConfig("tok", t.TempDir(), "", revProjectKey, srv.URL, shortLatestCommit, "", unlistedBranch, 5)
-	_, err := sc.GetSonarResults(discardLogger())
+	_, err := sc.GetSonarResults(context.Background(), discardLogger())
 	want := fmt.Sprintf("SonarQube error: Component '%s' on branch '%s' not found", revProjectKey, unlistedBranch)
 	if err == nil || err.Error() != want {
 		t.Errorf("expected %q, got: %v", want, err)
@@ -302,7 +303,7 @@ func TestGetSonarResults_SonarErrorWithoutBranch_Unchanged(t *testing.T) {
 	defer srv.Close()
 
 	sc := sonar.NewSonarConfig("tok", t.TempDir(), "", revProjectKey, srv.URL, revRevision, "", "", 5)
-	_, err := sc.GetSonarResults(discardLogger())
+	_, err := sc.GetSonarResults(context.Background(), discardLogger())
 	if err == nil || err.Error() != "SonarQube error: Component key 'x' not found" {
 		t.Errorf("expected the SonarQube error unchanged, got: %v", err)
 	}
@@ -327,7 +328,7 @@ func TestGetSonarResults_ShortLivedBranch_RecheckFails(t *testing.T) {
 			defer srv.Close()
 
 			sc := sonar.NewSonarConfig("tok", t.TempDir(), "", revProjectKey, srv.URL, shortLatestCommit, "", shortBranch, 5)
-			_, err := sc.GetSonarResults(discardLogger())
+			_, err := sc.GetSonarResults(context.Background(), discardLogger())
 			if err == nil {
 				t.Fatal("expected an error: the branch's latest commit could not be confirmed after reading the gate")
 			}
@@ -348,7 +349,7 @@ func TestGetSonarResults_ShortLivedBranch_FirstListingFails(t *testing.T) {
 	defer srv.Close()
 
 	sc := sonar.NewSonarConfig("tok", t.TempDir(), "", revProjectKey, srv.URL, shortLatestCommit, "", shortBranch, 5)
-	_, err := sc.GetSonarResults(discardLogger())
+	_, err := sc.GetSonarResults(context.Background(), discardLogger())
 	want := fmt.Sprintf("SonarQube error: Branch '%s' is not of type LONG", shortBranch)
 	if err == nil || err.Error() != want {
 		t.Errorf("expected %q, got: %v", want, err)

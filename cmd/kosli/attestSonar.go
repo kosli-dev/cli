@@ -259,7 +259,7 @@ func (o *attestSonarOptions) run(ctx context.Context, args []string) error {
 
 	sc := sonar.NewSonarConfig(o.apiToken, o.workingDir, o.ceTaskURL, o.projectKey, o.serverURL, revision, o.pullRequest, o.branch, o.maxWait)
 
-	o.payload.SonarResults, err = sc.GetSonarResults(logger)
+	o.payload.SonarResults, err = sc.GetSonarResults(ctx, logger)
 	if err != nil {
 		return err
 	}

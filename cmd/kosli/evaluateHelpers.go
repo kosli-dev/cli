@@ -376,7 +376,7 @@ func awaitServerEvaluation(ctx context.Context, spec serverEvaluation) (*evaluat
 			"so its verdict cannot be read back")
 	}
 
-	evaluation, err := client.WaitForTerminal(context.Background(), global.Org, created.ID,
+	evaluation, err := client.WaitForTerminal(ctx, global.Org, created.ID,
 		serverSideWaitOptions)
 	if err != nil {
 		return nil, serverSideReadError(created.ID, err)
