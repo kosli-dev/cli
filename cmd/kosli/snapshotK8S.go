@@ -252,7 +252,7 @@ func (o *snapshotK8SOptions) reportEnvironment(ctx context.Context, reporter *sn
 		return o.reportEnvironmentGeneric(ctx, reporter, clientset, envName, filter)
 	}
 	return reporter.report(ctx, envName, "K8S", func() (any, string, error) {
-		podsData, err := clientset.GetPodsData(filter, logger)
+		podsData, err := clientset.GetPodsData(ctx, filter, logger)
 		if err != nil {
 			return nil, "", err
 		}

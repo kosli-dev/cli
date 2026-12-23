@@ -1,6 +1,7 @@
 package kube
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -48,7 +49,7 @@ func (suite *KubeTestSuite) TestGetPodWorkloads() {
 	suite.createPod("generic-a", suite.getPodPayload("generic-pod", []string{"nginx:1.21.3"}))
 	filter := &filters.ResourceFilterOptions{IncludeNames: []string{"generic-a"}}
 
-	workloads, err := suite.clientset.GetPodWorkloads(filter, logger.NewStandardLogger())
+	workloads, err := suite.clientset.GetPodWorkloads(context.Background(), filter, logger.NewStandardLogger())
 
 	require.NoError(suite.T(), err)
 	require.Len(suite.T(), workloads, 1)

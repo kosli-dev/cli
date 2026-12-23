@@ -183,7 +183,7 @@ func (suite *KubeTestSuite) TestGetPodsData() {
 				}
 			}
 			// Get pods data
-			podsData, err := suite.clientset.GetPodsData(t.args.filter, logger.NewStandardLogger())
+			podsData, err := suite.clientset.GetPodsData(context.Background(), t.args.filter, logger.NewStandardLogger())
 			require.NoErrorf(suite.T(), err, "error getting pods data for test %s", t.name)
 			actual := []*comparablePodData{}
 			for _, pd := range podsData {
@@ -213,7 +213,7 @@ func (suite *KubeTestSuite) TestGetPodsDataWithThrottling() {
 	}
 	// Get pods data with timeout check
 	startTime := time.Now()
-	_, err := suite.clientset.GetPodsData(&filters.ResourceFilterOptions{IncludeNamesRegex: []string{"^ns-.*"}}, logger.NewStandardLogger())
+	_, err := suite.clientset.GetPodsData(context.Background(), &filters.ResourceFilterOptions{IncludeNamesRegex: []string{"^ns-.*"}}, logger.NewStandardLogger())
 	duration := time.Since(startTime)
 	require.NoErrorf(suite.T(), err, "error getting pods data for test GetPodsDataWithThrottling")
 	require.LessOrEqual(suite.T(), duration, 5*time.Second, "GetPodsData should complete within 5 seconds, but took %v", duration)
@@ -289,7 +289,7 @@ func (suite *KubeTestSuite) TestFilterNamespaces() {
 			for _, ns := range t.args.namespaces {
 				suite.createNamespace(ns)
 			}
-			result, err := suite.clientset.filterNamespaces(t.args.filter, logger.NewStandardLogger())
+			result, err := suite.clientset.filterNamespaces(context.Background(), t.args.filter, logger.NewStandardLogger())
 			if t.expectError {
 				require.Error(suite.T(), err, "error was expected but got none.")
 				return
@@ -317,7 +317,7 @@ func (suite *KubeTestSuite) TestFilterNamespaces() {
 			// them, which the goroutine-per-namespace fan-out it replaced could not
 			// guarantee. Build the expectation in that same order so the assertion
 			// pins the ordering and not just the set.
-			nsList, err := suite.clientset.GetClusterNamespaces()
+			nsList, err := suite.clientset.GetClusterNamespaces(context.Background())
 			require.NoErrorf(suite.T(), err, "error listing cluster namespaces")
 			wantInClusterOrder := []string{}
 			for _, ns := range nsList {
