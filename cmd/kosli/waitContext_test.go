@@ -39,7 +39,11 @@ func runUntilCancelledAfterFirstRead(t *testing.T, server *httptest.Server, comm
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- innerMain(ctx, cmd, append([]string{"kosli"}, args...)) }()
-	<-firstRead
+	select {
+	case <-firstRead:
+	case err := <-done:
+		t.Fatalf("the command returned before its first read: %v", err)
+	}
 	cancel()
 
 	select {
