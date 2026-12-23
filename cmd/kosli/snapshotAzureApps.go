@@ -201,7 +201,7 @@ func (o *snapshotAzureAppsOptions) run(ctx context.Context, args []string) error
 	}
 	envName := args[0]
 	return newSnapshotReporter().report(ctx, envName, "azure-apps", func() (any, string, error) {
-		webAppsData, err := getAzureAppsData(o.azureStaticCredentials, o.appsFilter.Compile(), logger)
+		webAppsData, err := getAzureAppsData(o.azureStaticCredentials, ctx, o.appsFilter.Compile(), logger)
 		if err != nil {
 			return nil, "", err
 		}

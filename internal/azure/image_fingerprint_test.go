@@ -1,6 +1,7 @@
 package azure
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -228,7 +229,7 @@ func TestGetImageFingerprintRoutesNonACRHostsAnonymously(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := stubAnonymousFingerprint(t, sha, nil)
 
-			fingerprint, err := client.GetImageFingerprint(tc.imageName, logger.NewStandardLogger())
+			fingerprint, err := client.GetImageFingerprint(context.Background(), tc.imageName, logger.NewStandardLogger())
 			require.NoError(t, err)
 			require.Equal(t, sha, fingerprint)
 			require.Equal(t, tc.wantRef, *got, "the canonical reference must reach the resolver")
@@ -244,7 +245,7 @@ func TestGetImageFingerprintUsesACRForACRHost(t *testing.T) {
 
 	got := stubAnonymousFingerprint(t, strings.Repeat("a", 64), nil)
 
-	_, err := client.GetImageFingerprint("myregistry.azurecr.io/app:v1", logger.NewStandardLogger())
+	_, err := client.GetImageFingerprint(context.Background(), "myregistry.azurecr.io/app:v1", logger.NewStandardLogger())
 	require.Error(t, err)
 	require.Empty(t, *got, "an ACR host must not be resolved anonymously")
 	require.NotContains(t, err.Error(), "--digests-source logs",
@@ -264,7 +265,7 @@ func TestGetImageFingerprintRejectsSmuggledACRHost(t *testing.T) {
 		t.Run(imageName, func(t *testing.T) {
 			got := stubAnonymousFingerprint(t, strings.Repeat("a", 64), nil)
 
-			_, err := client.GetImageFingerprint(imageName, logger.NewStandardLogger())
+			_, err := client.GetImageFingerprint(context.Background(), imageName, logger.NewStandardLogger())
 			require.Error(t, err)
 			require.Contains(t, err.Error(), "failed to parse the image name")
 			require.Empty(t, *got, "must not resolve at all")
@@ -281,18 +282,18 @@ func TestGetImageFingerprintHoldsTheRegistryToAPinnedDigest(t *testing.T) {
 	other := strings.Repeat("b", 64)
 
 	stubAnonymousFingerprint(t, other, nil)
-	_, err := client.GetImageFingerprint("ghcr.io/owner/app@sha256:"+pinned, logger.NewStandardLogger())
+	_, err := client.GetImageFingerprint(context.Background(), "ghcr.io/owner/app@sha256:"+pinned, logger.NewStandardLogger())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "is pinned to digest sha256:"+pinned)
 
 	// A near miss, so a comparison of only part of the digest cannot pass.
 	stubAnonymousFingerprint(t, strings.Repeat("a", 63)+"b", nil)
-	_, err = client.GetImageFingerprint("ghcr.io/owner/app@sha256:"+pinned, logger.NewStandardLogger())
+	_, err = client.GetImageFingerprint(context.Background(), "ghcr.io/owner/app@sha256:"+pinned, logger.NewStandardLogger())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "is pinned to digest sha256:"+pinned)
 
 	stubAnonymousFingerprint(t, pinned, nil)
-	fingerprint, err := client.GetImageFingerprint("ghcr.io/owner/app@sha256:"+pinned, logger.NewStandardLogger())
+	fingerprint, err := client.GetImageFingerprint(context.Background(), "ghcr.io/owner/app@sha256:"+pinned, logger.NewStandardLogger())
 	require.NoError(t, err)
 	require.Equal(t, pinned, fingerprint)
 }
@@ -378,7 +379,7 @@ func TestGetImageFingerprintDrivesTheACRArmEndToEnd(t *testing.T) {
 	options, paths, hostsAsked := fakeACR(t, "sha256:"+want, http.StatusOK)
 	client := acrTestClient(t, options)
 
-	fingerprint, err := client.GetImageFingerprint("myregistry.azurecr.io/team/app:v1", logger.NewStandardLogger())
+	fingerprint, err := client.GetImageFingerprint(context.Background(), "myregistry.azurecr.io/team/app:v1", logger.NewStandardLogger())
 
 	require.NoError(t, err)
 	require.Equal(t, want, fingerprint)
@@ -395,7 +396,7 @@ func TestGetImageFingerprintACRArmRequestsThePinnedDigest(t *testing.T) {
 	options, paths, hostsAsked := fakeACR(t, "sha256:"+pinned, http.StatusOK)
 	client := acrTestClient(t, options)
 
-	fingerprint, err := client.GetImageFingerprint("myregistry.azurecr.io/app@sha256:"+pinned, logger.NewStandardLogger())
+	fingerprint, err := client.GetImageFingerprint(context.Background(), "myregistry.azurecr.io/app@sha256:"+pinned, logger.NewStandardLogger())
 
 	require.NoError(t, err)
 	require.Equal(t, pinned, fingerprint)
@@ -414,7 +415,7 @@ func TestGetImageFingerprintACRArmHoldsTheRegistryToAPinnedDigest(t *testing.T) 
 	options, _, _ := fakeACR(t, "sha256:"+nearMiss, http.StatusOK)
 	client := acrTestClient(t, options)
 
-	_, err := client.GetImageFingerprint("myregistry.azurecr.io/app@sha256:"+pinned, logger.NewStandardLogger())
+	_, err := client.GetImageFingerprint(context.Background(), "myregistry.azurecr.io/app@sha256:"+pinned, logger.NewStandardLogger())
 
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "is pinned to digest sha256:"+pinned)
@@ -427,7 +428,7 @@ func TestGetImageFingerprintACRArmReportsRegistryErrors(t *testing.T) {
 	options, _, _ := fakeACR(t, "", http.StatusNotFound)
 	client := acrTestClient(t, options)
 
-	_, err := client.GetImageFingerprint("myregistry.azurecr.io/app:v1", logger.NewStandardLogger())
+	_, err := client.GetImageFingerprint(context.Background(), "myregistry.azurecr.io/app:v1", logger.NewStandardLogger())
 
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "no digest returned",
@@ -452,7 +453,7 @@ func TestGetImageFingerprintACRArmRejectsUnusableDigests(t *testing.T) {
 			options, _, _ := fakeACR(t, tc.contentDigest, http.StatusOK)
 			client := acrTestClient(t, options)
 
-			fingerprint, err := client.GetImageFingerprint("myregistry.azurecr.io/app:v1", logger.NewStandardLogger())
+			fingerprint, err := client.GetImageFingerprint(context.Background(), "myregistry.azurecr.io/app:v1", logger.NewStandardLogger())
 
 			require.Error(t, err)
 			require.Empty(t, fingerprint)
@@ -483,7 +484,7 @@ func TestFingerprintDockerServiceUsesTheACRSource(t *testing.T) {
 	appName, appKind := "payments-api", "app"
 	imageName := "myregistry.azurecr.io/team/app:v1"
 
-	appData, err := client.fingerprintDockerService(
+	appData, err := client.fingerprintDockerService(context.Background(),
 		&armappservice.Site{Name: &appName, Kind: &appKind}, logger.NewStandardLogger(), imageName)
 
 	require.NoError(t, err)
@@ -506,7 +507,7 @@ func TestFingerprintDockerServicePropagatesResolverErrors(t *testing.T) {
 
 	appName, appKind := "payments-api", "app"
 
-	_, err := client.fingerprintDockerService(
+	_, err := client.fingerprintDockerService(context.Background(),
 		&armappservice.Site{Name: &appName, Kind: &appKind}, logger.NewStandardLogger(),
 		"myregistry.azurecr.io/team/app:v1")
 

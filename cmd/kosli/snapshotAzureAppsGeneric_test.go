@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"testing"
@@ -30,7 +31,7 @@ func TestSnapshotAzureAppsHasAHiddenGenericFlag(t *testing.T) {
 type SnapshotAzureAppsGenericTestSuite struct {
 	suite.Suite
 	args                 string
-	origGetAzureAppsData func(*azure.AzureStaticCredentials, *filters.CompiledResourceFilter, *log.Logger) ([]*azure.AppData, error)
+	origGetAzureAppsData func(*azure.AzureStaticCredentials, context.Context, *filters.CompiledResourceFilter, *log.Logger) ([]*azure.AppData, error)
 }
 
 func (suite *SnapshotAzureAppsGenericTestSuite) SetupTest() {
@@ -41,7 +42,7 @@ func (suite *SnapshotAzureAppsGenericTestSuite) SetupTest() {
 	}
 	suite.args = fmt.Sprintf(" --host %s --org %s --api-token %s", global.Host, global.Org, global.ApiToken)
 	suite.origGetAzureAppsData = getAzureAppsData
-	getAzureAppsData = func(*azure.AzureStaticCredentials, *filters.CompiledResourceFilter, *log.Logger) ([]*azure.AppData, error) {
+	getAzureAppsData = func(*azure.AzureStaticCredentials, context.Context, *filters.CompiledResourceFilter, *log.Logger) ([]*azure.AppData, error) {
 		return acmeAzureApps(), nil
 	}
 }
@@ -72,7 +73,7 @@ func (suite *SnapshotAzureAppsGenericTestSuite) TestSnapshotAzureAppsGenericCmd(
 func (suite *SnapshotAzureAppsGenericTestSuite) TestSnapshotAzureAppsGenericCmdAfterTypedAddsNoSnapshot() {
 	envName := "snapshot-azure-generic-after-typed-env"
 	CreateEnv(global.Org, envName, "azure-apps", suite.T())
-	getAzureAppsData = func(*azure.AzureStaticCredentials, *filters.CompiledResourceFilter, *log.Logger) ([]*azure.AppData, error) {
+	getAzureAppsData = func(*azure.AzureStaticCredentials, context.Context, *filters.CompiledResourceFilter, *log.Logger) ([]*azure.AppData, error) {
 		return append(acmeAzureApps(), &azure.AppData{
 			AppName: "acme-search", AppKind: "app,linux,container", DigestsSource: "logs",
 			Digests: map[string]string{"acmeregistry.azurecr.io/search:2.2.0": ""},

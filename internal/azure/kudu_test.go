@@ -121,7 +121,7 @@ func TestFingerprintZipServiceDownloadsFromTheSitesKuduHost(t *testing.T) {
 		"myapp.scm.chinacloudsites.cn": armappservice.HostTypeRepository,
 	})
 
-	appData, err := client.fingerprintZipService(site, logger.NewStandardLogger())
+	appData, err := client.fingerprintZipService(context.Background(), site, logger.NewStandardLogger())
 
 	require.NoError(t, err)
 	require.Regexp(t, `^[0-9a-f]{64}$`, appData.Digests["myapp"])
@@ -156,7 +156,7 @@ func TestGetAzureAppsDataRunsAgainstAStandinNamedByTheOverrides(t *testing.T) {
 	creds.AuthorityHost = standin.srv.URL
 	creds.ResourceManagerURL = standin.srv.URL
 
-	appsData, err := creds.getAzureAppsData(nil, standin.srv.Client(), logger.NewStandardLogger())
+	appsData, err := creds.getAzureAppsData(context.Background(), nil, standin.srv.Client(), logger.NewStandardLogger())
 
 	require.NoError(t, err)
 	require.Len(t, appsData, 1)
@@ -216,7 +216,7 @@ func TestFingerprintZipServiceRefusesAnUntrustedKuduHostBeforeAskingForAToken(t 
 		"attacker.example": armappservice.HostTypeRepository,
 	})
 
-	_, err = client.fingerprintZipService(site, logger.NewStandardLogger())
+	_, err = client.fingerprintZipService(context.Background(), site, logger.NewStandardLogger())
 
 	require.ErrorContains(t, err, "lists Kudu host [attacker.example]")
 	require.Empty(t, standin.received(), "nothing may be requested for an untrusted host")

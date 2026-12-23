@@ -13,7 +13,7 @@ import (
 func (o *snapshotAzureAppsOptions) runGeneric(ctx context.Context, args []string) error {
 	envName := args[0]
 	return newSnapshotReporter().reportGeneric(ctx, envName, "azure-apps", func() (any, string, error) {
-		apps, err := getAzureAppsData(o.azureStaticCredentials, o.appsFilter.Compile(), logger)
+		apps, err := getAzureAppsData(o.azureStaticCredentials, ctx, o.appsFilter.Compile(), logger)
 		if err != nil {
 			return nil, "", err
 		}
