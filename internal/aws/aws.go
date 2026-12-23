@@ -1041,7 +1041,10 @@ func getFilteredECSClusters(ctx context.Context, client ECSClustersAPI, allClust
 	return allClusters, listed, nil
 }
 
-// GetEcsTasksData returns a list of tasks data for an ECS cluster or service
+// GetEcsTasksData returns a list of tasks data for an ECS cluster or service.
+// No command calls it: snapshot ecs calls GetEcsReports, whose typed report
+// the tests hold to getTasksDataInClusterService, which this calls. Delete both
+// once GetEcsReports is released and proven in production.
 func (staticCreds *AWSStaticCreds) GetEcsTasksData(ctx context.Context, clusterFilter, serviceFilter *filters.ResourceFilterOptions, logger *logger.Logger) ([]*EcsTaskData, error) {
 	allTasksData := []*EcsTaskData{}
 	client, err := staticCreds.NewECSClient(ctx)

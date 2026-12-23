@@ -511,7 +511,7 @@ func (c *Client) do(p *RequestParams, sourced bool) (*HTTPResponse, error) {
 				return nil, cancelled
 			}
 			// err from retryable client is detailed enough
-			return nil, fmt.Errorf("%v", err)
+			return nil, fmt.Errorf("%w", err)
 		}
 
 		defer func() {

@@ -1,0 +1,115 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestSnapshotReporterFallsBackToTheTypedRouteWhenTheGenericOneIsForbidden(t *testing.T) {
+	server, fake := newFakeSnapshotServer(t)
+	fake.statusByPath = map[string]int{"/api/v2/environments/acme/prod/report": http.StatusForbidden}
+	reporter, _, out := newTestSnapshotReporter(t, server.URL, false)
+	collections := 0
+
+	err := reporter.reportGenericOrTyped(context.Background(), "prod", "ECS", func() (snapshotReports, error) {
+		collections++
+		return billingReports()
+	})
+
+	require.NoError(t, err)
+	require.Equal(t, 1, collections)
+	require.Len(t, fake.recorded, 2)
+	require.Equal(t, "/api/v2/environments/acme/prod/report", fake.recorded[0].path)
+	require.Equal(t, "1", fake.recorded[0].body["schema_version"])
+	require.Equal(t, "/api/v2/environments/acme/prod/report/ECS", fake.recorded[1].path)
+	require.Len(t, fake.recorded[1].body["artifacts"], 2)
+	require.Equal(t, "[2] containers were reported to environment prod\n", out.String())
+}
+
+func TestSnapshotReporterLogsTheTypedLineWhenTheGenericRouteAccepts(t *testing.T) {
+	server, fake := newFakeSnapshotServer(t)
+	reporter, _, out := newTestSnapshotReporter(t, server.URL, false)
+
+	err := reporter.reportGenericOrTyped(context.Background(), "prod", "ECS", billingReports)
+
+	require.NoError(t, err)
+	require.Len(t, fake.recorded, 1)
+	require.Equal(t, "/api/v2/environments/acme/prod/report", fake.recorded[0].path)
+	require.Equal(t, "[2] containers were reported to environment prod\n", out.String())
+}
+
+func TestSnapshotReporterFallsBackToTheTypedRouteOnAnyErrorAnswer(t *testing.T) {
+	for _, status := range []int{
+		http.StatusBadRequest,
+		http.StatusNotFound,
+		http.StatusInternalServerError,
+		http.StatusServiceUnavailable,
+	} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			server, fake := newFakeSnapshotServer(t)
+			fake.statusByPath = map[string]int{"/api/v2/environments/acme/prod/report": status}
+			reporter, _, _ := newTestSnapshotReporter(t, server.URL, false)
+
+			err := reporter.reportGenericOrTyped(context.Background(), "prod", "ECS", billingReports)
+
+			require.NoError(t, err)
+			require.Len(t, fake.recorded, 2)
+			require.Equal(t, "/api/v2/environments/acme/prod/report", fake.recorded[0].path)
+			require.Equal(t, "/api/v2/environments/acme/prod/report/ECS", fake.recorded[1].path)
+		})
+	}
+}
+
+func TestSnapshotReporterDoesNotFallBackWhenTheServerCannotBeReached(t *testing.T) {
+	server, _ := newFakeSnapshotServer(t)
+	reporter, _, _ := newTestSnapshotReporter(t, server.URL, false)
+	server.Close()
+
+	err := reporter.reportGenericOrTyped(context.Background(), "prod", "ECS", billingReports)
+
+	// The error is the last request's, and a typed one's URL ends in /ECS.
+	require.ErrorContains(t, err, `/api/v2/environments/acme/prod/report": `)
+	require.ErrorContains(t, err, "connection refused")
+}
+
+func TestSnapshotReporterPrintsOnlyTheTypedReportInDryRun(t *testing.T) {
+	server, fake := newFakeSnapshotServer(t)
+	typedReporter, _, typedOut := newTestSnapshotReporter(t, server.URL, true)
+	require.NoError(t, typedReporter.report(context.Background(), "prod", "ECS", twoContainers))
+	reporter, _, out := newTestSnapshotReporter(t, server.URL, true)
+
+	err := reporter.reportGenericOrTyped(context.Background(), "prod", "ECS", billingReports)
+
+	require.NoError(t, err)
+	require.Empty(t, fake.recorded)
+	require.Contains(t, out.String(), "/api/v2/environments/acme/prod/report/ECS")
+	require.Equal(t, typedOut.String(), out.String())
+}
+
+func TestSnapshotReporterEnsuresTheEnvironmentBeforeCollectingBothReports(t *testing.T) {
+	server, _ := newFakeSnapshotServer(t)
+	reporter, ensured, _ := newTestSnapshotReporter(t, server.URL, false)
+	var ensuredWhenCollecting []string
+
+	err := reporter.reportGenericOrTyped(context.Background(), "prod", "ECS", func() (snapshotReports, error) {
+		ensuredWhenCollecting = append([]string{}, ensured.calls...)
+		return billingReports()
+	})
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"prod/ECS"}, ensuredWhenCollecting)
+	require.Equal(t, []string{"prod/ECS"}, ensured.calls)
+}
+
+// billingReports is one collection's generic and typed reports.
+func billingReports() (snapshotReports, error) {
+	generic, _, err := oneWorkload()
+	if err != nil {
+		return snapshotReports{}, err
+	}
+	typed, reported, err := twoContainers()
+	return snapshotReports{generic: generic, typed: typed, reported: reported}, err
+}

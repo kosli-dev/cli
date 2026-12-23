@@ -135,14 +135,14 @@ func TestAHarvestCancelledPartWayReturnsAnError(t *testing.T) {
 			_, err := getS3DataFromMetadataClient(ctx, countedS3{checksummedBucket(bucket), calls}, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, false, log)
 			return err
 		},
-		"ecs workloads": func(ctx context.Context, calls *cancelAfter) error {
+		"ecs reports": func(ctx context.Context, calls *cancelAfter) error {
 			client := &FakeECSClient{
 				Clusters:    []ecsTypes.Cluster{{ClusterName: aws.String("prod")}},
 				ServiceArns: []string{billingServiceArn},
 				Services:    []ecsTypes.Service{billingService()},
 				TaskPages:   [][]ecsTypes.Task{{billingTask(billingContainer(billingImage, billingSha))}},
 			}
-			_, err := ecsWorkloads(ctx, countedECS{client, calls}, everything.Compile(), everything.Compile(), log)
+			_, err := ecsReports(ctx, countedECS{client, calls}, everything.Compile(), everything.Compile(), log)
 			return err
 		},
 	} {

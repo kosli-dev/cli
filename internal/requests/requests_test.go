@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -878,4 +879,21 @@ func TestGivingUpKeepsTheLastStatusForCallers(t *testing.T) {
 	require.ErrorAs(t, unanswered, &gaveUp)
 	require.Zero(t, gaveUp.Status)
 	require.EqualError(t, unanswered, "giving up after 3 attempt(s): connection refused")
+}
+
+func TestDoKeepsTheLastStatusWhenRetriesRunOut(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(server.Close)
+	url := server.URL + "/environments"
+	client, err := NewKosliClient("", 0, false, logger.NewStandardLogger())
+	require.NoError(t, err)
+
+	_, err = client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: url})
+
+	require.EqualError(t, err, `Get "`+url+`": giving up after 1 attempt(s): HTTP 500 Internal Server Error`)
+	var gaveUp *GaveUpError
+	require.ErrorAs(t, err, &gaveUp)
+	require.Equal(t, http.StatusInternalServerError, gaveUp.Status)
 }

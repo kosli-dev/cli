@@ -30,6 +30,8 @@ type fakeSnapshotServer struct {
 	// status and body answer every request; zero status means 201.
 	status int
 	body   string
+	// statusByPath answers the paths it names, in place of status.
+	statusByPath map[string]int
 }
 
 func newFakeSnapshotServer(t *testing.T) (*httptest.Server, *fakeSnapshotServer) {
@@ -54,6 +56,9 @@ func newFakeSnapshotServer(t *testing.T) (*httptest.Server, *fakeSnapshotServer)
 		status := fake.status
 		if status == 0 {
 			status = http.StatusCreated
+		}
+		if pathStatus, ok := fake.statusByPath[r.URL.Path]; ok {
+			status = pathStatus
 		}
 		w.WriteHeader(status)
 		_, _ = fmt.Fprint(w, fake.body)
