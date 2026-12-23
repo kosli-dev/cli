@@ -187,7 +187,7 @@ func (o *snapshotS3Options) run(ctx context.Context, args []string) error {
 	}
 	envName := args[0]
 	return newSnapshotReporter().report(ctx, envName, "S3", func() (any, string, error) {
-		s3Data, err := o.harvest()
+		s3Data, err := o.harvest(ctx)
 		if err != nil {
 			return nil, "", err
 		}
@@ -196,12 +196,12 @@ func (o *snapshotS3Options) run(ctx context.Context, args []string) error {
 	})
 }
 
-func (o *snapshotS3Options) harvest() ([]*aws.S3Data, error) {
+func (o *snapshotS3Options) harvest(ctx context.Context) ([]*aws.S3Data, error) {
 	if o.fingerprintSource == fingerprintSourceMetadata {
-		return o.awsStaticCreds.GetS3DataFromMetadata(o.bucket, o.includePaths, o.includeRegex, o.excludePaths, o.excludeRegex,
+		return o.awsStaticCreds.GetS3DataFromMetadata(ctx, o.bucket, o.includePaths, o.includeRegex, o.excludePaths, o.excludeRegex,
 			o.downloadLimits, o.skipUnusable, logger)
 	}
-	return o.awsStaticCreds.GetS3Data(o.bucket, o.includePaths, o.includeRegex, o.excludePaths, o.excludeRegex, o.downloadLimits, logger)
+	return o.awsStaticCreds.GetS3Data(ctx, o.bucket, o.includePaths, o.includeRegex, o.excludePaths, o.excludeRegex, o.downloadLimits, logger)
 }
 
 func (o *snapshotS3Options) validateSkipUnusable() error {

@@ -1,6 +1,7 @@
 package aws
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 	"time"
@@ -161,7 +162,7 @@ func TestEcsServiceTasks(t *testing.T) {
 		second.TaskArn = aws.String(billingNextTaskArn)
 		client := &FakeECSClient{TaskPages: [][]ecsTypes.Task{{first}, {second}}}
 
-		actual, err := ecsServiceTasks(client, "prod", billingService())
+		actual, err := ecsServiceTasks(context.Background(), client, "prod", billingService())
 
 		require.NoError(t, err)
 		require.Equal(t, []ecsTypes.Task{first, second}, actual)
@@ -179,7 +180,7 @@ func TestEcsWorkloads(t *testing.T) {
 		}
 		everything := (&filters.ResourceFilterOptions{}).Compile()
 
-		actual, err := ecsWorkloads(client, everything, everything, logger.NewStandardLogger())
+		actual, err := ecsWorkloads(context.Background(), client, everything, everything, logger.NewStandardLogger())
 
 		require.NoError(t, err)
 		require.Equal(t, []envreport.Workload{

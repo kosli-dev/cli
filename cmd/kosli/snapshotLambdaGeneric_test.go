@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"testing"
@@ -86,7 +87,7 @@ func useFakeLambdaFunctions() {
 		function("invoice-mailer", "dmt9/3Vn0qE4zsxWiTFJLYp6lome9cGFfART5995HT0=", types.PackageTypeZip),
 		function("thumbnailer", "e908950659e56bb886acbb0ecf9b8f38bf6e0382ede71095e166269ee4db601e", types.PackageTypeImage),
 	}}
-	aws.NewLambdaClientFunc = func(_ *aws.AWSStaticCreds) (aws.LambdaAPI, error) {
+	aws.NewLambdaClientFunc = func(_ context.Context, _ *aws.AWSStaticCreds) (aws.LambdaAPI, error) {
 		return client, nil
 	}
 }

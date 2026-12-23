@@ -232,9 +232,9 @@ func (suite *AWSTestSuite) TestNewAWSConfigFromEnvOrFlags() {
 		},
 	} {
 		suite.Run(t.name, func() {
-			config, err := t.creds.NewAWSConfigFromEnvOrFlags()
+			config, err := t.creds.NewAWSConfigFromEnvOrFlags(context.Background())
 			require.False(suite.T(), (err != nil) != t.wantErr,
-				"NewAWSConfigFromEnvOrFlags() error = %v, wantErr %v", err, t.wantErr)
+				"NewAWSConfigFromEnvOrFlags(context.Background()) error = %v, wantErr %v", err, t.wantErr)
 			if !t.wantErr {
 				require.NotNil(suite.T(), config)
 				if t.checkRegion {
@@ -277,23 +277,23 @@ func (suite *AWSTestSuite) TestAWSClients() {
 		},
 	} {
 		suite.Run(t.name, func() {
-			s3Client, err := t.creds.NewS3Client()
+			s3Client, err := t.creds.NewS3Client(context.Background())
 			require.False(suite.T(), (err != nil) != t.wantErr,
-				"NewS3Client() error = %v, wantErr %v", err, t.wantErr)
+				"NewS3Client(context.Background()) error = %v, wantErr %v", err, t.wantErr)
 			if !t.wantErr {
 				require.NotNil(suite.T(), s3Client)
 			}
 
-			lambdaClient, err := t.creds.NewLambdaClient()
+			lambdaClient, err := t.creds.NewLambdaClient(context.Background())
 			require.False(suite.T(), (err != nil) != t.wantErr,
-				"NewLambdaClient() error = %v, wantErr %v", err, t.wantErr)
+				"NewLambdaClient(context.Background()) error = %v, wantErr %v", err, t.wantErr)
 			if !t.wantErr {
 				require.NotNil(suite.T(), lambdaClient)
 			}
 
-			ecsClient, err := t.creds.NewECSClient()
+			ecsClient, err := t.creds.NewECSClient(context.Background())
 			require.False(suite.T(), (err != nil) != t.wantErr,
-				"NewECSClient() error = %v, wantErr %v", err, t.wantErr)
+				"NewECSClient(context.Background()) error = %v, wantErr %v", err, t.wantErr)
 			if !t.wantErr {
 				require.NotNil(suite.T(), ecsClient)
 			}
@@ -357,9 +357,9 @@ func (suite *AWSTestSuite) TestGetLambdaPackageData() {
 	} {
 		suite.Run(t.name, func() {
 			skipIfCredsUnset(suite.T(), t.requireEnvVars, t.creds)
-			data, err := t.creds.GetLambdaPackageData(t.filter, logger.NewStandardLogger())
+			data, err := t.creds.GetLambdaPackageData(context.Background(), t.filter, logger.NewStandardLogger())
 			require.False(suite.T(), (err != nil) != t.wantErr,
-				"GetLambdaPackageData() error = %v, wantErr %v", err, t.wantErr)
+				"GetLambdaPackageData(context.Background()) error = %v, wantErr %v", err, t.wantErr)
 			if !t.wantErr {
 				require.Len(suite.T(), data, len(t.expectedFunctions))
 				for _, expected := range t.expectedFunctions {
@@ -433,9 +433,9 @@ func (suite *AWSTestSuite) TestGetS3Data() {
 	} {
 		suite.Run(t.name, func() {
 			skipIfCredsUnset(suite.T(), t.requireEnvVars, t.creds)
-			data, err := t.creds.GetS3Data(t.bucketName, t.includePaths, nil, t.excludePaths, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+			data, err := t.creds.GetS3Data(context.Background(), t.bucketName, t.includePaths, nil, t.excludePaths, nil, DefaultDownloadLimits, logger.NewStandardLogger())
 			require.False(suite.T(), (err != nil) != t.wantErr,
-				"GetS3Data() error = %v, wantErr %v", err, t.wantErr)
+				"GetS3Data(context.Background()) error = %v, wantErr %v", err, t.wantErr)
 			if !t.wantErr {
 				if t.wantFingerprint == "" {
 					require.Contains(suite.T(), data[0].Digests, t.bucketName)
@@ -698,9 +698,9 @@ func (suite *AWSTestSuite) TestGetEcsTasksData() {
 			if t.serviceFilter == nil {
 				t.serviceFilter = new(filters.ResourceFilterOptions)
 			}
-			data, err := t.creds.GetEcsTasksData(t.clusterFilter, t.serviceFilter, logger.NewStandardLogger())
+			data, err := t.creds.GetEcsTasksData(context.Background(), t.clusterFilter, t.serviceFilter, logger.NewStandardLogger())
 			require.False(suite.T(), (err != nil) != t.wantErr,
-				"GetEcsTasksData() error = %v, wantErr %v", err, t.wantErr)
+				"GetEcsTasksData(context.Background()) error = %v, wantErr %v", err, t.wantErr)
 			if !t.wantErr {
 				require.GreaterOrEqual(suite.T(), len(data), t.minNumberOfArtifacts)
 			}
@@ -841,7 +841,7 @@ func (suite *AWSTestSuite) TestGetFilteredLambdaFuncs() {
 			}
 			compiledFilter := t.filter.Compile()
 
-			result, _, err := getFilteredLambdaFuncs(client, nil, &[]types.FunctionConfiguration{}, compiledFilter)
+			result, _, err := getFilteredLambdaFuncs(context.Background(), client, nil, &[]types.FunctionConfiguration{}, compiledFilter)
 			if t.wantErr {
 				require.Error(suite.T(), err)
 				return
@@ -930,7 +930,7 @@ func (suite *AWSTestSuite) TestGetLambdaPackageDataFromClient() {
 		},
 	} {
 		suite.Run(t.name, func() {
-			data, err := getLambdaPackageDataFromClient(t.client, t.filter, logger.NewStandardLogger())
+			data, err := getLambdaPackageDataFromClient(context.Background(), t.client, t.filter, logger.NewStandardLogger())
 			if t.wantErr {
 				require.Error(suite.T(), err)
 				return
@@ -967,7 +967,7 @@ func (suite *AWSTestSuite) TestGetLambdaPackageDataFromClientWarnsWhenFiltersLea
 				client.Functions[i].PackageType = types.PackageTypeImage
 			}
 			var warnings bytes.Buffer
-			_, err := getLambdaPackageDataFromClient(client, t.filter, logger.NewLogger(io.Discard, &warnings, false))
+			_, err := getLambdaPackageDataFromClient(context.Background(), client, t.filter, logger.NewLogger(io.Discard, &warnings, false))
 			require.NoError(suite.T(), err)
 			if t.wantWarn {
 				require.Contains(suite.T(), warnings.String(), warning)
@@ -1177,7 +1177,7 @@ func (suite *AWSTestSuite) TestGetS3DataFromClient() {
 				DownloadObjectErr: t.downloadErr,
 			}
 
-			data, err := getS3DataFromClient(client, fakeS3TestBucketName, t.includePaths,
+			data, err := getS3DataFromClient(context.Background(), client, fakeS3TestBucketName, t.includePaths,
 				t.includeRegex, t.excludePaths, t.excludeRegex, DefaultDownloadLimits, logger.NewStandardLogger())
 
 			if t.wantErr {
@@ -1239,7 +1239,7 @@ func (suite *AWSTestSuite) TestGetS3DataFromClientReportsNothingToFingerprintAsA
 			client := &FakeS3Client{Bucket: fakeS3TestBucketName, Objects: t.objects}
 			var info, warnings bytes.Buffer
 
-			data, err := getS3DataFromClient(client, fakeS3TestBucketName, t.includePaths, t.includeRegex,
+			data, err := getS3DataFromClient(context.Background(), client, fakeS3TestBucketName, t.includePaths, t.includeRegex,
 				t.excludePaths, t.excludeRegex, DefaultDownloadLimits, logger.NewLogger(&info, &warnings, false))
 
 			require.NoError(suite.T(), err)
@@ -1267,7 +1267,7 @@ func (suite *AWSTestSuite) TestGetS3DataFromClientFilterEquivalence() {
 
 	fingerprint := func(objects map[string][]byte, includePaths, includeRegex, excludePaths, excludeRegex []string) string {
 		client := &FakeS3Client{Bucket: fakeS3TestBucketName, Objects: objects}
-		data, err := getS3DataFromClient(client, fakeS3TestBucketName, includePaths,
+		data, err := getS3DataFromClient(context.Background(), client, fakeS3TestBucketName, includePaths,
 			includeRegex, excludePaths, excludeRegex, DefaultDownloadLimits, logger.NewStandardLogger())
 		require.NoError(suite.T(), err)
 		require.Len(suite.T(), data, 1)
@@ -1339,7 +1339,7 @@ func (suite *AWSTestSuite) TestGetS3DataFromClientRejectsKeysWithDotDotSegments(
 		},
 	}
 
-	_, err := getS3DataFromClient(poisoned, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+	_, err := getS3DataFromClient(context.Background(), poisoned, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
 	require.Error(suite.T(), err, "a key containing a \"..\" segment must fail the snapshot instead of silently overwriting another object's download")
 	require.Contains(suite.T(), err.Error(), "uploads/user-a/../../protected/release.bin")
 }
@@ -1354,7 +1354,7 @@ func (suite *AWSTestSuite) TestGetS3DataFromClientCollidingKeysAreAnError() {
 		},
 	}
 
-	_, err := getS3DataFromClient(client, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+	_, err := getS3DataFromClient(context.Background(), client, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
 	require.Error(suite.T(), err)
 	require.Contains(suite.T(), err.Error(), "[a//b]", "the error must name both colliding keys")
 	require.Contains(suite.T(), err.Error(), "[a/b]", "the error must name both colliding keys")
@@ -1372,7 +1372,7 @@ func (suite *AWSTestSuite) TestGetS3DataFromClientObjectAndPrefixCollideAreAnErr
 		},
 	}
 
-	_, err := getS3DataFromClient(client, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+	_, err := getS3DataFromClient(context.Background(), client, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
 	require.Error(suite.T(), err)
 	require.Contains(suite.T(), err.Error(), "object key [a]", "the error must name the object")
 	require.Contains(suite.T(), err.Error(), "object key [a/b]", "the error must name an object under the prefix")
@@ -1405,9 +1405,9 @@ func (suite *AWSTestSuite) TestGetS3DataFromClientKeepsTodaysLayoutForUnusualKey
 		},
 	}
 
-	unusualData, err := getS3DataFromClient(unusual, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+	unusualData, err := getS3DataFromClient(context.Background(), unusual, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
-	todayData, err := getS3DataFromClient(today, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
+	todayData, err := getS3DataFromClient(context.Background(), today, fakeS3TestBucketName, nil, nil, nil, nil, DefaultDownloadLimits, logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
 	require.Len(suite.T(), unusualData, 1)
 	require.Len(suite.T(), todayData, 1)

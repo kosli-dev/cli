@@ -153,7 +153,7 @@ func (o *snapshotLambdaOptions) run(ctx context.Context, args []string) error {
 	}
 	envName := args[0]
 	return newSnapshotReporter().report(ctx, envName, "lambda", func() (any, string, error) {
-		lambdaData, err := o.awsStaticCreds.GetLambdaPackageData(o.filter, logger)
+		lambdaData, err := o.awsStaticCreds.GetLambdaPackageData(ctx, o.filter, logger)
 		if err != nil {
 			return nil, "", err
 		}

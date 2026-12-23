@@ -24,7 +24,7 @@ func addGenericFlag(cmd *cobra.Command, generic *bool) {
 func (o *snapshotECSOptions) runGeneric(ctx context.Context, args []string) error {
 	envName := args[0]
 	return newSnapshotReporter().reportGeneric(ctx, envName, "ECS", func() (any, string, error) {
-		workloads, err := o.awsStaticCreds.GetEcsWorkloads(o.clustersFilter, o.serviceFilter, logger)
+		workloads, err := o.awsStaticCreds.GetEcsWorkloads(ctx, o.clustersFilter, o.serviceFilter, logger)
 		if err != nil {
 			return nil, "", err
 		}

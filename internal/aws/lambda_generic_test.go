@@ -2,6 +2,7 @@ package aws
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"testing"
@@ -72,7 +73,7 @@ func TestLambdaWorkloads(t *testing.T) {
 		filter := &filters.ResourceFilterOptions{ExcludeNames: []string{"invoice-importer"}}
 		var warnings bytes.Buffer
 
-		workloads, err := lambdaWorkloads(acmeFunctions(), filter.Compile(), logger.NewLogger(io.Discard, &warnings, false))
+		workloads, err := lambdaWorkloads(context.Background(), acmeFunctions(), filter.Compile(), logger.NewLogger(io.Discard, &warnings, false))
 
 		require.NoError(t, err)
 		shas := map[string]string{}
@@ -90,7 +91,7 @@ func TestLambdaWorkloads(t *testing.T) {
 		filter := &filters.ResourceFilterOptions{IncludeNames: []string{"invoice-mialer"}}
 		var warnings bytes.Buffer
 
-		workloads, err := lambdaWorkloads(acmeFunctions(), filter.Compile(), logger.NewLogger(io.Discard, &warnings, false))
+		workloads, err := lambdaWorkloads(context.Background(), acmeFunctions(), filter.Compile(), logger.NewLogger(io.Discard, &warnings, false))
 
 		require.NoError(t, err)
 		require.Equal(t, []envreport.Workload{}, workloads)
@@ -117,7 +118,7 @@ func TestLambdaWorkloads(t *testing.T) {
 			client := acmeFunctions()
 			tc.spoil(&client.Functions[0])
 
-			workloads, err := lambdaWorkloads(client, (&filters.ResourceFilterOptions{}).Compile(), logger.NewStandardLogger())
+			workloads, err := lambdaWorkloads(context.Background(), client, (&filters.ResourceFilterOptions{}).Compile(), logger.NewStandardLogger())
 
 			require.ErrorContains(t, err, tc.wantErr)
 			require.Nil(t, workloads)

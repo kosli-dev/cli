@@ -104,7 +104,7 @@ func TestLambdaContract_RealAWS(t *testing.T) {
 	testHelpers.SkipIfEnvVarUnset(t, []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"})
 
 	creds := &AWSStaticCreds{Region: "eu-central-1"}
-	client, err := creds.NewLambdaClient()
+	client, err := creds.NewLambdaClient(context.Background())
 	require.NoError(t, err)
 
 	runLambdaContractTests(t, client, "cli-tests")

@@ -24,7 +24,10 @@ type FakeECSClient struct {
 	TaskPages [][]ecsTypes.Task
 }
 
-func (f *FakeECSClient) ListTasks(_ context.Context, params *ecs.ListTasksInput, _ ...func(*ecs.Options)) (*ecs.ListTasksOutput, error) {
+func (f *FakeECSClient) ListTasks(ctx context.Context, params *ecs.ListTasksInput, _ ...func(*ecs.Options)) (*ecs.ListTasksOutput, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	page := 0
 	if params.NextToken != nil {
 		_, err := fmt.Sscanf(*params.NextToken, "page-%d", &page)
@@ -45,7 +48,10 @@ func (f *FakeECSClient) ListTasks(_ context.Context, params *ecs.ListTasksInput,
 	return output, nil
 }
 
-func (f *FakeECSClient) DescribeTasks(_ context.Context, params *ecs.DescribeTasksInput, _ ...func(*ecs.Options)) (*ecs.DescribeTasksOutput, error) {
+func (f *FakeECSClient) DescribeTasks(ctx context.Context, params *ecs.DescribeTasksInput, _ ...func(*ecs.Options)) (*ecs.DescribeTasksOutput, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	output := &ecs.DescribeTasksOutput{}
 	for _, page := range f.TaskPages {
 		for _, task := range page {
@@ -57,7 +63,10 @@ func (f *FakeECSClient) DescribeTasks(_ context.Context, params *ecs.DescribeTas
 	return output, nil
 }
 
-func (f *FakeECSClient) ListClusters(_ context.Context, _ *ecs.ListClustersInput, _ ...func(*ecs.Options)) (*ecs.ListClustersOutput, error) {
+func (f *FakeECSClient) ListClusters(ctx context.Context, _ *ecs.ListClustersInput, _ ...func(*ecs.Options)) (*ecs.ListClustersOutput, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	arns := make([]string, len(f.Clusters))
 	for i, c := range f.Clusters {
 		arns[i] = "arn:aws:ecs:eu-central-1:123:cluster/" + *c.ClusterName
@@ -65,15 +74,24 @@ func (f *FakeECSClient) ListClusters(_ context.Context, _ *ecs.ListClustersInput
 	return &ecs.ListClustersOutput{ClusterArns: arns}, nil
 }
 
-func (f *FakeECSClient) DescribeClusters(_ context.Context, _ *ecs.DescribeClustersInput, _ ...func(*ecs.Options)) (*ecs.DescribeClustersOutput, error) {
+func (f *FakeECSClient) DescribeClusters(ctx context.Context, _ *ecs.DescribeClustersInput, _ ...func(*ecs.Options)) (*ecs.DescribeClustersOutput, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return &ecs.DescribeClustersOutput{Clusters: f.Clusters}, nil
 }
 
-func (f *FakeECSClient) ListServices(_ context.Context, _ *ecs.ListServicesInput, _ ...func(*ecs.Options)) (*ecs.ListServicesOutput, error) {
+func (f *FakeECSClient) ListServices(ctx context.Context, _ *ecs.ListServicesInput, _ ...func(*ecs.Options)) (*ecs.ListServicesOutput, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return &ecs.ListServicesOutput{ServiceArns: f.ServiceArns}, nil
 }
 
-func (f *FakeECSClient) DescribeServices(_ context.Context, params *ecs.DescribeServicesInput, _ ...func(*ecs.Options)) (*ecs.DescribeServicesOutput, error) {
+func (f *FakeECSClient) DescribeServices(ctx context.Context, params *ecs.DescribeServicesInput, _ ...func(*ecs.Options)) (*ecs.DescribeServicesOutput, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// Mirror the real AWS ECS API, which rejects an empty Services list with
 	// InvalidParameterException: Services cannot be empty.
 	if len(params.Services) == 0 {

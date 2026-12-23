@@ -277,7 +277,7 @@ func TestS3Contract_RealAWS(t *testing.T) {
 	testHelpers.SkipIfEnvVarUnset(t, []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"})
 
 	creds := &AWSStaticCreds{Region: "eu-central-1"}
-	client, err := defaultNewS3Client(creds)
+	client, err := defaultNewS3Client(context.Background(), creds)
 	require.NoError(t, err)
 
 	runS3ContractTests(t, client, "kosli-cli-public", "README.md", "")

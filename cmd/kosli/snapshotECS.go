@@ -202,7 +202,7 @@ func (o *snapshotECSOptions) run(ctx context.Context, args []string) error {
 	}
 	envName := args[0]
 	return newSnapshotReporter().report(ctx, envName, "ECS", func() (any, string, error) {
-		tasksData, err := o.awsStaticCreds.GetEcsTasksData(o.clustersFilter, o.serviceFilter, logger)
+		tasksData, err := o.awsStaticCreds.GetEcsTasksData(ctx, o.clustersFilter, o.serviceFilter, logger)
 		if err != nil {
 			return nil, "", err
 		}

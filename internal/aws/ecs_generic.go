@@ -35,20 +35,20 @@ type ECSWorkloadsAPI interface {
 
 // GetEcsWorkloads is the version 1 workload of every service in the
 // clusters and services the filters keep, for snapshot ecs --generic.
-func (staticCreds *AWSStaticCreds) GetEcsWorkloads(clusterFilter, serviceFilter *filters.ResourceFilterOptions, logger *logger.Logger) ([]envreport.Workload, error) {
-	client, err := staticCreds.NewECSClient()
+func (staticCreds *AWSStaticCreds) GetEcsWorkloads(ctx context.Context, clusterFilter, serviceFilter *filters.ResourceFilterOptions, logger *logger.Logger) ([]envreport.Workload, error) {
+	client, err := staticCreds.NewECSClient(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create ECS client: %w", err)
 	}
-	return ecsWorkloads(client, clusterFilter.Compile(), serviceFilter.Compile(), logger)
+	return ecsWorkloads(ctx, client, clusterFilter.Compile(), serviceFilter.Compile(), logger)
 }
 
 // ecsWorkloads is the version 1 workload of every service in the clusters
 // and services the filters keep, warning, as the legacy path does, when a
 // filter leaves out every cluster or service it was given.
-func ecsWorkloads(client ECSWorkloadsAPI, clusterFilter, serviceFilter *filters.CompiledResourceFilter, logger *logger.Logger) ([]envreport.Workload, error) {
+func ecsWorkloads(ctx context.Context, client ECSWorkloadsAPI, clusterFilter, serviceFilter *filters.CompiledResourceFilter, logger *logger.Logger) ([]envreport.Workload, error) {
 	workloads := []envreport.Workload{}
-	clusters, listedClusters, err := getFilteredECSClusters(client, &[]ecsTypes.Cluster{}, clusterFilter, nil, logger)
+	clusters, listedClusters, err := getFilteredECSClusters(ctx, client, &[]ecsTypes.Cluster{}, clusterFilter, nil, logger)
 	if err != nil {
 		return nil, fmt.Errorf("failed to filter ECS clusters: %w", err)
 	}
@@ -56,14 +56,14 @@ func ecsWorkloads(client ECSWorkloadsAPI, clusterFilter, serviceFilter *filters.
 	listedServices, keptServices := 0, 0
 	for _, cluster := range *clusters {
 		clusterName := *cluster.ClusterName
-		services, listed, err := getFilteredECSServicesInCluster(client, clusterName, &[]ecsTypes.Service{}, serviceFilter, nil, logger)
+		services, listed, err := getFilteredECSServicesInCluster(ctx, client, clusterName, &[]ecsTypes.Service{}, serviceFilter, nil, logger)
 		if err != nil {
 			return nil, fmt.Errorf("failed to filter ECS services in cluster %s: %w", clusterName, err)
 		}
 		listedServices += listed
 		keptServices += len(*services)
 		for _, service := range *services {
-			tasks, err := ecsServiceTasks(client, clusterName, service)
+			tasks, err := ecsServiceTasks(ctx, client, clusterName, service)
 			if err != nil {
 				return nil, fmt.Errorf("failed to get tasks data in cluster %s: %w", clusterName, err)
 			}
@@ -76,19 +76,19 @@ func ecsWorkloads(client ECSWorkloadsAPI, clusterFilter, serviceFilter *filters.
 
 // ecsServiceTasks is every task of the service, gathered from each page
 // ListTasks returns (100 at a time), so one service is one set of tasks.
-func ecsServiceTasks(client ECSTasksAPI, clusterName string, service ecsTypes.Service) ([]ecsTypes.Task, error) {
+func ecsServiceTasks(ctx context.Context, client ECSTasksAPI, clusterName string, service ecsTypes.Service) ([]ecsTypes.Task, error) {
 	tasks := []ecsTypes.Task{}
 	listInput := &ecs.ListTasksInput{
 		Cluster:     aws.String(clusterName),
 		ServiceName: service.ServiceName,
 	}
 	for {
-		listTasksOutput, err := client.ListTasks(context.Background(), listInput)
+		listTasksOutput, err := client.ListTasks(ctx, listInput)
 		if err != nil {
 			return tasks, err
 		}
 		if len(listTasksOutput.TaskArns) > 0 {
-			result, err := client.DescribeTasks(context.Background(), &ecs.DescribeTasksInput{
+			result, err := client.DescribeTasks(ctx, &ecs.DescribeTasksInput{
 				Cluster: aws.String(clusterName),
 				Tasks:   listTasksOutput.TaskArns,
 			})

@@ -113,7 +113,7 @@ func (s *AWSStaticCreds) GetConfigOptFns() []func(*config.LoadOptions) error {
 // throttling is detected, rather than each goroutine retrying independently.
 //
 // More details: https://pkg.go.dev/github.com/aws/aws-sdk-go-v2/aws/retry
-func (staticCreds *AWSStaticCreds) NewAWSConfigFromEnvOrFlags() (aws.Config, error) {
+func (staticCreds *AWSStaticCreds) NewAWSConfigFromEnvOrFlags(ctx context.Context) (aws.Config, error) {
 	optFns := staticCreds.GetConfigOptFns()
 	optFns = append(optFns, config.WithRetryer(func() aws.Retryer {
 		return retry.NewAdaptiveMode(func(o *retry.AdaptiveModeOptions) {
@@ -122,12 +122,12 @@ func (staticCreds *AWSStaticCreds) NewAWSConfigFromEnvOrFlags() (aws.Config, err
 			})
 		})
 	}))
-	return config.LoadDefaultConfig(context.TODO(), optFns...)
+	return config.LoadDefaultConfig(ctx, optFns...)
 }
 
 // NewS3Client returns a new S3 API client
-func (staticCreds *AWSStaticCreds) NewS3Client() (*s3.Client, error) {
-	cfg, err := staticCreds.NewAWSConfigFromEnvOrFlags()
+func (staticCreds *AWSStaticCreds) NewS3Client(ctx context.Context) (*s3.Client, error) {
+	cfg, err := staticCreds.NewAWSConfigFromEnvOrFlags(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -175,8 +175,8 @@ type s3Client struct {
 }
 
 // defaultNewS3Client creates a real S3 client from credentials.
-func defaultNewS3Client(creds *AWSStaticCreds) (S3API, error) {
-	client, err := creds.NewS3Client()
+func defaultNewS3Client(ctx context.Context, creds *AWSStaticCreds) (S3API, error) {
+	client, err := creds.NewS3Client(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -201,8 +201,8 @@ func ResetS3ClientFactory() {
 }
 
 // NewLambdaClient returns a new Lambda API client
-func (staticCreds *AWSStaticCreds) NewLambdaClient() (*lambda.Client, error) {
-	cfg, err := staticCreds.NewAWSConfigFromEnvOrFlags()
+func (staticCreds *AWSStaticCreds) NewLambdaClient(ctx context.Context) (*lambda.Client, error) {
+	cfg, err := staticCreds.NewAWSConfigFromEnvOrFlags(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -217,8 +217,8 @@ type LambdaAPI interface {
 }
 
 // defaultNewLambdaClient creates a real Lambda client from credentials.
-func defaultNewLambdaClient(creds *AWSStaticCreds) (LambdaAPI, error) {
-	return creds.NewLambdaClient()
+func defaultNewLambdaClient(ctx context.Context, creds *AWSStaticCreds) (LambdaAPI, error) {
+	return creds.NewLambdaClient(ctx)
 }
 
 // NewLambdaClientFunc is the factory used by GetLambdaPackageData to create a
@@ -245,8 +245,8 @@ type ECSServicesAPI interface {
 }
 
 // NewECSClient returns a new ECS API client
-func (staticCreds *AWSStaticCreds) NewECSClient() (*ecs.Client, error) {
-	cfg, err := staticCreds.NewAWSConfigFromEnvOrFlags()
+func (staticCreds *AWSStaticCreds) NewECSClient(ctx context.Context) (*ecs.Client, error) {
+	cfg, err := staticCreds.NewAWSConfigFromEnvOrFlags(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -256,14 +256,14 @@ func (staticCreds *AWSStaticCreds) NewECSClient() (*ecs.Client, error) {
 // getFilteredLambdaFuncs fetches a filtered set of lambda functions recursively (50 at a time) and returns a list of FunctionConfiguration
 // and the number of functions listed before filtering.
 // filter is pre-compiled by the caller, so its regex patterns are not re-compiled per function or per page
-func getFilteredLambdaFuncs(client LambdaAPI, nextMarker *string, allFunctions *[]types.FunctionConfiguration,
+func getFilteredLambdaFuncs(ctx context.Context, client LambdaAPI, nextMarker *string, allFunctions *[]types.FunctionConfiguration,
 	filter *filters.CompiledResourceFilter) (*[]types.FunctionConfiguration, int, error) {
 	params := &lambda.ListFunctionsInput{}
 	if nextMarker != nil {
 		params.Marker = nextMarker
 	}
 
-	listFunctionsOutput, err := client.ListFunctions(context.TODO(), params)
+	listFunctionsOutput, err := client.ListFunctions(ctx, params)
 	if err != nil {
 		return allFunctions, 0, err
 	}
@@ -284,7 +284,7 @@ func getFilteredLambdaFuncs(client LambdaAPI, nextMarker *string, allFunctions *
 	}
 
 	if listFunctionsOutput.NextMarker != nil {
-		_, listedOnLaterPages, err := getFilteredLambdaFuncs(client, listFunctionsOutput.NextMarker, allFunctions, filter)
+		_, listedOnLaterPages, err := getFilteredLambdaFuncs(ctx, client, listFunctionsOutput.NextMarker, allFunctions, filter)
 		listed += listedOnLaterPages
 		if err != nil {
 			return allFunctions, listed, err
@@ -294,22 +294,22 @@ func getFilteredLambdaFuncs(client LambdaAPI, nextMarker *string, allFunctions *
 }
 
 // GetLambdaPackageData returns a digest and metadata of a Lambda function package
-func (staticCreds *AWSStaticCreds) GetLambdaPackageData(filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]*LambdaData, error) {
-	client, err := NewLambdaClientFunc(staticCreds)
+func (staticCreds *AWSStaticCreds) GetLambdaPackageData(ctx context.Context, filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]*LambdaData, error) {
+	client, err := NewLambdaClientFunc(ctx, staticCreds)
 	if err != nil {
 		return []*LambdaData{}, err
 	}
-	return getLambdaPackageDataFromClient(client, filter, logger)
+	return getLambdaPackageDataFromClient(ctx, client, filter, logger)
 }
 
 // getLambdaPackageDataFromClient fetches Lambda function data using the provided LambdaAPI client.
-func getLambdaPackageDataFromClient(client LambdaAPI, filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]*LambdaData, error) {
+func getLambdaPackageDataFromClient(ctx context.Context, client LambdaAPI, filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]*LambdaData, error) {
 	lambdaData := []*LambdaData{}
 
 	// compile the filter patterns once, instead of once per function and per page
 	compiledFilter := filter.Compile()
 
-	filteredFunctions, listed, err := getFilteredLambdaFuncs(client, nil, &[]types.FunctionConfiguration{}, compiledFilter)
+	filteredFunctions, listed, err := getFilteredLambdaFuncs(ctx, client, nil, &[]types.FunctionConfiguration{}, compiledFilter)
 	if err != nil {
 		return lambdaData, err
 	}
@@ -322,7 +322,7 @@ func getLambdaPackageDataFromClient(client LambdaAPI, filter *filters.ResourceFi
 
 	// run concurrently
 	errs := make(chan error, 1) // Buffered only for the first error
-	ctx, cancel := context.WithCancel(context.Background())
+	fetchCtx, cancel := context.WithCancel(ctx)
 	defer cancel() // Make sure it's called to release resources even if no errors
 
 	for _, function := range *filteredFunctions {
@@ -331,11 +331,11 @@ func getLambdaPackageDataFromClient(client LambdaAPI, filter *filters.ResourceFi
 			defer wg.Done()
 			// Check if any error occurred in any other gorouties:
 			select {
-			case <-ctx.Done():
+			case <-fetchCtx.Done():
 				return // Error somewhere, terminate
 			default: // Default is a must to avoid blocking
 			}
-			oneLambdaData, err := getAndProcessOneLambdaFunc(client, functionName)
+			oneLambdaData, err := getAndProcessOneLambdaFunc(fetchCtx, client, functionName)
 			if err != nil {
 				// Non-blocking send of error
 				select {
@@ -356,20 +356,25 @@ func getLambdaPackageDataFromClient(client LambdaAPI, filter *filters.ResourceFi
 
 	wg.Wait()
 	// Return (first) error, if any:
-	if ctx.Err() != nil {
-		return lambdaData, <-errs
+	if err := ctx.Err(); err != nil {
+		return lambdaData, err
+	}
+	select {
+	case err := <-errs:
+		return lambdaData, err
+	default:
 	}
 
 	return lambdaData, nil
 }
 
 // getAndProcessOneLambdaFunc get a lambda function by its name and return a LambdaData object from it
-func getAndProcessOneLambdaFunc(client LambdaAPI, functionName string) (*LambdaData, error) {
+func getAndProcessOneLambdaFunc(ctx context.Context, client LambdaAPI, functionName string) (*LambdaData, error) {
 	params := &lambda.GetFunctionConfigurationInput{
 		FunctionName: aws.String(functionName),
 	}
 
-	function, err := client.GetFunctionConfiguration(context.TODO(), params)
+	function, err := client.GetFunctionConfiguration(ctx, params)
 	if err != nil {
 		return &LambdaData{}, err
 	}
@@ -471,23 +476,23 @@ func objectMatchesFilter(key string, paths []string, patterns []*regexp.Regexp) 
 // includePaths / excludePaths match object keys by literal prefix.
 // includeRegex / excludeRegex match object keys by Go regular expression.
 // Include and exclude filters are mutually exclusive (callers enforce this).
-func (staticCreds *AWSStaticCreds) GetS3Data(bucket string, includePaths, includeRegex, excludePaths, excludeRegex []string, limits DownloadLimits, logger *logger.Logger) ([]*S3Data, error) {
-	client, err := NewS3ClientFunc(staticCreds)
+func (staticCreds *AWSStaticCreds) GetS3Data(ctx context.Context, bucket string, includePaths, includeRegex, excludePaths, excludeRegex []string, limits DownloadLimits, logger *logger.Logger) ([]*S3Data, error) {
+	client, err := NewS3ClientFunc(ctx, staticCreds)
 	if err != nil {
 		return []*S3Data{}, err
 	}
-	return getS3DataFromClient(client, bucket, includePaths, includeRegex, excludePaths, excludeRegex, limits, logger)
+	return getS3DataFromClient(ctx, client, bucket, includePaths, includeRegex, excludePaths, excludeRegex, limits, logger)
 }
 
 // getS3DataFromClient harvests bucket content using the provided S3API client,
 // downloading and hashing each object.
-func getS3DataFromClient(client S3API, bucket string, includePaths, includeRegex, excludePaths, excludeRegex []string, limits DownloadLimits, logger *logger.Logger) ([]*S3Data, error) {
-	return getS3DataWithSource(client, downloadDigests(client, bucket, logger), bucket, includePaths, includeRegex, excludePaths, excludeRegex, limits, logger)
+func getS3DataFromClient(ctx context.Context, client S3API, bucket string, includePaths, includeRegex, excludePaths, excludeRegex []string, limits DownloadLimits, logger *logger.Logger) ([]*S3Data, error) {
+	return getS3DataWithSource(ctx, client, downloadDigests(client, bucket, logger), bucket, includePaths, includeRegex, excludePaths, excludeRegex, limits, logger)
 }
 
 // getS3DataWithSource lists and filters the bucket, then fingerprints what is
 // left with digests from source.
-func getS3DataWithSource(client S3API, source s3DigestSource, bucket string, includePaths, includeRegex, excludePaths, excludeRegex []string, limits DownloadLimits, logger *logger.Logger) ([]*S3Data, error) {
+func getS3DataWithSource(ctx context.Context, client S3API, source s3DigestSource, bucket string, includePaths, includeRegex, excludePaths, excludeRegex []string, limits DownloadLimits, logger *logger.Logger) ([]*S3Data, error) {
 	s3Data := []*S3Data{}
 
 	includeRegexCompiled, err := compilePathRegex(includeRegex)
@@ -499,7 +504,7 @@ func getS3DataWithSource(client S3API, source s3DigestSource, bucket string, inc
 		return s3Data, err
 	}
 
-	objects, err := listMatchingS3Objects(client, bucket, includePaths, includeRegexCompiled, excludePaths, excludeRegexCompiled)
+	objects, err := listMatchingS3Objects(ctx, client, bucket, includePaths, includeRegexCompiled, excludePaths, excludeRegexCompiled)
 	if err != nil {
 		return s3Data, err
 	}
@@ -519,7 +524,7 @@ func getS3DataWithSource(client S3API, source s3DigestSource, bucket string, inc
 		return s3Data, fmt.Errorf("bucket [%s] reported no modification time for any matching object", bucket)
 	}
 
-	fingerprint, err := fingerprintS3Tree(client, source, bucket, objects, limits, logger)
+	fingerprint, err := fingerprintS3Tree(ctx, client, source, bucket, objects, limits, logger)
 	if err != nil {
 		return s3Data, err
 	}
@@ -596,7 +601,7 @@ const DefaultMetadataConcurrency = 32
 
 // listMatchingS3Objects lists the bucket, dropping folder markers and keys the
 // filters exclude, in the order S3 returns them.
-func listMatchingS3Objects(client S3ListAPI, bucket string, includePaths []string, includeRegex []*regexp.Regexp,
+func listMatchingS3Objects(ctx context.Context, client S3ListAPI, bucket string, includePaths []string, includeRegex []*regexp.Regexp,
 	excludePaths []string, excludeRegex []*regexp.Regexp) ([]s3Object, error) {
 	objects := []s3Object{}
 	seen := map[string]bool{}
@@ -604,7 +609,7 @@ func listMatchingS3Objects(client S3ListAPI, bucket string, includePaths []strin
 		Bucket: aws.String(bucket),
 	})
 	for paginator.HasMorePages() {
-		page, err := paginator.NextPage(context.TODO())
+		page, err := paginator.NextPage(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -682,8 +687,8 @@ func downloadDigests(downloader S3DownloadAPI, bucket string, logger *logger.Log
 }
 
 // fingerprintS3Objects fingerprints the objects with the download source.
-func fingerprintS3Objects(downloader S3DownloadAPI, bucket string, objects []s3Object, limits DownloadLimits, logger *logger.Logger) (string, error) {
-	fingerprint, err := fingerprintS3Tree(downloader, downloadDigests(downloader, bucket, logger), bucket, objects, limits, logger)
+func fingerprintS3Objects(ctx context.Context, downloader S3DownloadAPI, bucket string, objects []s3Object, limits DownloadLimits, logger *logger.Logger) (string, error) {
+	fingerprint, err := fingerprintS3Tree(ctx, downloader, downloadDigests(downloader, bucket, logger), bucket, objects, limits, logger)
 	return fingerprint.sha256, err
 }
 
@@ -697,7 +702,7 @@ func fingerprintS3Objects(downloader S3DownloadAPI, bucket string, objects []s3O
 //
 // With source.skipUnusable, the objects it cannot supply a digest for are
 // dropped and the rest are fingerprinted as if the bucket never held them.
-func fingerprintS3Tree(downloader S3DownloadAPI, source s3DigestSource, bucket string, objects []s3Object, limits DownloadLimits, logger *logger.Logger) (s3Fingerprint, error) {
+func fingerprintS3Tree(ctx context.Context, downloader S3DownloadAPI, source s3DigestSource, bucket string, objects []s3Object, limits DownloadLimits, logger *logger.Logger) (s3Fingerprint, error) {
 	keys := make([]string, len(objects))
 	for i, object := range objects {
 		keys[i] = object.key
@@ -731,7 +736,7 @@ func fingerprintS3Tree(downloader S3DownloadAPI, source s3DigestSource, bucket s
 		if file.Path == digest.IgnoreFileName {
 			fetch = downloadDigests(downloader, bucket, logger)
 		}
-		sha256, err := fetch.sha256(context.TODO(), tempDir, objects[0])
+		sha256, err := fetch.sha256(ctx, tempDir, objects[0])
 		var unusableErr unusableChecksumError
 		if source.skipUnusable && errors.As(err, &unusableErr) {
 			logger.Debug("%s", err)
@@ -749,7 +754,7 @@ func fingerprintS3Tree(downloader S3DownloadAPI, source s3DigestSource, bucket s
 		if paths[key] != digest.IgnoreFileName {
 			continue
 		}
-		sha256, err := downloadAndHashS3Object(context.TODO(), downloader, tempDir, bucket, key, func(file *os.File) error {
+		sha256, err := downloadAndHashS3Object(ctx, downloader, tempDir, bucket, key, func(file *os.File) error {
 			if _, err := file.Seek(0, io.SeekStart); err != nil {
 				return err
 			}
@@ -787,7 +792,7 @@ func fingerprintS3Tree(downloader S3DownloadAPI, source s3DigestSource, bucket s
 
 	// Each fetch writes its own slot, so the manifest stays in listing order
 	// however the fetches interleave.
-	skipped, err := fetchS3DigestsInParallel(source, tempDir, objects, toDownload, files, limits, logger)
+	skipped, err := fetchS3DigestsInParallel(ctx, source, tempDir, objects, toDownload, files, limits, logger)
 	if err != nil {
 		return s3Fingerprint{}, err
 	}
@@ -852,9 +857,9 @@ func ignoreRuleError(err error) error {
 // context so nothing further starts. unusableChecksumErrors are collected
 // and reported together instead, or, with source.skipUnusable, returned as the
 // indexes of the objects to leave out.
-func fetchS3DigestsInParallel(source s3DigestSource, tempDir string, objects []s3Object, indexes []int,
+func fetchS3DigestsInParallel(ctx context.Context, source s3DigestSource, tempDir string, objects []s3Object, indexes []int,
 	files []digest.VirtualFile, limits DownloadLimits, logger *logger.Logger) ([]int, error) {
-	ctx, cancel := context.WithCancel(context.Background())
+	fetchCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	budget := semaphore.NewWeighted(max(limits.BytesInFlight, 1))
@@ -884,11 +889,11 @@ func fetchS3DigestsInParallel(source s3DigestSource, tempDir string, objects []s
 				var weight int64
 				if source.usesDisk {
 					weight = max(min(object.size, limits.BytesInFlight), 1)
-					if err := budget.Acquire(ctx, weight); err != nil {
+					if err := budget.Acquire(fetchCtx, weight); err != nil {
 						return // cancelled while waiting
 					}
 				}
-				sha256, err := source.sha256(ctx, tempDir, object)
+				sha256, err := source.sha256(fetchCtx, tempDir, object)
 				if source.usesDisk {
 					budget.Release(weight)
 				}
@@ -913,13 +918,16 @@ feed:
 	for _, i := range indexes {
 		select {
 		case work <- i:
-		case <-ctx.Done():
+		case <-fetchCtx.Done():
 			break feed
 		}
 	}
 	close(work)
 	wg.Wait()
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	select {
 	case err := <-firstErr:
 		return nil, err
@@ -983,19 +991,19 @@ func downloadAndHashS3Object(ctx context.Context, downloader S3DownloadAPI, temp
 // getFilteredECSClusters fetches a filtered set of ECS clusters recursively (50 at a time) and returns a list of ecs Clusters
 // and the number of clusters listed before filtering.
 // clusterFilter is pre-compiled by the caller, so its regex patterns are not re-compiled per cluster or per page
-func getFilteredECSClusters(client ECSClustersAPI, allClusters *[]ecsTypes.Cluster,
+func getFilteredECSClusters(ctx context.Context, client ECSClustersAPI, allClusters *[]ecsTypes.Cluster,
 	clusterFilter *filters.CompiledResourceFilter, nextToken *string, logger *logger.Logger) (*[]ecsTypes.Cluster, int, error) {
 	params := &ecs.ListClustersInput{}
 	if nextToken != nil {
 		params.NextToken = nextToken
 	}
 
-	listClustersOutput, err := client.ListClusters(context.TODO(), params)
+	listClustersOutput, err := client.ListClusters(ctx, params)
 	if err != nil {
 		return allClusters, 0, err
 	}
 
-	describeClustersOutput, err := client.DescribeClusters(context.TODO(), &ecs.DescribeClustersInput{Clusters: listClustersOutput.ClusterArns})
+	describeClustersOutput, err := client.DescribeClusters(ctx, &ecs.DescribeClustersInput{Clusters: listClustersOutput.ClusterArns})
 	if err != nil {
 		return allClusters, 0, err
 	}
@@ -1017,7 +1025,7 @@ func getFilteredECSClusters(client ECSClustersAPI, allClusters *[]ecsTypes.Clust
 	}
 
 	if listClustersOutput.NextToken != nil {
-		_, listedOnLaterPages, err := getFilteredECSClusters(client, allClusters, clusterFilter, listClustersOutput.NextToken, logger)
+		_, listedOnLaterPages, err := getFilteredECSClusters(ctx, client, allClusters, clusterFilter, listClustersOutput.NextToken, logger)
 		listed += listedOnLaterPages
 		if err != nil {
 			return allClusters, listed, err
@@ -1034,9 +1042,9 @@ func getFilteredECSClusters(client ECSClustersAPI, allClusters *[]ecsTypes.Clust
 }
 
 // GetEcsTasksData returns a list of tasks data for an ECS cluster or service
-func (staticCreds *AWSStaticCreds) GetEcsTasksData(clusterFilter, serviceFilter *filters.ResourceFilterOptions, logger *logger.Logger) ([]*EcsTaskData, error) {
+func (staticCreds *AWSStaticCreds) GetEcsTasksData(ctx context.Context, clusterFilter, serviceFilter *filters.ResourceFilterOptions, logger *logger.Logger) ([]*EcsTaskData, error) {
 	allTasksData := []*EcsTaskData{}
-	client, err := staticCreds.NewECSClient()
+	client, err := staticCreds.NewECSClient(ctx)
 	if err != nil {
 		return allTasksData, fmt.Errorf("failed to create ECS client: %w", err)
 	}
@@ -1045,7 +1053,7 @@ func (staticCreds *AWSStaticCreds) GetEcsTasksData(clusterFilter, serviceFilter 
 	compiledClusterFilter := clusterFilter.Compile()
 	compiledServiceFilter := serviceFilter.Compile()
 
-	filteredClusters, listedClusters, err := getFilteredECSClusters(client, &[]ecsTypes.Cluster{}, compiledClusterFilter, nil, logger)
+	filteredClusters, listedClusters, err := getFilteredECSClusters(ctx, client, &[]ecsTypes.Cluster{}, compiledClusterFilter, nil, logger)
 	if err != nil {
 		return allTasksData, fmt.Errorf("failed to filter ECS clusters: %w", err)
 	}
@@ -1064,7 +1072,7 @@ func (staticCreds *AWSStaticCreds) GetEcsTasksData(clusterFilter, serviceFilter 
 		go func(clusterName string) {
 			defer wg.Done()
 
-			filteredServices, listed, err := getFilteredECSServicesInCluster(client, clusterName, &[]ecsTypes.Service{}, compiledServiceFilter, nil, logger)
+			filteredServices, listed, err := getFilteredECSServicesInCluster(ctx, client, clusterName, &[]ecsTypes.Service{}, compiledServiceFilter, nil, logger)
 			if err != nil {
 				errChan <- fmt.Errorf("failed to filter ECS services in cluster %s: %w", clusterName, err)
 				return
@@ -1074,7 +1082,7 @@ func (staticCreds *AWSStaticCreds) GetEcsTasksData(clusterFilter, serviceFilter 
 			keptServices += len(*filteredServices)
 			mutex.Unlock()
 
-			tasksData, err := getTasksDataInClusterService(client, clusterName, filteredServices, nil, logger)
+			tasksData, err := getTasksDataInClusterService(ctx, client, clusterName, filteredServices, nil, logger)
 			if err != nil {
 				errChan <- fmt.Errorf("failed to get tasks data in cluster %s: %w", clusterName, err)
 				return
@@ -1104,7 +1112,7 @@ func (staticCreds *AWSStaticCreds) GetEcsTasksData(clusterFilter, serviceFilter 
 // getFilteredECSServicesInCluster fetches a filtered set of ECS services recursively (10 at a time) and returns a list of ecs Services
 // and the number of services listed before filtering.
 // serviceFilter is pre-compiled by the caller, so its regex patterns are not re-compiled per service, per page or per cluster
-func getFilteredECSServicesInCluster(client ECSServicesAPI, cluster string, allServices *[]ecsTypes.Service, serviceFilter *filters.CompiledResourceFilter,
+func getFilteredECSServicesInCluster(ctx context.Context, client ECSServicesAPI, cluster string, allServices *[]ecsTypes.Service, serviceFilter *filters.CompiledResourceFilter,
 	nextToken *string, logger *logger.Logger) (*[]ecsTypes.Service, int, error) {
 	listInput := &ecs.ListServicesInput{
 		Cluster: aws.String(cluster),
@@ -1112,7 +1120,7 @@ func getFilteredECSServicesInCluster(client ECSServicesAPI, cluster string, allS
 	if nextToken != nil {
 		listInput.NextToken = nextToken
 	}
-	listServicesOutput, err := client.ListServices(context.TODO(), listInput)
+	listServicesOutput, err := client.ListServices(ctx, listInput)
 	if err != nil {
 		return allServices, 0, err
 	}
@@ -1125,7 +1133,7 @@ func getFilteredECSServicesInCluster(client ECSServicesAPI, cluster string, allS
 		return allServices, 0, nil
 	}
 
-	describeServicesOutput, err := client.DescribeServices(context.TODO(), &ecs.DescribeServicesInput{Cluster: aws.String(cluster), Services: listServicesOutput.ServiceArns})
+	describeServicesOutput, err := client.DescribeServices(ctx, &ecs.DescribeServicesInput{Cluster: aws.String(cluster), Services: listServicesOutput.ServiceArns})
 	if err != nil {
 		return allServices, 0, err
 	}
@@ -1147,7 +1155,7 @@ func getFilteredECSServicesInCluster(client ECSServicesAPI, cluster string, allS
 	}
 
 	if listServicesOutput.NextToken != nil {
-		_, listedOnLaterPages, err := getFilteredECSServicesInCluster(client, cluster, allServices, serviceFilter, listServicesOutput.NextToken, logger)
+		_, listedOnLaterPages, err := getFilteredECSServicesInCluster(ctx, client, cluster, allServices, serviceFilter, listServicesOutput.NextToken, logger)
 		listed += listedOnLaterPages
 		if err != nil {
 			return allServices, listed, err
@@ -1164,7 +1172,7 @@ func getFilteredECSServicesInCluster(client ECSServicesAPI, cluster string, allS
 }
 
 // getTasksDataInClusterService fetches a filtered set of ECS tasks recursively (100 at a time) and returns a list of ecs Tasks
-func getTasksDataInClusterService(client *ecs.Client, clusterName string, filteredServices *[]ecsTypes.Service, nextToken *string, logger *logger.Logger) ([]*EcsTaskData, error) {
+func getTasksDataInClusterService(ctx context.Context, client *ecs.Client, clusterName string, filteredServices *[]ecsTypes.Service, nextToken *string, logger *logger.Logger) ([]*EcsTaskData, error) {
 	tasksData := []*EcsTaskData{}
 	var mutex sync.Mutex
 	var wg sync.WaitGroup
@@ -1187,7 +1195,7 @@ func getTasksDataInClusterService(client *ecs.Client, clusterName string, filter
 				Cluster: aws.String(clusterName),
 			}
 
-			listTasksOutput, err := client.ListTasks(context.Background(), listInput)
+			listTasksOutput, err := client.ListTasks(ctx, listInput)
 			if err != nil {
 				errChan <- err
 				return
@@ -1196,7 +1204,7 @@ func getTasksDataInClusterService(client *ecs.Client, clusterName string, filter
 
 			if len(tasks) > 0 {
 				descriptionInput.Tasks = tasks
-				result, err := client.DescribeTasks(context.Background(), descriptionInput)
+				result, err := client.DescribeTasks(ctx, descriptionInput)
 				if err != nil {
 					errChan <- err
 					return
@@ -1234,7 +1242,7 @@ func getTasksDataInClusterService(client *ecs.Client, clusterName string, filter
 
 			// Handle pagination for this service's tasks
 			if listTasksOutput.NextToken != nil {
-				additionalTasksData, err := getTasksDataInClusterService(client, clusterName, &[]ecsTypes.Service{svc}, listTasksOutput.NextToken, logger)
+				additionalTasksData, err := getTasksDataInClusterService(ctx, client, clusterName, &[]ecsTypes.Service{svc}, listTasksOutput.NextToken, logger)
 				if err != nil {
 					errChan <- err
 					return
