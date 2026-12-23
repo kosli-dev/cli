@@ -42,7 +42,7 @@ func reportedOnce(t *testing.T, generic bool, content string) ([]string, error) 
 	require.NoError(t, os.WriteFile(specFile, []byte(content), 0o600))
 	o := &snapshotPathsOptions{pathSpecFile: specFile, generic: generic}
 
-	if err := o.runUntil(context.Background(), reporter, []string{"prod"}, nil); err != nil {
+	if err := o.runWith(context.Background(), reporter, []string{"prod"}); err != nil {
 		return nil, err
 	}
 
@@ -211,11 +211,11 @@ func TestSnapshotPathsWatchFailsWhenAGlobsDirectoryIsMissing(t *testing.T) {
 	require.NoError(t, os.WriteFile(specFile, []byte(globPathsFile(filepath.Join(missing, "*"))), 0o600))
 	o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true, watchDebounce: reloadDebounce}
 	done := make(chan error, 1)
-	stop := make(chan struct{})
-	defer close(stop)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	go func() {
-		done <- o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+		done <- o.runWith(ctx, reporter, []string{"prod"})
 	}()
 
 	select {

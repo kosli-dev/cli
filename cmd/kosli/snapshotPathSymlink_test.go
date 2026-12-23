@@ -19,10 +19,11 @@ func startPathWatch(t *testing.T, generic bool, path string) *pathsFileWatch {
 	t.Helper()
 	srv, fake := newFakeSnapshotServer(t)
 	reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
-	w := &pathsFileWatch{t: t, fake: fake, generic: generic, stop: make(chan struct{}), done: make(chan error, 1)}
+	w := &pathsFileWatch{t: t, fake: fake, generic: generic, done: make(chan error, 1)}
+	w.ctx, w.stop = context.WithCancel(context.Background())
 	o := &snapshotPathOptions{path: path, artifactName: "app", watch: true, generic: generic, watchDebounce: reloadDebounce}
 	go func() {
-		w.done <- o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return w.stop })
+		w.done <- o.runWith(w.ctx, reporter, []string{"prod"})
 	}()
 	t.Cleanup(w.stopAndWait)
 	require.Eventually(t, func() bool { return recordedCount(fake) >= 1 }, 10*time.Second, 20*time.Millisecond)

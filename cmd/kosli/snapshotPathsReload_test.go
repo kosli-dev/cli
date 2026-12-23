@@ -21,8 +21,10 @@ type pathsFileWatch struct {
 	fake     *fakeSnapshotServer
 	generic  bool
 	specFile string
-	stop     chan struct{}
-	done     chan error
+	// ctx is the watch's context, and stop cancels it.
+	ctx  context.Context
+	stop context.CancelFunc
+	done chan error
 }
 
 // pathsFileContent is a paths file naming each of dirs as an artifact.
@@ -52,12 +54,12 @@ func startWatchOnPathsFile(t *testing.T, generic bool, specFile string) *pathsFi
 	w := &pathsFileWatch{
 		t: t, fake: fake, generic: generic,
 		specFile: specFile,
-		stop:     make(chan struct{}),
 		done:     make(chan error, 1),
 	}
+	w.ctx, w.stop = context.WithCancel(context.Background())
 	o := &snapshotPathsOptions{pathSpecFile: w.specFile, watch: true, generic: generic, watchDebounce: reloadDebounce}
 	go func() {
-		w.done <- o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return w.stop })
+		w.done <- o.runWith(w.ctx, reporter, []string{"prod"})
 	}()
 	t.Cleanup(w.stopAndWait)
 	require.Eventually(t, func() bool { return recordedCount(fake) >= 1 }, 10*time.Second, 20*time.Millisecond)
@@ -71,11 +73,11 @@ func (w *pathsFileWatch) write(content string) {
 
 func (w *pathsFileWatch) stopAndWait() {
 	select {
-	case <-w.stop:
+	case <-w.ctx.Done():
 		return
 	default:
 	}
-	close(w.stop)
+	w.stop()
 	select {
 	case err := <-w.done:
 		require.NoError(w.t, err)
@@ -319,7 +321,7 @@ func firstReportOfWatchPaths(t *testing.T, loaded watchedPaths, load func() (wat
 	specFile := filepath.Join(t.TempDir(), "paths.yml")
 	require.NoError(t, os.WriteFile(specFile, []byte("version: 1\n"), 0o600))
 	reported := make(chan int, 64)
-	stop := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
 		report := func(spec *server.PathsSpec) error {
@@ -329,10 +331,10 @@ func firstReportOfWatchPaths(t *testing.T, loaded watchedPaths, load func() (wat
 			}
 			return nil
 		}
-		done <- watchPaths(loaded, &pathsSource{specFile: specFile, load: load}, stop, report, defaultWatchTiming(reloadDebounce))
+		done <- watchPaths(ctx, loaded, &pathsSource{specFile: specFile, load: load}, report, defaultWatchTiming(reloadDebounce))
 	}()
 	t.Cleanup(func() {
-		close(stop)
+		cancel()
 		require.NoError(t, <-done)
 	})
 
@@ -375,7 +377,7 @@ func watchPathsThatCannotBeSetUp(t *testing.T, reportErr error) (reports int, er
 		reports++
 		return reportErr
 	}
-	err = watchPaths(watchedPaths{spec: pathsSpecOf(t.TempDir())}, source, make(chan struct{}), report, defaultWatchTiming(reloadDebounce))
+	err = watchPaths(context.Background(), watchedPaths{spec: pathsSpecOf(t.TempDir())}, source, report, defaultWatchTiming(reloadDebounce))
 	return reports, err
 }
 

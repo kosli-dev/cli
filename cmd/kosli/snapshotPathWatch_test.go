@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -9,11 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -32,8 +29,8 @@ func TestSnapshotPathWatchReportsUntilStopped(t *testing.T) {
 	file := writeWatchedFile(t, dir, "app.conf")
 	o := &snapshotPathOptions{path: dir, artifactName: "app-config", watch: true}
 
-	runWatchUntilRecorded(t, fake, []string{file}, 2, func(stop <-chan struct{}) error {
-		return o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+	runWatchUntilRecorded(t, fake, []string{file}, 2, func(ctx context.Context) error {
+		return o.runWith(ctx, reporter, []string{"prod"})
 	})
 
 	fake.mu.Lock()
@@ -55,8 +52,8 @@ func TestSnapshotPathsWatchReportsUntilStopped(t *testing.T) {
 	require.NoError(t, os.WriteFile(specFile, []byte(spec), 0o600))
 	o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true}
 
-	runWatchUntilRecorded(t, fake, []string{configFile, binFile}, 3, func(stop <-chan struct{}) error {
-		return o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+	runWatchUntilRecorded(t, fake, []string{configFile, binFile}, 3, func(ctx context.Context) error {
+		return o.runWith(ctx, reporter, []string{"prod"})
 	})
 
 	fake.mu.Lock()
@@ -89,20 +86,20 @@ func (r *failingReport) count() int {
 }
 
 // startWatch watches artifacts, which is set up when it returns, and returns what
-// ends the watch: closing stop and requiring a clean return.
+// ends the watch: cancelling its context and requiring a clean return.
 func startWatch(t *testing.T, artifacts []server.ArtifactPathSpec, report func() error, timing watchTiming) (stopAndWait func()) {
 	t.Helper()
 	watch, err := startPathsWatch(artifacts)
 	require.NoError(t, err)
-	stop := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
 		defer watch.close()
-		done <- watch.run(stop, report, timing)
+		done <- watch.run(ctx, report, timing)
 	}()
 	return func() {
 		t.Helper()
-		close(stop)
+		cancel()
 		select {
 		case err := <-done:
 			require.NoError(t, err)
@@ -139,11 +136,11 @@ func startBubbledWatch(t *testing.T, artifact server.ArtifactPathSpec, timing wa
 	// The events are made here and not by startPathsWatch: notify sends from
 	// goroutines of its own, which may not use a channel of the bubble.
 	w.watch = &pathsWatch{artifacts: artifacts, events: make(chan notify.EventInfo, 8)}
-	stop := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- w.watch.run(stop, w.report, timing) }()
+	go func() { done <- w.watch.run(ctx, w.report, timing) }()
 	t.Cleanup(func() {
-		close(stop)
+		cancel()
 		require.NoError(t, <-done)
 	})
 	return w
@@ -208,10 +205,10 @@ func TestSnapshotPathsWatchReportsChangesInTwoPathsOnce(t *testing.T) {
 			require.NoError(t, os.WriteFile(specFile, []byte(spec), 0o600))
 			debounce := 300 * time.Millisecond
 			o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true, generic: generic, watchDebounce: debounce}
-			stop := make(chan struct{})
+			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan error, 1)
 			go func() {
-				done <- o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+				done <- o.runWith(ctx, reporter, []string{"prod"})
 			}()
 
 			// A report still on its way from start-up would be counted as one
@@ -226,7 +223,7 @@ func TestSnapshotPathsWatchReportsChangesInTwoPathsOnce(t *testing.T) {
 			require.Eventually(t, func() bool { return recordedCount(fake) > sent }, 20*time.Second, 20*time.Millisecond)
 			require.Never(t, func() bool { return recordedCount(fake) > sent+1 }, 3*debounce, 20*time.Millisecond)
 
-			close(stop)
+			cancel()
 			require.NoError(t, <-done)
 		})
 	}
@@ -248,7 +245,7 @@ func TestSnapshotPathCommandsRejectANegativeWatchDebounce(t *testing.T) {
 		reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
 		o := &snapshotPathOptions{path: t.TempDir(), artifactName: "app", watch: true, watchDebounce: -time.Second}
 
-		err := o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return nil })
+		err := o.runWith(context.Background(), reporter, []string{"prod"})
 
 		require.EqualError(t, err, "--watch-debounce must not be negative, got -1s")
 		require.Zero(t, recordedCount(fake))
@@ -258,7 +255,7 @@ func TestSnapshotPathCommandsRejectANegativeWatchDebounce(t *testing.T) {
 		reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
 		o := &snapshotPathsOptions{pathSpecFile: "unread.yml", watch: true, watchDebounce: -time.Second}
 
-		err := o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return nil })
+		err := o.runWith(context.Background(), reporter, []string{"prod"})
 
 		require.EqualError(t, err, "--watch-debounce must not be negative, got -1s")
 		require.Zero(t, recordedCount(fake))
@@ -383,21 +380,6 @@ func TestPathsWatchReportsAnIncludedChangeWhileExcludedOnesContinue(t *testing.T
 	})
 }
 
-// SIGTERM is what a process supervisor sends to stop a service.
-func TestInterruptedIsClosedBySIGTERM(t *testing.T) {
-	stop := interrupted()
-	self, err := os.FindProcess(os.Getpid())
-	require.NoError(t, err)
-
-	require.NoError(t, self.Signal(syscall.SIGTERM))
-
-	select {
-	case <-stop:
-	case <-time.After(5 * time.Second):
-		t.Fatal("SIGTERM did not close the stop channel")
-	}
-}
-
 func TestChangeAffectsFingerprintOfAFileArtifact(t *testing.T) {
 	dir := t.TempDir()
 	file := writeWatchedFile(t, dir, "app.jar")
@@ -472,8 +454,8 @@ func TestSnapshotPathWatchReportsAFileArtifactUntilStopped(t *testing.T) {
 			file := writeWatchedFile(t, t.TempDir(), "app.jar")
 			o := &snapshotPathOptions{path: file, artifactName: "app", watch: true, generic: generic}
 
-			runWatchUntilRecorded(t, fake, []string{file}, 2, func(stop <-chan struct{}) error {
-				return o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+			runWatchUntilRecorded(t, fake, []string{file}, 2, func(ctx context.Context) error {
+				return o.runWith(ctx, reporter, []string{"prod"})
 			})
 		})
 	}
@@ -487,11 +469,11 @@ func TestPathsWatchKeepsRunningWhenANewDirectoryCannotBeWatched(t *testing.T) {
 	watch.watchNewDir = func(string) error { return errors.New("no such file or directory") }
 
 	reports := make(chan struct{}, 16)
-	stop := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
 		defer watch.close()
-		done <- watch.run(stop, func() error { reports <- struct{}{}; return nil },
+		done <- watch.run(ctx, func() error { reports <- struct{}{}; return nil },
 			watchTiming{debounce: 50 * time.Millisecond, retry: watchRetry{first: time.Minute, max: time.Minute}})
 	}()
 
@@ -504,7 +486,7 @@ func TestPathsWatchKeepsRunningWhenANewDirectoryCannotBeWatched(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the new directory was not reported")
 	}
-	close(stop)
+	cancel()
 	require.NoError(t, <-done)
 }
 
@@ -527,70 +509,9 @@ func TestWatchTargetsNameEachWatchedDirectoryOnce(t *testing.T) {
 	}, watchTargets(artifacts))
 }
 
-const interruptedHelperVar = "KOSLI_TEST_INTERRUPTED_HELPER"
-
-// TestInterruptedHelper is the process TestASecondSignalEndsTheProcess signals:
-// one that, like a watcher in the middle of a slow report, does not exit when
-// its stop channel closes.
-func TestInterruptedHelper(t *testing.T) {
-	if os.Getenv(interruptedHelperVar) == "" {
-		t.Skip("only run as a subprocess")
-	}
-	stop := interrupted()
-	fmt.Println("ready")
-	<-stop
-	fmt.Println("stopped")
-	time.Sleep(time.Minute)
-}
-
-func TestASecondSignalEndsTheProcess(t *testing.T) {
-	helper := exec.Command(os.Args[0], "-test.run=^TestInterruptedHelper$")
-	helper.Env = append(os.Environ(), interruptedHelperVar+"=1")
-	stdout, err := helper.StdoutPipe()
-	require.NoError(t, err)
-	require.NoError(t, helper.Start())
-	exited := make(chan error, 1)
-	lines := make(chan string, 16)
-	go func() {
-		scanner := bufio.NewScanner(stdout)
-		for scanner.Scan() {
-			lines <- scanner.Text()
-		}
-		exited <- helper.Wait()
-	}()
-	t.Cleanup(func() { _ = helper.Process.Kill() })
-	waitForLine := func(want string) {
-		t.Helper()
-		for {
-			select {
-			case line := <-lines:
-				if line == want {
-					return
-				}
-			case <-time.After(10 * time.Second):
-				t.Fatalf("the helper did not print %q", want)
-			}
-		}
-	}
-
-	waitForLine("ready")
-	require.NoError(t, helper.Process.Signal(syscall.SIGTERM))
-	waitForLine("stopped")
-	require.NoError(t, helper.Process.Signal(syscall.SIGTERM))
-
-	select {
-	case err := <-exited:
-		var exitErr *exec.ExitError
-		require.ErrorAs(t, err, &exitErr)
-		require.True(t, exitErr.Sys().(syscall.WaitStatus).Signaled(), "the helper was not ended by the signal: %v", err)
-	case <-time.After(5 * time.Second):
-		t.Fatal("the second SIGTERM did not end the process")
-	}
-}
-
 // requireAConnectionPerReport runs a watch on file's artifact against a server
 // that counts connections, and requires one for each report.
-func requireAConnectionPerReport(t *testing.T, file string, run func(*snapshotReporter, <-chan struct{}) error) {
+func requireAConnectionPerReport(t *testing.T, file string, run func(context.Context, *snapshotReporter) error) {
 	t.Helper()
 	var requests, connections atomic.Int32
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -606,14 +527,14 @@ func requireAConnectionPerReport(t *testing.T, file string, run func(*snapshotRe
 	t.Cleanup(srv.Close)
 	reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
 
-	stop := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- run(reporter, stop) }()
+	go func() { done <- run(ctx, reporter) }()
 	require.Eventually(t, func() bool {
 		require.NoError(t, os.WriteFile(file, []byte(time.Now().String()), 0o600))
 		return requests.Load() >= 3
 	}, 10*time.Second, 100*time.Millisecond)
-	close(stop)
+	cancel()
 	require.NoError(t, <-done)
 
 	require.Equal(t, requests.Load(), connections.Load())
@@ -629,8 +550,8 @@ func TestSnapshotPathWatchOpensAConnectionForEachReport(t *testing.T) {
 			file := writeWatchedFile(t, dir, "app.conf")
 			o := &snapshotPathOptions{path: dir, artifactName: "app-config", watch: true, generic: generic}
 
-			requireAConnectionPerReport(t, file, func(reporter *snapshotReporter, stop <-chan struct{}) error {
-				return o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+			requireAConnectionPerReport(t, file, func(ctx context.Context, reporter *snapshotReporter) error {
+				return o.runWith(ctx, reporter, []string{"prod"})
 			})
 		})
 	}
@@ -646,8 +567,8 @@ func TestSnapshotPathsWatchOpensAConnectionForEachReport(t *testing.T) {
 			require.NoError(t, os.WriteFile(specFile, []byte(spec), 0o600))
 			o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true, generic: generic}
 
-			requireAConnectionPerReport(t, file, func(reporter *snapshotReporter, stop <-chan struct{}) error {
-				return o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+			requireAConnectionPerReport(t, file, func(ctx context.Context, reporter *snapshotReporter) error {
+				return o.runWith(ctx, reporter, []string{"prod"})
 			})
 		})
 	}
@@ -706,7 +627,7 @@ func TestPathsWatchReportsDuringChangesThatDoNotStop(t *testing.T) {
 // requireAChangeDuringTheFirstReportIsReported runs a watch on file's artifact
 // against a server that answers the first report only after file was changed,
 // and requires a second report without a further change.
-func requireAChangeDuringTheFirstReportIsReported(t *testing.T, file string, run func(*snapshotReporter, <-chan struct{}) error) {
+func requireAChangeDuringTheFirstReportIsReported(t *testing.T, file string, run func(context.Context, *snapshotReporter) error) {
 	t.Helper()
 	var requests atomic.Int32
 	changed := make(chan struct{})
@@ -721,11 +642,10 @@ func requireAChangeDuringTheFirstReportIsReported(t *testing.T, file string, run
 	t.Cleanup(release)
 	reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
 
-	stopCh := make(chan struct{})
-	stop := sync.OnceFunc(func() { close(stopCh) })
+	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	done := make(chan error, 1)
-	go func() { done <- run(reporter, stopCh) }()
+	go func() { done <- run(ctx, reporter) }()
 	require.Eventually(t, func() bool { return requests.Load() >= 1 }, 10*time.Second, 10*time.Millisecond)
 	require.NoError(t, os.WriteFile(file, []byte("changed while the first report was on its way"), 0o600))
 	// A watch started on macOS right after a change is still told of it, which
@@ -745,8 +665,8 @@ func TestSnapshotPathWatchReportsAChangeMadeDuringTheFirstReport(t *testing.T) {
 	file := writeWatchedFile(t, dir, "app.conf")
 	o := &snapshotPathOptions{path: dir, artifactName: "app-config", watch: true}
 
-	requireAChangeDuringTheFirstReportIsReported(t, file, func(reporter *snapshotReporter, stop <-chan struct{}) error {
-		return o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+	requireAChangeDuringTheFirstReportIsReported(t, file, func(ctx context.Context, reporter *snapshotReporter) error {
+		return o.runWith(ctx, reporter, []string{"prod"})
 	})
 }
 
@@ -757,7 +677,7 @@ func TestSnapshotPathsWatchReportsAChangeMadeDuringTheFirstReport(t *testing.T) 
 	require.NoError(t, os.WriteFile(specFile, []byte(pathsFileContent(dir)), 0o600))
 	o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true}
 
-	requireAChangeDuringTheFirstReportIsReported(t, file, func(reporter *snapshotReporter, stop <-chan struct{}) error {
-		return o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+	requireAChangeDuringTheFirstReportIsReported(t, file, func(ctx context.Context, reporter *snapshotReporter) error {
+		return o.runWith(ctx, reporter, []string{"prod"})
 	})
 }

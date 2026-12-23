@@ -32,8 +32,8 @@ func TestSnapshotPathGenericWatchReportsUntilStopped(t *testing.T) {
 	file := writeWatchedFile(t, dir, "app.conf")
 	o := &snapshotPathOptions{path: dir, artifactName: "app-config", watch: true, generic: true}
 
-	runWatchUntilRecorded(t, fake, []string{file}, 2, func(stop <-chan struct{}) error {
-		return o.runUntil(context.Background(), reporter, []string{"prod"}, func() <-chan struct{} { return stop })
+	runWatchUntilRecorded(t, fake, []string{file}, 2, func(ctx context.Context) error {
+		return o.runWith(ctx, reporter, []string{"prod"})
 	})
 
 	fake.mu.Lock()
@@ -50,21 +50,21 @@ func writeWatchedFile(t *testing.T, dir, name string) string {
 	return file
 }
 
-// runWatchUntilRecorded runs run with a stop channel, rewrites files until fake has
-// recorded at least n requests, then closes stop and requires run to end cleanly.
-func runWatchUntilRecorded(t *testing.T, fake *fakeSnapshotServer, files []string, n int, run func(stop <-chan struct{}) error) {
+// runWatchUntilRecorded runs run, rewrites files until fake has recorded at
+// least n requests, then cancels run's context and requires it to end cleanly.
+func runWatchUntilRecorded(t *testing.T, fake *fakeSnapshotServer, files []string, n int, run func(ctx context.Context) error) {
 	t.Helper()
-	stop := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error)
 
-	go func() { done <- run(stop) }()
+	go func() { done <- run(ctx) }()
 	require.Eventually(t, func() bool {
 		for _, file := range files {
 			require.NoError(t, os.WriteFile(file, []byte(time.Now().String()), 0o600))
 		}
 		return recordedCount(fake) >= n
 	}, 10*time.Second, 100*time.Millisecond)
-	close(stop)
+	cancel()
 
 	select {
 	case err := <-done:
