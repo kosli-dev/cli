@@ -58,7 +58,7 @@ type AzureClient struct {
 	// driven against a fake registry without package-level state.
 	acrClientOptions *azcontainerregistry.ClientOptions
 	// dockerLogsForApp is a test seam; nil falls back to GetDockerLogsForApp.
-	dockerLogsForApp func(appServiceName string, logger *logger.Logger) ([][]byte, error)
+	dockerLogsForApp func(ctx context.Context, appServiceName string, logger *logger.Logger) ([][]byte, error)
 	credential       azcore.TokenCredential
 	cloud            cloud.Configuration
 	// transport carries the Kudu download as well as the SDK's requests; nil
@@ -94,11 +94,11 @@ func warnAboutDigestsSource(digestsSource string, logger *logger.Logger) {
 
 // GetAzureAppsData fingerprints the running apps in the resource group that
 // filter includes. A nil filter includes every app.
-func (staticCreds *AzureStaticCredentials) GetAzureAppsData(filter *filters.CompiledResourceFilter, logger *logger.Logger) (appsData []*AppData, err error) {
-	return staticCreds.getAzureAppsData(filter, nil, logger)
+func (staticCreds *AzureStaticCredentials) GetAzureAppsData(ctx context.Context, filter *filters.CompiledResourceFilter, logger *logger.Logger) (appsData []*AppData, err error) {
+	return staticCreds.getAzureAppsData(ctx, filter, nil, logger)
 }
 
-func (staticCreds *AzureStaticCredentials) getAzureAppsData(filter *filters.CompiledResourceFilter, transport policy.Transporter, logger *logger.Logger) (appsData []*AppData, err error) {
+func (staticCreds *AzureStaticCredentials) getAzureAppsData(ctx context.Context, filter *filters.CompiledResourceFilter, transport policy.Transporter, logger *logger.Logger) (appsData []*AppData, err error) {
 	warnAboutDigestsSource(staticCreds.DigestsSource, logger)
 
 	azureClient, err := staticCreds.newAzureClient(transport)
@@ -106,7 +106,7 @@ func (staticCreds *AzureStaticCredentials) getAzureAppsData(filter *filters.Comp
 		return nil, err
 	}
 
-	appsInfo, err := azureClient.GetAppsListForResourceGroup()
+	appsInfo, err := azureClient.GetAppsListForResourceGroup(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +127,7 @@ func (staticCreds *AzureStaticCredentials) getAzureAppsData(filter *filters.Comp
 	var wg sync.WaitGroup
 	errs := make(chan error, 1) // Buffered only for the first error
 	appsChan := make(chan *AppData, len(appsInfo))
-	ctx, cancel := context.WithCancel(context.Background())
+	appsCtx, cancel := context.WithCancel(ctx)
 	defer cancel() // Make sure it's called to release resources even if no errors
 
 	for _, app := range appsInfo {
@@ -136,7 +136,7 @@ func (staticCreds *AzureStaticCredentials) getAzureAppsData(filter *filters.Comp
 			defer wg.Done()
 
 			select {
-			case <-ctx.Done():
+			case <-appsCtx.Done():
 				return // Error somewhere, terminate
 			default: // Default is a must to avoid blocking
 			}
@@ -146,7 +146,7 @@ func (staticCreds *AzureStaticCredentials) getAzureAppsData(filter *filters.Comp
 				return
 			}
 
-			data, err := azureClient.NewAppData(app, logger)
+			data, err := azureClient.NewAppData(appsCtx, app, logger)
 			if err != nil {
 				// One app's error cancels the run, so say which app it was. Wrapped
 				// here rather than at each return so every path is covered once.
@@ -169,9 +169,14 @@ func (staticCreds *AzureStaticCredentials) getAzureAppsData(filter *filters.Comp
 	wg.Wait()
 	close(appsChan)
 
+	if err := ctx.Err(); err != nil {
+		return appsData, err
+	}
 	// Return (first) error, if any:
-	if ctx.Err() != nil {
-		return appsData, <-errs
+	select {
+	case err := <-errs:
+		return appsData, err
+	default:
 	}
 
 	for app := range appsChan {
@@ -206,16 +211,16 @@ func filterApps(apps []*armappservice.Site, filter *filters.CompiledResourceFilt
 	return kept, nil
 }
 
-func (azureClient *AzureClient) NewAppData(app *armappservice.Site, logger *logger.Logger) (AppData, error) {
+func (azureClient *AzureClient) NewAppData(ctx context.Context, app *armappservice.Site, logger *logger.Logger) (AppData, error) {
 	// Construct and return AppData for the provided armappservice.Site
 
 	// get image name from "DOCKER|tookyregistry.azurecr.io/tookyregistry/tooky/sha256:cb29a6"
 	linuxFxVersion := strings.Split(*app.Properties.SiteConfig.LinuxFxVersion, "|")
 	notDocker := len(linuxFxVersion) != 2 || linuxFxVersion[0] != "DOCKER"
 	if notDocker {
-		return azureClient.fingerprintZipService(app, logger)
+		return azureClient.fingerprintZipService(ctx, app, logger)
 	} else {
-		return azureClient.fingerprintDockerService(app, logger, linuxFxVersion[1])
+		return azureClient.fingerprintDockerService(ctx, app, logger, linuxFxVersion[1])
 	}
 }
 
@@ -267,9 +272,9 @@ func (azureClient *AzureClient) trustedKuduHost(app *armappservice.Site) (string
 }
 
 // downloadAppPackage downloads the zip package of a non-docker web app
-func (azureClient *AzureClient) downloadAppPackage(appName, host, bearerToken, destination string) error {
+func (azureClient *AzureClient) downloadAppPackage(ctx context.Context, appName, host, bearerToken, destination string) error {
 	kuduZipURL := (&url.URL{Scheme: "https", Host: host, Path: "/api/zip/site/wwwroot/"}).String()
-	req, err := http.NewRequest("GET", kuduZipURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", kuduZipURL, nil)
 	if err != nil {
 		return err
 	}
@@ -314,12 +319,12 @@ func (azureClient *AzureClient) downloadAppPackage(appName, host, bearerToken, d
 	return nil
 }
 
-func (azureClient *AzureClient) fingerprintZipService(app *armappservice.Site, logger *logger.Logger) (AppData, error) {
+func (azureClient *AzureClient) fingerprintZipService(ctx context.Context, app *armappservice.Site, logger *logger.Logger) (AppData, error) {
 	host, err := azureClient.trustedKuduHost(app)
 	if err != nil {
 		return AppData{}, err
 	}
-	token, err := azureClient.kuduToken(context.Background())
+	token, err := azureClient.kuduToken(ctx)
 	if err != nil {
 		return AppData{}, err
 	}
@@ -335,7 +340,7 @@ func (azureClient *AzureClient) fingerprintZipService(app *armappservice.Site, l
 	}()
 
 	packagePath := filepath.Join(tmpDir, *app.Name+".zip")
-	err = azureClient.downloadAppPackage(*app.Name, host, token, packagePath)
+	err = azureClient.downloadAppPackage(ctx, *app.Name, host, token, packagePath)
 	if err != nil {
 		if err == ErrAppUnavailable {
 			logger.Debug("app %s is unavailable (503), skipping", *app.Name)
@@ -510,7 +515,7 @@ func extractZipEntry(f *zip.File, filePath string, extracted map[string]string, 
 	return err
 }
 
-func (azureClient *AzureClient) fingerprintDockerService(app *armappservice.Site, logger *logger.Logger, imageName string) (AppData, error) {
+func (azureClient *AzureClient) fingerprintDockerService(ctx context.Context, app *armappservice.Site, logger *logger.Logger, imageName string) (AppData, error) {
 	var fingerprint string
 	var startedAt int64
 	var fingerprintSource string
@@ -518,7 +523,7 @@ func (azureClient *AzureClient) fingerprintDockerService(app *armappservice.Site
 
 	if azureClient.Credentials.DigestsSource == "acr" {
 		fingerprintSource = "acr"
-		fingerprint, err = azureClient.GetImageFingerprint(imageName, logger)
+		fingerprint, err = azureClient.GetImageFingerprint(ctx, imageName, logger)
 		// Handle exception when image is not found in the registry but is found in the environment
 		if err != nil {
 			return AppData{}, err
@@ -529,7 +534,7 @@ func (azureClient *AzureClient) fingerprintDockerService(app *armappservice.Site
 		if fetchLogs == nil {
 			fetchLogs = azureClient.GetDockerLogsForApp
 		}
-		logs, err := fetchLogs(*app.Name, logger)
+		logs, err := fetchLogs(ctx, *app.Name, logger)
 		if err != nil {
 			return AppData{}, err
 		}
@@ -642,7 +647,7 @@ func planImageFingerprint(imageName string) (fingerprintPlan, error) {
 // by a Web App. The registry comes from the app's own configuration, which
 // anyone with write access to that app controls, so the Azure credential is
 // attached only for an Azure Container Registry login server.
-func (azureClient *AzureClient) GetImageFingerprint(imageName string, logger *logger.Logger) (string, error) {
+func (azureClient *AzureClient) GetImageFingerprint(ctx context.Context, imageName string, logger *logger.Logger) (string, error) {
 	plan, err := planImageFingerprint(imageName)
 	if err != nil {
 		return "", err
@@ -650,7 +655,7 @@ func (azureClient *AzureClient) GetImageFingerprint(imageName string, logger *lo
 
 	var fingerprint string
 	if isACRLoginServer(plan.domain) {
-		fingerprint, err = azureClient.acrImageFingerprint(plan, azureClient.acrClientOptions, logger)
+		fingerprint, err = azureClient.acrImageFingerprint(ctx, plan, azureClient.acrClientOptions, logger)
 	} else {
 		fingerprint, err = anonymousImageFingerprint(plan, logger)
 	}
@@ -672,7 +677,7 @@ func (azureClient *AzureClient) GetImageFingerprint(imageName string, logger *lo
 // the Azure credential supplied to Kosli.
 // clientOptions is nil in production; tests pass options carrying a transport
 // pointed at a fake registry, so the arm is exercised without package-level state.
-func (azureClient *AzureClient) acrImageFingerprint(plan fingerprintPlan, clientOptions *azcontainerregistry.ClientOptions, logger *logger.Logger) (string, error) {
+func (azureClient *AzureClient) acrImageFingerprint(ctx context.Context, plan fingerprintPlan, clientOptions *azcontainerregistry.ClientOptions, logger *logger.Logger) (string, error) {
 	cfg, err := azureClient.Credentials.CloudConfiguration()
 	if err != nil {
 		return "", err
@@ -692,7 +697,7 @@ func (azureClient *AzureClient) acrImageFingerprint(plan fingerprintPlan, client
 		return "", err
 	}
 
-	manifestRes, err := acrClient.GetManifest(context.TODO(), plan.repoPath, plan.tagOrDigest,
+	manifestRes, err := acrClient.GetManifest(ctx, plan.repoPath, plan.tagOrDigest,
 		&azcontainerregistry.ClientGetManifestOptions{Accept: to.Ptr("application/vnd.docker.distribution.manifest.v2+json")})
 	if err != nil {
 		return "", err
@@ -783,10 +788,9 @@ func (staticCreds *AzureStaticCredentials) newAzureClient(transport policy.Trans
 	return azureClient, nil
 }
 
-func (azureClient *AzureClient) GetAppsListForResourceGroup() ([]*armappservice.Site, error) {
+func (azureClient *AzureClient) GetAppsListForResourceGroup(ctx context.Context) ([]*armappservice.Site, error) {
 	webAppsClient := azureClient.AppServiceFactory.NewWebAppsClient()
 
-	ctx := context.Background()
 	appsPager := webAppsClient.NewListByResourceGroupPager(azureClient.Credentials.ResourceGroupName, nil)
 
 	var appsInfo []*armappservice.Site
@@ -803,10 +807,8 @@ func (azureClient *AzureClient) GetAppsListForResourceGroup() ([]*armappservice.
 // GetDockerLogsForApp returns the app's docker log as the logs it is made of,
 // each to be read on its own: one for the plain download, and one per machine
 // and writer for the archive.
-func (azureClient *AzureClient) GetDockerLogsForApp(appServiceName string, logger *logger.Logger) ([][]byte, error) {
+func (azureClient *AzureClient) GetDockerLogsForApp(ctx context.Context, appServiceName string, logger *logger.Logger) ([][]byte, error) {
 	appsClient := azureClient.AppServiceFactory.NewWebAppsClient()
-
-	ctx := context.Background()
 
 	if azureClient.Credentials.DownloadLogsAsZip {
 		response, err := appsClient.GetContainerLogsZip(ctx, azureClient.Credentials.ResourceGroupName, appServiceName, nil)

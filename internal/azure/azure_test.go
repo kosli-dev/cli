@@ -113,7 +113,7 @@ func (suite *AzureTestSuite) TestPullRequestsForCommit() {
 				Project:    t.project,
 			}
 
-			prs, err := c.PullRequestsForCommit(t.commit)
+			prs, err := c.PullRequestsForCommit(context.Background(), t.commit)
 			if t.result.wantError {
 				require.Errorf(suite.T(), err, "expected an error but got: %s", err)
 			} else {
@@ -177,7 +177,7 @@ func (suite *AzureTestSuite) TestGetPullRequestApproversV1() {
 				Repository: t.repository,
 				Project:    t.project,
 			}
-			approvers, err := c.GetPullRequestApprovers(t.number, 1)
+			approvers, err := c.GetPullRequestApprovers(context.Background(), t.number, 1)
 			if t.result.wantError {
 				require.Errorf(suite.T(), err, "expected an error but got: %s", err)
 			} else {
@@ -248,7 +248,7 @@ func (suite *AzureTestSuite) TestGetPullRequestApproversV2() {
 				Repository: t.repository,
 				Project:    t.project,
 			}
-			approvers, err := c.GetPullRequestApprovers(t.number, 2)
+			approvers, err := c.GetPullRequestApprovers(context.Background(), t.number, 2)
 			if t.result.wantError {
 				require.Errorf(suite.T(), err, "expected an error but got: %s", err)
 			} else {

@@ -2,6 +2,7 @@ package azure
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"os"
 	"testing"
@@ -31,7 +32,7 @@ func fingerprintFromStandinLogs(t *testing.T, standin *azureStandin, asZip bool)
 	appName, appKind := testSite, "app,linux,container"
 	var errOut bytes.Buffer
 
-	appData, err := client.fingerprintDockerService(
+	appData, err := client.fingerprintDockerService(context.Background(),
 		&armappservice.Site{Name: &appName, Kind: &appKind}, logger.NewLogger(io.Discard, &errOut, false), testImage)
 
 	return appData, errOut.String(), err

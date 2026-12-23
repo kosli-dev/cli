@@ -80,12 +80,12 @@ func (c *AzureConfig) ProviderAndLabel() (string, string) {
 // This is the old implementation, it will be removed after the PR payload is enhanced for Azure
 func (c *AzureConfig) PREvidenceForCommitV1(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
-	prs, err := c.PullRequestsForCommit(commit)
+	prs, err := c.PullRequestsForCommit(ctx, commit)
 	if err != nil {
 		return pullRequestsEvidence, err
 	}
 	for _, pr := range prs {
-		evidence, err := c.newPRAzureEvidence(pr)
+		evidence, err := c.newPRAzureEvidence(ctx, pr)
 		if err != nil {
 			return pullRequestsEvidence, err
 		}
@@ -101,12 +101,12 @@ func (c *AzureConfig) PREvidenceForCommitHybrid(ctx context.Context, commit stri
 // This is the new implementation, it will be used for Azure
 func (c *AzureConfig) PREvidenceForCommitV2(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
-	prs, err := c.PullRequestsForCommit(commit)
+	prs, err := c.PullRequestsForCommit(ctx, commit)
 	if err != nil {
 		return pullRequestsEvidence, err
 	}
 	for _, pr := range prs {
-		evidence, err := c.newPRAzureEvidenceV2(pr)
+		evidence, err := c.newPRAzureEvidenceV2(ctx, pr)
 		if err != nil {
 			return pullRequestsEvidence, err
 		}
@@ -115,7 +115,7 @@ func (c *AzureConfig) PREvidenceForCommitV2(ctx context.Context, commit string) 
 	return pullRequestsEvidence, nil
 }
 
-func (c *AzureConfig) newPRAzureEvidence(pr git.GitPullRequest) (*types.PREvidence, error) {
+func (c *AzureConfig) newPRAzureEvidence(ctx context.Context, pr git.GitPullRequest) (*types.PREvidence, error) {
 	prID := strconv.Itoa(value(pr.PullRequestId))
 	url, err := url.JoinPath(c.OrgURL, c.Project, "_git", c.Repository, "pullrequest", prID)
 	if err != nil {
@@ -126,7 +126,7 @@ func (c *AzureConfig) newPRAzureEvidence(pr git.GitPullRequest) (*types.PREviden
 		MergeCommit: value(value(pr.LastMergeCommit).CommitId),
 		State:       string(value(pr.Status)),
 	}
-	evidence.Approvers, err = c.GetPullRequestApprovers(value(pr.PullRequestId), 1)
+	evidence.Approvers, err = c.GetPullRequestApprovers(ctx, value(pr.PullRequestId), 1)
 	if err != nil {
 		return evidence, err
 	}
@@ -134,7 +134,7 @@ func (c *AzureConfig) newPRAzureEvidence(pr git.GitPullRequest) (*types.PREviden
 }
 
 // newPRAzureEvidenceV2 creates a new PREvidence for a given pull request in V2 format
-func (c *AzureConfig) newPRAzureEvidenceV2(pr git.GitPullRequest) (*types.PREvidence, error) {
+func (c *AzureConfig) newPRAzureEvidenceV2(ctx context.Context, pr git.GitPullRequest) (*types.PREvidence, error) {
 	prID := strconv.Itoa(value(pr.PullRequestId))
 	prURL, err := url.JoinPath(c.OrgURL, c.Project, "_git", c.Repository, "pullrequest", prID)
 	if err != nil {
@@ -153,12 +153,12 @@ func (c *AzureConfig) newPRAzureEvidenceV2(pr git.GitPullRequest) (*types.PREvid
 	if value(pr.Status) == git.PullRequestStatusValues.Completed {
 		evidence.MergedAt = unixTime(pr.ClosedDate)
 	}
-	commits, err := c.GetPullRequestCommits(pr)
+	commits, err := c.GetPullRequestCommits(ctx, pr)
 	if err != nil {
 		return evidence, err
 	}
 	evidence.Commits = commits
-	evidence.Approvers, evidence.Reviews, err = c.GetPullRequestReviews(value(pr.PullRequestId))
+	evidence.Approvers, evidence.Reviews, err = c.GetPullRequestReviews(ctx, value(pr.PullRequestId))
 	if err != nil {
 		return evidence, err
 	}
@@ -172,7 +172,7 @@ func azurePRRefs(pr git.GitPullRequest) (head, base string) {
 }
 
 // GetPullRequestCommits returns a list of commits for a given pull request
-func (c *AzureConfig) GetPullRequestCommits(pr git.GitPullRequest) ([]types.Commit, error) {
+func (c *AzureConfig) GetPullRequestCommits(ctx context.Context, pr git.GitPullRequest) ([]types.Commit, error) {
 	commits := []types.Commit{}
 	// A nil id is the one input the SDK rejects outright, so it can only be
 	// named here, not read from the reply.
@@ -181,7 +181,6 @@ func (c *AzureConfig) GetPullRequestCommits(pr git.GitPullRequest) ([]types.Comm
 		prID = strconv.Itoa(*pr.PullRequestId)
 	}
 
-	ctx := context.Background()
 	client, err := newPRCommitsClient(ctx, c.Token, c.OrgURL)
 	if err != nil {
 		return commits, err
@@ -221,8 +220,7 @@ func commitFromAzureCommit(commit git.GitCommitRef, branch string) types.Commit 
 }
 
 // PullRequestsForCommit returns a list of pull requests for a specific commit
-func (c *AzureConfig) PullRequestsForCommit(commit string) ([]git.GitPullRequest, error) {
-	ctx := context.Background()
+func (c *AzureConfig) PullRequestsForCommit(ctx context.Context, commit string) ([]git.GitPullRequest, error) {
 	client, err := NewAzureClientFromToken(ctx, c.Token, c.OrgURL)
 	if err != nil {
 		return []git.GitPullRequest{}, err
@@ -259,8 +257,8 @@ func (c *AzureConfig) PullRequestsForCommit(commit string) ([]git.GitPullRequest
 }
 
 // GetPullRequestApprovers returns a list of approvers for a given pull request
-func (c *AzureConfig) GetPullRequestApprovers(prNumber, version int) ([]any, error) {
-	reviewers, err := c.pullRequestReviewers(prNumber)
+func (c *AzureConfig) GetPullRequestApprovers(ctx context.Context, prNumber, version int) ([]any, error) {
+	reviewers, err := c.pullRequestReviewers(ctx, prNumber)
 	if err != nil {
 		return nil, err
 	}
@@ -269,16 +267,15 @@ func (c *AzureConfig) GetPullRequestApprovers(prNumber, version int) ([]any, err
 
 // GetPullRequestReviews returns a PR's approvers and its reviews: each
 // reviewer's current vote, since Azure keeps no history of them.
-func (c *AzureConfig) GetPullRequestReviews(prNumber int) ([]any, []types.PRApprovals, error) {
-	reviewers, err := c.pullRequestReviewers(prNumber)
+func (c *AzureConfig) GetPullRequestReviews(ctx context.Context, prNumber int) ([]any, []types.PRApprovals, error) {
+	reviewers, err := c.pullRequestReviewers(ctx, prNumber)
 	if err != nil {
 		return nil, nil, err
 	}
 	return azureApprovers(reviewers, 2), azureReviews(reviewers), nil
 }
 
-func (c *AzureConfig) pullRequestReviewers(prNumber int) ([]git.IdentityRefWithVote, error) {
-	ctx := context.Background()
+func (c *AzureConfig) pullRequestReviewers(ctx context.Context, prNumber int) ([]git.IdentityRefWithVote, error) {
 	client, err := NewAzureClientFromToken(ctx, c.Token, c.OrgURL)
 	if err != nil {
 		return nil, err

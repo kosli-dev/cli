@@ -125,7 +125,7 @@ func TestGetPullRequestCommits_MapsEveryPage(t *testing.T) {
 
 	prID, sourceRef := 5, "refs/heads/feature"
 	config := &AzureConfig{Token: "t", OrgURL: "https://dev.azure.com/o", Project: "p", Repository: "r"}
-	commits, err := config.GetPullRequestCommits(git.GitPullRequest{
+	commits, err := config.GetPullRequestCommits(context.Background(), git.GitPullRequest{
 		PullRequestId: &prID, SourceRefName: &sourceRef,
 	})
 
@@ -149,7 +149,7 @@ func TestGetPullRequestCommits_NilPullRequestIDReturnsErrorNotPanic(t *testing.T
 	sourceRef := "refs/heads/feature"
 	config := &AzureConfig{Token: "t", OrgURL: "https://dev.azure.com/o", Project: "p", Repository: "r"}
 
-	_, err := config.GetPullRequestCommits(git.GitPullRequest{SourceRefName: &sourceRef})
+	_, err := config.GetPullRequestCommits(context.Background(), git.GitPullRequest{SourceRefName: &sourceRef})
 
 	require.ErrorContains(t, err, "args.PullRequestId", "the SDK's reason must survive")
 	require.ErrorContains(t, err, "pull request", "the wrap must still say what failed")
@@ -164,7 +164,7 @@ func TestGetPullRequestCommits_NilPullRequestIDNamedTheSameInEveryError(t *testi
 	t.Cleanup(func() { newPRCommitsClient = original })
 
 	config := &AzureConfig{Token: "t", OrgURL: "https://dev.azure.com/o", Project: "p", Repository: "r"}
-	_, err := config.GetPullRequestCommits(git.GitPullRequest{})
+	_, err := config.GetPullRequestCommits(context.Background(), git.GitPullRequest{})
 
 	require.EqualError(t, err, "commit 0 of pull request with no id has no commitId")
 }

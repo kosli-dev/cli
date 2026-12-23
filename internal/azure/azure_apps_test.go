@@ -62,7 +62,7 @@ func (suite *AzureAppsTestSuite) TestCanDownloadAppZip() {
 	dest := filepath.Join(tmpDir, appName+".zip")
 	host, err := suite.defaultClient.trustedKuduHost(waveAppSite())
 	require.NoError(suite.T(), err)
-	err = suite.defaultClient.downloadAppPackage(appName, host, token, dest)
+	err = suite.defaultClient.downloadAppPackage(context.Background(), appName, host, token, dest)
 	require.NoError(suite.T(), err)
 
 	// check download file exists
@@ -83,7 +83,7 @@ func (suite *AzureAppsTestSuite) TestCanDownloadAppZip() {
 func (suite *AzureAppsTestSuite) TestFingerprintZipService() {
 	appName := "kosli-dev-WaveApp"
 	appKind := "app"
-	appData, err := suite.defaultClient.fingerprintZipService(waveAppSite(), logger.NewStandardLogger())
+	appData, err := suite.defaultClient.fingerprintZipService(context.Background(), waveAppSite(), logger.NewStandardLogger())
 	require.NoError(suite.T(), err)
 
 	digest := appData.Digests[appName]
@@ -102,7 +102,7 @@ func (suite *AzureAppsTestSuite) TestFingerprintZipService() {
 	// A missing app is not looked up on Kudu: that would send the token to
 	// whoever owns the name.
 	siteWithoutKuduHost := "unknown"
-	_, err = suite.defaultClient.fingerprintZipService(&armappservice.Site{Name: &siteWithoutKuduHost}, logger.NewStandardLogger())
+	_, err = suite.defaultClient.fingerprintZipService(context.Background(), &armappservice.Site{Name: &siteWithoutKuduHost}, logger.NewStandardLogger())
 	require.ErrorContains(suite.T(), err, "lists no Repository host name")
 }
 

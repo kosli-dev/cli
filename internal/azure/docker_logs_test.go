@@ -2,6 +2,7 @@ package azure
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"strings"
 	"testing"
@@ -17,7 +18,7 @@ import (
 func logsClient(logs []byte) *AzureClient {
 	return &AzureClient{
 		Credentials:      AzureStaticCredentials{DigestsSource: "logs"},
-		dockerLogsForApp: func(string, *logger.Logger) ([][]byte, error) { return [][]byte{logs}, nil },
+		dockerLogsForApp: func(context.Context, string, *logger.Logger) ([][]byte, error) { return [][]byte{logs}, nil },
 	}
 }
 
@@ -30,7 +31,7 @@ func TestFingerprintDockerServiceUsesTheLogsSource(t *testing.T) {
 		client := logsClient(join(deployment(minute, genuineDigest, testSite)))
 		var errOut bytes.Buffer
 
-		appData, err := client.fingerprintDockerService(
+		appData, err := client.fingerprintDockerService(context.Background(),
 			&armappservice.Site{Name: &appName, Kind: &appKind}, logger.NewLogger(io.Discard, &errOut, false), imageName)
 
 		require.NoError(t, err)
@@ -48,7 +49,7 @@ func TestFingerprintDockerServiceUsesTheLogsSource(t *testing.T) {
 		client := logsClient(join(pullBlock(minute, genuineDigest)))
 		var errOut bytes.Buffer
 
-		appData, err := client.fingerprintDockerService(
+		appData, err := client.fingerprintDockerService(context.Background(),
 			&armappservice.Site{Name: &appName, Kind: &appKind}, logger.NewLogger(io.Discard, &errOut, false), imageName)
 
 		require.NoError(t, err)

@@ -114,6 +114,7 @@ kosli snapshot azure yourEnvironmentName \
 `
 
 // getAzureAppsData lets tests supply the apps, which otherwise need an Azure account.
+// It is a method expression, so the credentials come first and the context second.
 var getAzureAppsData = (*azure.AzureStaticCredentials).GetAzureAppsData
 
 type snapshotAzureAppsOptions struct {
@@ -201,7 +202,7 @@ func (o *snapshotAzureAppsOptions) run(ctx context.Context, args []string) error
 	}
 	envName := args[0]
 	return newSnapshotReporter().report(ctx, envName, "azure-apps", func() (any, string, error) {
-		webAppsData, err := getAzureAppsData(o.azureStaticCredentials, o.appsFilter.Compile(), logger)
+		webAppsData, err := getAzureAppsData(o.azureStaticCredentials, ctx, o.appsFilter.Compile(), logger)
 		if err != nil {
 			return nil, "", err
 		}
