@@ -21,20 +21,20 @@ import (
 // With skipUnusableChecksums, an object without such a checksum is left out
 // with a warning instead of failing the snapshot, and the bucket is reported
 // as empty when that leaves no object.
-func (staticCreds *AWSStaticCreds) GetS3DataFromMetadata(bucket string, includePaths, includeRegex, excludePaths, excludeRegex []string, limits DownloadLimits, skipUnusableChecksums bool, logger *logger.Logger) ([]*S3Data, error) {
-	client, err := NewS3ClientFunc(staticCreds)
+func (staticCreds *AWSStaticCreds) GetS3DataFromMetadata(ctx context.Context, bucket string, includePaths, includeRegex, excludePaths, excludeRegex []string, limits DownloadLimits, skipUnusableChecksums bool, logger *logger.Logger) ([]*S3Data, error) {
+	client, err := NewS3ClientFunc(ctx, staticCreds)
 	if err != nil {
 		return []*S3Data{}, err
 	}
-	return getS3DataFromMetadataClient(client, bucket, includePaths, includeRegex, excludePaths, excludeRegex, limits, skipUnusableChecksums, logger)
+	return getS3DataFromMetadataClient(ctx, client, bucket, includePaths, includeRegex, excludePaths, excludeRegex, limits, skipUnusableChecksums, logger)
 }
 
 // getS3DataFromMetadataClient harvests bucket content using the provided client,
 // reading digests from stored checksums.
-func getS3DataFromMetadataClient(client S3API, bucket string, includePaths, includeRegex, excludePaths, excludeRegex []string, limits DownloadLimits, skipUnusableChecksums bool, logger *logger.Logger) ([]*S3Data, error) {
+func getS3DataFromMetadataClient(ctx context.Context, client S3API, bucket string, includePaths, includeRegex, excludePaths, excludeRegex []string, limits DownloadLimits, skipUnusableChecksums bool, logger *logger.Logger) ([]*S3Data, error) {
 	source := metadataDigests(client, bucket, logger)
 	source.skipUnusable = skipUnusableChecksums
-	return getS3DataWithSource(client, source, bucket, includePaths, includeRegex, excludePaths, excludeRegex, limits, logger)
+	return getS3DataWithSource(ctx, client, source, bucket, includePaths, includeRegex, excludePaths, excludeRegex, limits, logger)
 }
 
 // metadataDigests is the source that reads each object's stored SHA256 with a

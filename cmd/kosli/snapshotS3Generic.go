@@ -13,7 +13,7 @@ import (
 func (o *snapshotS3Options) runGeneric(ctx context.Context, args []string) error {
 	envName := args[0]
 	return newSnapshotReporter().reportGeneric(ctx, envName, "S3", func() (any, string, error) {
-		s3Data, err := o.harvest()
+		s3Data, err := o.harvest(ctx)
 		if err != nil {
 			return nil, "", err
 		}

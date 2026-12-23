@@ -1,6 +1,7 @@
 package aws
 
 import (
+	"context"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -15,19 +16,19 @@ import (
 
 // GetLambdaWorkloads is the version 1 workload of every function the filter
 // keeps, for snapshot lambda --generic.
-func (staticCreds *AWSStaticCreds) GetLambdaWorkloads(filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]envreport.Workload, error) {
-	client, err := NewLambdaClientFunc(staticCreds)
+func (staticCreds *AWSStaticCreds) GetLambdaWorkloads(ctx context.Context, filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]envreport.Workload, error) {
+	client, err := NewLambdaClientFunc(ctx, staticCreds)
 	if err != nil {
 		return nil, err
 	}
-	return lambdaWorkloads(client, filter.Compile(), logger)
+	return lambdaWorkloads(ctx, client, filter.Compile(), logger)
 }
 
 // lambdaWorkloads is the version 1 workload of every function the filter keeps,
 // warning, as the legacy path does, when it leaves out every one. The listing holds
 // all a workload needs, so no function is fetched again on its own.
-func lambdaWorkloads(client LambdaAPI, filter *filters.CompiledResourceFilter, logger *logger.Logger) ([]envreport.Workload, error) {
-	functions, listed, err := getFilteredLambdaFuncs(client, nil, &[]types.FunctionConfiguration{}, filter)
+func lambdaWorkloads(ctx context.Context, client LambdaAPI, filter *filters.CompiledResourceFilter, logger *logger.Logger) ([]envreport.Workload, error) {
+	functions, listed, err := getFilteredLambdaFuncs(ctx, client, nil, &[]types.FunctionConfiguration{}, filter)
 	if err != nil {
 		return nil, err
 	}

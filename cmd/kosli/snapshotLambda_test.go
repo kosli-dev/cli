@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -40,7 +41,7 @@ func (suite *SnapshotLambdaTestSuite) SetupTest() {
 	lastModified := "2024-01-15T10:30:00.000+0000"
 	zipName := suite.zipFunctionName
 	imageName := suite.imageFunctionName
-	aws.NewLambdaClientFunc = func(_ *aws.AWSStaticCreds) (aws.LambdaAPI, error) {
+	aws.NewLambdaClientFunc = func(_ context.Context, _ *aws.AWSStaticCreds) (aws.LambdaAPI, error) {
 		return &aws.FakeLambdaClient{
 			Functions: []types.FunctionConfiguration{
 				{

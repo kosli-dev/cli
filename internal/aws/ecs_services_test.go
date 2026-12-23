@@ -1,6 +1,7 @@
 package aws
 
 import (
+	"context"
 	"testing"
 
 	ecsTypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
@@ -23,7 +24,7 @@ func TestGetFilteredECSServicesInCluster_EmptyCluster(t *testing.T) {
 
 	emptyFilter := (&filters.ResourceFilterOptions{}).Compile()
 
-	allServices, _, err := getFilteredECSServicesInCluster(
+	allServices, _, err := getFilteredECSServicesInCluster(context.Background(),
 		client,
 		"empty-cluster",
 		&[]ecsTypes.Service{},
@@ -47,7 +48,7 @@ func TestGetFilteredECSServicesInCluster_WithServices(t *testing.T) {
 
 	emptyFilter := (&filters.ResourceFilterOptions{}).Compile()
 
-	allServices, _, err := getFilteredECSServicesInCluster(
+	allServices, _, err := getFilteredECSServicesInCluster(context.Background(),
 		client,
 		"cluster",
 		&[]ecsTypes.Service{},
@@ -69,7 +70,7 @@ func TestGetFilteredECSServicesInCluster_CountsServicesListedBeforeFiltering(t *
 	}
 	filter := (&filters.ResourceFilterOptions{IncludeNames: []string{"alhpa"}}).Compile()
 
-	allServices, listed, err := getFilteredECSServicesInCluster(client, "cluster", &[]ecsTypes.Service{}, filter, nil, logger.NewStandardLogger())
+	allServices, listed, err := getFilteredECSServicesInCluster(context.Background(), client, "cluster", &[]ecsTypes.Service{}, filter, nil, logger.NewStandardLogger())
 
 	require.NoError(t, err)
 	require.Empty(t, *allServices)
@@ -81,7 +82,7 @@ func TestGetFilteredECSClusters_CountsClustersListedBeforeFiltering(t *testing.T
 	client := &FakeECSClient{Clusters: []ecsTypes.Cluster{{ClusterName: &alpha}, {ClusterName: &beta}}}
 	filter := (&filters.ResourceFilterOptions{IncludeNames: []string{"beta"}}).Compile()
 
-	allClusters, listed, err := getFilteredECSClusters(client, &[]ecsTypes.Cluster{}, filter, nil, logger.NewStandardLogger())
+	allClusters, listed, err := getFilteredECSClusters(context.Background(), client, &[]ecsTypes.Cluster{}, filter, nil, logger.NewStandardLogger())
 
 	require.NoError(t, err)
 	require.Len(t, *allClusters, 1)

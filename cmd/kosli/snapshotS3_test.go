@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
@@ -42,7 +43,7 @@ func (suite *SnapshotS3TestSuite) SetupTest() {
 	}
 	// Only README.md has a stored checksum, so the metadata cases can cover both outcomes.
 	readmeSum := sha256.Sum256(objects["README.md"])
-	aws.NewS3ClientFunc = func(_ *aws.AWSStaticCreds) (aws.S3API, error) {
+	aws.NewS3ClientFunc = func(_ context.Context, _ *aws.AWSStaticCreds) (aws.S3API, error) {
 		return &aws.FakeS3Client{
 			Bucket:  bucketName,
 			Objects: objects,
@@ -352,7 +353,7 @@ func (suite *SnapshotS3TestSuite) TestSnapshotS3GenericCmdOnAnEmptyBucketAfterTy
 // useEmptyBucket makes the fake S3 bucket hold only a folder marker, which lists as no objects.
 func (suite *SnapshotS3TestSuite) useEmptyBucket() {
 	bucketName := suite.bucketName
-	aws.NewS3ClientFunc = func(_ *aws.AWSStaticCreds) (aws.S3API, error) {
+	aws.NewS3ClientFunc = func(_ context.Context, _ *aws.AWSStaticCreds) (aws.S3API, error) {
 		return &aws.FakeS3Client{Bucket: bucketName, Objects: map[string][]byte{"dummy/": nil}}, nil
 	}
 }

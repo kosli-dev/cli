@@ -28,7 +28,10 @@ func (f *FakeLambdaClient) pageSize() int {
 	return 50
 }
 
-func (f *FakeLambdaClient) ListFunctions(_ context.Context, params *lambda.ListFunctionsInput, _ ...func(*lambda.Options)) (*lambda.ListFunctionsOutput, error) {
+func (f *FakeLambdaClient) ListFunctions(ctx context.Context, params *lambda.ListFunctionsInput, _ ...func(*lambda.Options)) (*lambda.ListFunctionsOutput, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	pageSize := f.pageSize()
 	if params.MaxItems != nil {
 		maxItems := int(*params.MaxItems)
@@ -62,7 +65,10 @@ func (f *FakeLambdaClient) ListFunctions(_ context.Context, params *lambda.ListF
 	return out, nil
 }
 
-func (f *FakeLambdaClient) GetFunctionConfiguration(_ context.Context, params *lambda.GetFunctionConfigurationInput, _ ...func(*lambda.Options)) (*lambda.GetFunctionConfigurationOutput, error) {
+func (f *FakeLambdaClient) GetFunctionConfiguration(ctx context.Context, params *lambda.GetFunctionConfigurationInput, _ ...func(*lambda.Options)) (*lambda.GetFunctionConfigurationOutput, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if params.FunctionName == nil {
 		return nil, fmt.Errorf("FunctionName is required")
 	}
