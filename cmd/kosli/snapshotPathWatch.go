@@ -614,6 +614,10 @@ func (w *pathsWatch) run(ctx context.Context, report func() error, timing watchT
 			repointed, reportDue = true, true
 			quiet.Reset(pending.wait(time.Now()))
 		case <-quiet.C:
+			// select picks at random among ready cases, so the stop can be one.
+			if ctx.Err() != nil {
+				continue
+			}
 			if (reloadDue || repointed) && w.reload != nil {
 				changed, err := w.reload(reloadAlways || repointed)
 				if err != nil {
@@ -648,6 +652,9 @@ func (w *pathsWatch) run(ctx context.Context, report func() error, timing watchT
 			logger.Info("change detected in [%s], reporting", watched())
 			tryReport()
 		case <-retryDue:
+			if ctx.Err() != nil {
+				continue
+			}
 			logger.Info("trying the failed report again")
 			tryReport()
 		case <-ctx.Done():
