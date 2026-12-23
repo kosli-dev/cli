@@ -13,7 +13,7 @@ import (
 func (o *snapshotCloudRunOptions) runGeneric(ctx context.Context, args []string) error {
 	envName := args[0]
 	return newSnapshotReporter().reportGeneric(ctx, envName, "cloud-run", func() (any, string, error) {
-		services, jobs, err := o.selected()
+		services, jobs, err := o.selected(ctx)
 		if err != nil {
 			return nil, "", err
 		}

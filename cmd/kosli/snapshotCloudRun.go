@@ -157,7 +157,7 @@ func (o *snapshotCloudRunOptions) run(ctx context.Context, args []string) error 
 	}
 	envName := args[0]
 	return newSnapshotReporter().report(ctx, envName, "cloud-run", func() (any, string, error) {
-		services, jobs, err := o.selected()
+		services, jobs, err := o.selected(ctx)
 		if err != nil {
 			return nil, "", err
 		}
@@ -169,11 +169,10 @@ func (o *snapshotCloudRunOptions) run(ctx context.Context, args []string) error 
 
 // selected lists the services and jobs of the project and region that the filters
 // keep, warning when they leave out all of them.
-func (o *snapshotCloudRunOptions) selected() ([]cloudrun.Service, []cloudrun.Job, error) {
+func (o *snapshotCloudRunOptions) selected(ctx context.Context) ([]cloudrun.Service, []cloudrun.Job, error) {
 	// compile the filter patterns once, instead of once per service and job
 	compiledFilter := o.resourceFilter.Compile()
 
-	ctx := context.Background()
 	client, err := newCloudRunClient(ctx, o.resolveNames)
 	if err != nil {
 		return nil, nil, err
