@@ -114,6 +114,7 @@ kosli snapshot azure yourEnvironmentName \
 `
 
 // getAzureAppsData lets tests supply the apps, which otherwise need an Azure account.
+// It is a method expression, so the credentials come first and the context second.
 var getAzureAppsData = (*azure.AzureStaticCredentials).GetAzureAppsData
 
 type snapshotAzureAppsOptions struct {
