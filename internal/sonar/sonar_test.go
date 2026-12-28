@@ -59,7 +59,7 @@ func TestGetProjectAnalysisFromAnalysisID_PassesBranch(t *testing.T) {
 	}
 	project := &sonar.Project{Key: "my-project"}
 
-	err := sonar.GetProjectAnalysisFromAnalysisID(http.DefaultClient, sonarResults, project, wantAnalysisID)
+	err := sonar.GetProjectAnalysisFromAnalysisID(context.Background(), http.DefaultClient, sonarResults, project, wantAnalysisID)
 	if err != nil {
 		t.Fatalf("GetProjectAnalysisFromAnalysisID returned error: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestGetProjectAnalysisFromAnalysisID_NoBranch(t *testing.T) {
 	sonarResults := &sonar.SonarResults{ServerUrl: server.URL}
 	project := &sonar.Project{Key: "my-project"}
 
-	err := sonar.GetProjectAnalysisFromAnalysisID(http.DefaultClient, sonarResults, project, wantAnalysisID)
+	err := sonar.GetProjectAnalysisFromAnalysisID(context.Background(), http.DefaultClient, sonarResults, project, wantAnalysisID)
 	if err != nil {
 		t.Fatalf("GetProjectAnalysisFromAnalysisID returned error: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestGetProjectAnalysisFromRevision_PassesBranch(t *testing.T) {
 	}
 	project := &sonar.Project{Key: revProjectKey}
 
-	analysisID, err := sonar.GetProjectAnalysisFromRevision(http.DefaultClient, sonarResults, project, revRevision, discardLogger())
+	analysisID, err := sonar.GetProjectAnalysisFromRevision(context.Background(), http.DefaultClient, sonarResults, project, revRevision, discardLogger())
 	if err != nil {
 		t.Fatalf("GetProjectAnalysisFromRevision returned error: %v", err)
 	}
@@ -248,7 +248,7 @@ func TestGetProjectAnalysisFromRevision_BranchParam(t *testing.T) {
 
 			sonarResults := &sonar.SonarResults{ServerUrl: server.URL, Branch: c.branch}
 			project := &sonar.Project{Key: revProjectKey}
-			_, err := sonar.GetProjectAnalysisFromRevision(http.DefaultClient, sonarResults, project, revRevision, discardLogger())
+			_, err := sonar.GetProjectAnalysisFromRevision(context.Background(), http.DefaultClient, sonarResults, project, revRevision, discardLogger())
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -288,7 +288,7 @@ func TestGetProjectAnalysisFromRevision_NotFoundError(t *testing.T) {
 
 			sonarResults := &sonar.SonarResults{ServerUrl: server.URL, Branch: c.branch}
 			project := &sonar.Project{Key: revProjectKey}
-			_, err := sonar.GetProjectAnalysisFromRevision(http.DefaultClient, sonarResults, project, revRevision, discardLogger())
+			_, err := sonar.GetProjectAnalysisFromRevision(context.Background(), http.DefaultClient, sonarResults, project, revRevision, discardLogger())
 			if err == nil {
 				t.Fatal("expected an error when no analysis matches")
 			}
