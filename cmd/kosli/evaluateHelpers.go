@@ -172,9 +172,9 @@ func fetchAndEnrichTrail(ctx context.Context, flowName, trailName string, attest
 // with http:// or https://, fetches it over HTTP. Remote fetches are
 // unauthenticated and uncached; callers are responsible for the integrity of
 // the source.
-func loadPolicy(ref string) ([]byte, error) {
+func loadPolicy(ctx context.Context, ref string) ([]byte, error) {
 	if isRemotePolicyRef(ref) {
-		return fetchRemotePolicy(ref)
+		return fetchRemotePolicy(ctx, ref)
 	}
 	local, err := openPolicyPath(ref)
 	if err != nil {
@@ -191,7 +191,7 @@ func isRemotePolicyRef(ref string) bool {
 	return strings.HasPrefix(ref, "http://") || strings.HasPrefix(ref, "https://")
 }
 
-func fetchRemotePolicy(remoteURL string) ([]byte, error) {
+func fetchRemotePolicy(ctx context.Context, remoteURL string) ([]byte, error) {
 	if strings.HasPrefix(remoteURL, "http://") {
 		logger.Warn("fetching policy over plain HTTP from %s; prefer https://", remoteURL)
 	}
@@ -213,7 +213,11 @@ func fetchRemotePolicy(remoteURL string) ([]byte, error) {
 		client.Transport = &http.Transport{Proxy: http.ProxyURL(proxyURL)}
 	}
 
-	resp, err := client.Get(remoteURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, remoteURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch policy from %s: %w", remoteURL, err)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch policy from %s: %w", remoteURL, err)
 	}
@@ -269,12 +273,12 @@ func parseParams(raw string) (map[string]any, error) {
 	return params, nil
 }
 
-func evaluateAndPrintResult(out io.Writer, policyRef string, input map[string]any, outputFormat string, showInput bool, params map[string]any, assertOnDeny bool, outputRules []string) error {
+func evaluateAndPrintResult(ctx context.Context, out io.Writer, policyRef string, input map[string]any, outputFormat string, showInput bool, params map[string]any, assertOnDeny bool, outputRules []string) error {
 	if err := validateOutputRules(outputRules); err != nil {
 		return err
 	}
 
-	policySource, err := loadPolicy(policyRef)
+	policySource, err := loadPolicy(ctx, policyRef)
 	if err != nil {
 		return err
 	}
@@ -347,7 +351,7 @@ func awaitServerEvaluation(ctx context.Context, spec serverEvaluation) (*evaluat
 
 	var files map[string]string
 	if spec.identifier == "" {
-		files, err = policyBundle(spec.policyRefs)
+		files, err = policyBundle(ctx, spec.policyRefs)
 		if err != nil {
 			return nil, err
 		}
@@ -507,7 +511,7 @@ func violationsOrEmpty(violations []string) []string {
 // of evaluate trail, as the one bundle the API takes, each keyed relative to
 // its own root. The caps are checked here so an oversized bundle is named as
 // such rather than rejected as an opaque 422.
-func policyBundle(refs []string) (map[string]string, error) {
+func policyBundle(ctx context.Context, refs []string) (map[string]string, error) {
 	roots, err := policyRoots(refs)
 	if err != nil {
 		return nil, err
@@ -515,7 +519,7 @@ func policyBundle(refs []string) (map[string]string, error) {
 
 	bundle := policyBundleCollector{files: map[string]string{}, sentFrom: map[string]string{}}
 	for _, ref := range roots {
-		if err := collectPolicyRoot(ref, bundle.add); err != nil {
+		if err := collectPolicyRoot(ctx, ref, bundle.add); err != nil {
 			return nil, err
 		}
 	}
@@ -616,9 +620,9 @@ func evaluatorLoads(name string) bool {
 
 // collectPolicyRoot hands add each file of ref as it is read, and stops at the
 // first one add refuses.
-func collectPolicyRoot(ref string, add func(ref, name, source string) error) error {
+func collectPolicyRoot(ctx context.Context, ref string, add func(ref, name, source string) error) error {
 	if isRemotePolicyRef(ref) {
-		source, err := fetchRemotePolicy(ref)
+		source, err := fetchRemotePolicy(ctx, ref)
 		if err != nil {
 			return err
 		}

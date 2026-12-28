@@ -6,6 +6,7 @@ run:
 linters:
   enable:
     - forbidigo     # Forbid usage of certain Go constructs
+    - noctx         # Forbid requests and commands without a context, which an interrupt does not stop
 
   settings:
     forbidigo:
@@ -17,6 +18,11 @@ linters:
           msg: "unsafe.Pointer byte reinterpretation is endian-sensitive on s390x. Prefer encoding/binary, or add //nolint:forbidigo with justification."
         - pattern: '^jira\.IssueService\.Get$'
           msg: "Issue.Get takes no context, so an interrupt does not stop it. Use GetWithContext."
+
+  exclusions:
+    rules:
+      - path: '(_test\.go|^internal/login/logintest/)'
+        linters: [noctx]
 
 formatters:
   enable:

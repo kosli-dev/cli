@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -103,7 +104,7 @@ func newEvaluateInputCmd(out io.Writer) *cobra.Command {
 		Example:    evaluateInputExample,
 		Args:       cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(out, cmd.InOrStdin())
+			return o.run(cmd.Context(), out, cmd.InOrStdin())
 		},
 	}
 
@@ -121,7 +122,7 @@ func newEvaluateInputCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *evaluateInputOptions) run(out io.Writer, in io.Reader) error {
+func (o *evaluateInputOptions) run(ctx context.Context, out io.Writer, in io.Reader) error {
 	var input map[string]any
 	var err error
 
@@ -142,7 +143,7 @@ func (o *evaluateInputOptions) run(out io.Writer, in io.Reader) error {
 		return err
 	}
 
-	return evaluateAndPrintResult(out, o.policyRef, input, o.output, o.showInput, params, o.assertOnDeny(), o.outputRules)
+	return evaluateAndPrintResult(ctx, out, o.policyRef, input, o.output, o.showInput, params, o.assertOnDeny(), o.outputRules)
 }
 
 func loadInputFromFile(filePath string) (result map[string]any, err error) {

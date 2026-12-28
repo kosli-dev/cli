@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -320,13 +321,13 @@ func TestLoadInputInvalidJSON(t *testing.T) {
 }
 
 func TestLoadPolicyFromLocalFile(t *testing.T) {
-	body, err := loadPolicy("testdata/policies/allow-all.rego")
+	body, err := loadPolicy(context.Background(), "testdata/policies/allow-all.rego")
 	require.NoError(t, err)
 	require.Contains(t, string(body), "package policy")
 }
 
 func TestLoadPolicyMissingLocalFile(t *testing.T) {
-	_, err := loadPolicy("testdata/policies/no-such-file.rego")
+	_, err := loadPolicy(context.Background(), "testdata/policies/no-such-file.rego")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "failed to read policy file")
 }
@@ -340,7 +341,7 @@ func TestLoadPolicyFromHTTPS(t *testing.T) {
 	}))
 	defer server.Close()
 
-	body, err := loadPolicy(server.URL + "/policy.rego")
+	body, err := loadPolicy(context.Background(), server.URL+"/policy.rego")
 	require.NoError(t, err)
 	require.Equal(t, rego, string(body))
 }
@@ -351,7 +352,7 @@ func TestLoadPolicyRemoteNon2xx(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, err := loadPolicy(server.URL + "/missing.rego")
+	_, err := loadPolicy(context.Background(), server.URL+"/missing.rego")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "HTTP 404")
 }
@@ -365,7 +366,7 @@ func TestLoadPolicyDoesNotReadNon2xxBody(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, err := loadPolicy(server.URL + "/policy.rego")
+	_, err := loadPolicy(context.Background(), server.URL+"/policy.rego")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "HTTP 500")
 	// We may or may not have raced the handler, but the error must not
@@ -385,7 +386,7 @@ func TestLoadPolicyRejectsOversizedBody(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, err := loadPolicy(server.URL + "/policy.rego")
+	_, err := loadPolicy(context.Background(), server.URL+"/policy.rego")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "exceeds")
 }
@@ -402,7 +403,7 @@ func TestLoadPolicyBlocksCrossHostRedirect(t *testing.T) {
 	}))
 	defer redirector.Close()
 
-	_, err := loadPolicy(redirector.URL + "/policy.rego")
+	_, err := loadPolicy(context.Background(), redirector.URL+"/policy.rego")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "cross-host redirect")
 }
@@ -426,7 +427,7 @@ func TestLoadPolicyHonorsHTTPProxy(t *testing.T) {
 	global = &GlobalOpts{HttpProxy: proxy.URL}
 	t.Cleanup(func() { global = prev })
 
-	body, err := loadPolicy("http://policies.example.invalid/policy.rego")
+	body, err := loadPolicy(context.Background(), "http://policies.example.invalid/policy.rego")
 	require.NoError(t, err)
 	require.Equal(t, rego, string(body))
 	require.True(t, sawProxyStyleRequest, "expected proxy to receive an absolute-URL request")
