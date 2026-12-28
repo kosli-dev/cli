@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -13,7 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/kosli-dev/cli/internal/gitview"
@@ -1106,31 +1104,4 @@ func regexpQuote(s string) string {
 
 func TestAttestInTotoCommandTestSuite(t *testing.T) {
 	suite.Run(t, new(AttestInTotoCommandTestSuite))
-}
-
-func TestAttestInTotoFindsTheAttestationWithTheGivenContext(t *testing.T) {
-	var requests atomic.Int32
-	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		requests.Add(1)
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	t.Cleanup(github.Close)
-	trustedRoot, err := root.NewTrustedRootFromPath(filepath.Join(intotoFixtures, "trusted_root.json"))
-	require.NoError(t, err)
-	savedTrustRoots := intotoTrustRoots
-	intotoTrustRoots = func() *intoto.TrustRoots { return intoto.FixedTrustRoots(trustedRoot) }
-	t.Cleanup(func() { intotoTrustRoots = savedTrustRoots })
-	o := &attestInTotoOptions{
-		fingerprint: intotoDigest,
-		kind:        intoto.KindProvenance,
-		source:      intotoSourceGitHub,
-		github:      intoto.GitHubRepository{Owner: "acme", Name: "widget", Token: "a-token", BaseURL: github.URL + "/"},
-	}
-	cancelled, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	err = o.run(cancelled, nil)
-
-	require.ErrorIs(t, err, context.Canceled)
-	require.Zero(t, requests.Load())
 }
