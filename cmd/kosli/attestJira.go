@@ -322,7 +322,7 @@ func newAttestJiraCmd(out io.Writer) *cobra.Command {
 
 func (o *attestJiraOptions) run(ctx context.Context, args []string) error {
 	o.commitRequiredFor = "search for Jira issue keys"
-	err := o.CommonAttestationOptions.run(args, o.payload.CommonAttestationPayload)
+	err := o.CommonAttestationOptions.run(ctx, args, o.payload.CommonAttestationPayload)
 	if err != nil {
 		return err
 	}

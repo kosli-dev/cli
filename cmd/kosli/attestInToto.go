@@ -567,9 +567,9 @@ func (o *attestInTotoOptions) reservedAnnotations() []string {
 func (o *attestInTotoOptions) run(ctx context.Context, args []string) error {
 	if o.fingerprint == "" {
 		var err error
-		o.fingerprint, err = GetSha256Digest(args[0], o.fingerprintOptions, logger)
+		o.fingerprint, err = GetSha256Digest(ctx, args[0], o.fingerprintOptions, logger)
 		if err != nil {
-			return fmt.Errorf("failed to calculate artifact fingerprint: %s", err)
+			return fmt.Errorf("failed to calculate artifact fingerprint: %w", err)
 		}
 	}
 

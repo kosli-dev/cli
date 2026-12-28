@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"os"
@@ -83,7 +84,7 @@ type CommonAttestationOptions struct {
 	commitRequiredFor string
 }
 
-func (o *CommonAttestationOptions) run(args []string, payload *CommonAttestationPayload) error {
+func (o *CommonAttestationOptions) run(ctx context.Context, args []string, payload *CommonAttestationPayload) error {
 	var err error
 
 	p1, p2, err := parseAttestationNameTemplate(o.attestationNameTemplate)
@@ -98,9 +99,9 @@ func (o *CommonAttestationOptions) run(args []string, payload *CommonAttestation
 	}
 
 	if o.fingerprintOptions.artifactType != "" {
-		payload.ArtifactFingerprint, err = GetSha256Digest(args[0], o.fingerprintOptions, logger)
+		payload.ArtifactFingerprint, err = GetSha256Digest(ctx, args[0], o.fingerprintOptions, logger)
 		if err != nil {
-			return fmt.Errorf("failed to calculate artifact fingerprint: %s", err)
+			return fmt.Errorf("failed to calculate artifact fingerprint: %w", err)
 		}
 	}
 

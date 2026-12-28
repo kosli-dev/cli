@@ -1,6 +1,7 @@
 package digest
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
@@ -195,7 +196,7 @@ func TestOciSha256DiscoversHostCredentials(t *testing.T) {
 			registry := newRecordingRegistry(t, true, manifestWithDigest("sha256:"+want))
 			tc.arrange(t, home, registry)
 
-			fingerprint, err := OciSha256(registry.host+"/repo:tag", "", "")
+			fingerprint, err := OciSha256(context.Background(), registry.host+"/repo:tag", "", "")
 
 			require.NoError(t, err)
 			require.Equal(t, want, fingerprint)
@@ -219,7 +220,7 @@ func TestOciSha256DiscoversCredentialsFromACredentialHelper(t *testing.T) {
 	writeAuthFile(t, filepath.Join(home, ".docker", "config.json"),
 		fmt.Sprintf(`{"credHelpers": {%q: "fake"}}`, registry.host))
 
-	fingerprint, err := OciSha256(registry.host+"/repo:tag", "", "")
+	fingerprint, err := OciSha256(context.Background(), registry.host+"/repo:tag", "", "")
 
 	require.NoError(t, err)
 	require.Equal(t, want, fingerprint)
@@ -232,7 +233,7 @@ func TestOciSha256PresentsCallerCredentialsAheadOfTheHosts(t *testing.T) {
 	writeAuthFile(t, filepath.Join(home, ".docker", "config.json"),
 		registry.staleAuthFile())
 
-	fingerprint, err := OciSha256(registry.host+"/repo:tag", registry.user, registry.secret)
+	fingerprint, err := OciSha256(context.Background(), registry.host+"/repo:tag", registry.user, registry.secret)
 
 	require.NoError(t, err)
 	require.Equal(t, want, fingerprint)
@@ -243,7 +244,7 @@ func TestOciSha256IsAnonymousWhenTheHostHoldsNoCredentials(t *testing.T) {
 	want := strings.Repeat("a", 64)
 	registry := newRecordingRegistry(t, false, manifestWithDigest("sha256:"+want))
 
-	fingerprint, err := OciSha256(registry.host+"/repo:tag", "", "")
+	fingerprint, err := OciSha256(context.Background(), registry.host+"/repo:tag", "", "")
 
 	require.NoError(t, err)
 	require.Equal(t, want, fingerprint)
@@ -261,7 +262,7 @@ func TestOciSha256AnonymousPresentsNoHostCredential(t *testing.T) {
 	writeAuthFile(t, filepath.Join(home, ".docker", "config.json"), hostCredentials)
 	writeAuthFile(t, filepath.Join(home, ".config", "containers", "auth.json"), hostCredentials)
 
-	fingerprint, err := OciSha256Anonymous(registry.host + "/repo:tag")
+	fingerprint, err := OciSha256Anonymous(context.Background(), registry.host+"/repo:tag")
 
 	require.NoError(t, err)
 	require.Equal(t, want, fingerprint)
@@ -274,7 +275,7 @@ func TestOciSha256NamesAnAuthFileItCannotParse(t *testing.T) {
 	dockerConfig := filepath.Join(home, ".docker", "config.json")
 	writeAuthFile(t, dockerConfig, "{not json")
 
-	fingerprint, err := OciSha256(registry.host+"/repo:tag", "", "")
+	fingerprint, err := OciSha256(context.Background(), registry.host+"/repo:tag", "", "")
 
 	require.ErrorContains(t, err, dockerConfig)
 	require.Empty(t, fingerprint)
@@ -293,7 +294,7 @@ func TestOciSha256DigestsTheManifestWhenTheRegistryNamesNoDigest(t *testing.T) {
 	})
 	sum := sha256.Sum256(manifest)
 
-	fingerprint, err := OciSha256Anonymous(registry.host + "/repo:tag")
+	fingerprint, err := OciSha256Anonymous(context.Background(), registry.host+"/repo:tag")
 
 	require.NoError(t, err)
 	require.Equal(t, hex.EncodeToString(sum[:]), fingerprint)
@@ -309,7 +310,7 @@ func TestOciSha256ReportsTheRegistrysOwnError(t *testing.T) {
 		}
 	})
 
-	fingerprint, err := OciSha256Anonymous(registry.host + "/repo:missing")
+	fingerprint, err := OciSha256Anonymous(context.Background(), registry.host+"/repo:missing")
 
 	require.ErrorContains(t, err, "MANIFEST_UNKNOWN")
 	require.Empty(t, fingerprint)
@@ -330,7 +331,7 @@ func TestOciSha256RefusesAPlainHTTPRegistry(t *testing.T) {
 	t.Cleanup(srv.Close)
 	host := strings.TrimPrefix(srv.URL, "http://")
 
-	fingerprint, err := OciSha256(host+"/repo:tag", randomSecret(t), randomSecret(t))
+	fingerprint, err := OciSha256(context.Background(), host+"/repo:tag", randomSecret(t), randomSecret(t))
 
 	require.Error(t, err)
 	require.Empty(t, fingerprint)
@@ -387,7 +388,7 @@ func TestOciSha256RefusesADigestOtherThanTheOneRequested(t *testing.T) {
 			isolatedHost(t)
 			registry := newRecordingRegistry(t, false, tc.manifest)
 
-			fingerprint, err := OciSha256Anonymous(registry.host + "/repo@" + requested)
+			fingerprint, err := OciSha256Anonymous(context.Background(), registry.host+"/repo@"+requested)
 
 			require.ErrorContains(t, err, "the registry answered with")
 			require.ErrorContains(t, err, requested)
@@ -401,7 +402,7 @@ func TestOciSha256AcceptsTheDigestRequested(t *testing.T) {
 	want := strings.Repeat("a", 64)
 	registry := newRecordingRegistry(t, false, manifestWithDigest("sha256:"+want))
 
-	fingerprint, err := OciSha256Anonymous(registry.host + "/repo@sha256:" + want)
+	fingerprint, err := OciSha256Anonymous(context.Background(), registry.host+"/repo@sha256:"+want)
 
 	require.NoError(t, err)
 	require.Equal(t, want, fingerprint)
@@ -454,7 +455,7 @@ func TestOciSha256TrustsARegistryCAFromTheHostsCertificateDirectories(t *testing
 			host := registryHost(t, srv)
 			writeRegistryCA(t, tc.certsDir(home, containers, docker), host, srv)
 
-			fingerprint, err := OciSha256Anonymous(host + "/repo:tag")
+			fingerprint, err := OciSha256Anonymous(context.Background(), host+"/repo:tag")
 
 			require.NoError(t, err)
 			require.Equal(t, want, fingerprint)
@@ -468,7 +469,7 @@ func TestOciSha256DoesNotTrustAnotherRegistrysCA(t *testing.T) {
 	srv := fakeRegistry(t, "sha256:"+strings.Repeat("a", 64))
 	writeRegistryCA(t, containers, "another.example.com", srv)
 
-	_, err := OciSha256Anonymous(registryHost(t, srv) + "/repo:tag")
+	_, err := OciSha256Anonymous(context.Background(), registryHost(t, srv)+"/repo:tag")
 
 	var certErr x509.UnknownAuthorityError
 	require.ErrorAs(t, err, &certErr)
@@ -482,7 +483,7 @@ func TestOciSha256NamesARegistryCAItCannotRead(t *testing.T) {
 	broken := filepath.Join(containers, host, "ca.crt")
 	writeAuthFile(t, broken, "not a certificate")
 
-	_, err := OciSha256Anonymous(host + "/repo:tag")
+	_, err := OciSha256Anonymous(context.Background(), host+"/repo:tag")
 
 	require.ErrorContains(t, err, broken)
 }

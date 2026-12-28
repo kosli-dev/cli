@@ -124,7 +124,7 @@ func (o *reportArtifactOptions) run(ctx context.Context, args []string) error {
 
 	if o.payload.Fingerprint == "" {
 		var err error
-		o.payload.Fingerprint, err = GetSha256Digest(args[0], o.fingerprintOptions, logger)
+		o.payload.Fingerprint, err = GetSha256Digest(ctx, args[0], o.fingerprintOptions, logger)
 		if err != nil {
 			return err
 		}

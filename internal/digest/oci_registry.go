@@ -113,9 +113,19 @@ func reportedDigest(ctx context.Context, ref name.Reference, lookup OciLookup) (
 	if contentDigest := get.Header.Get("Docker-Content-Digest"); contentDigest != "" {
 		return godigest.Digest(contentDigest), nil
 	}
-	manifest, err := io.ReadAll(io.LimitReader(get.Body, maxManifestBytes+1))
+	return manifestDigest(ctx, get.Body)
+}
+
+// manifestDigest computes the digest of the manifest read from body.
+func manifestDigest(ctx context.Context, body io.Reader) (godigest.Digest, error) {
+	manifest, err := io.ReadAll(io.LimitReader(body, maxManifestBytes+1))
 	if err != nil {
 		return "", err
+	}
+	// A cancelled answer can end cleanly though cut short, when the registry
+	// finishes it while the connection closes.
+	if ctx.Err() != nil {
+		return "", ctx.Err()
 	}
 	if len(manifest) > maxManifestBytes {
 		return "", fmt.Errorf("the registry answered with a manifest larger than %d bytes", maxManifestBytes)

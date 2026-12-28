@@ -184,20 +184,19 @@ func applyOciLookupOverride(lookup *OciLookup) {
 
 // OciSha256 gets the digest of a docker/OCI image from its registry, presenting
 // the given credentials, or those the host holds when none are given.
-func OciSha256(artifactName string, registryUsername string, registryPassword string) (string, error) {
-	return ociSha256(artifactName, callerOrHostCredentials, registryUsername, registryPassword)
+func OciSha256(ctx context.Context, artifactName string, registryUsername string, registryPassword string) (string, error) {
+	return ociSha256(ctx, artifactName, callerOrHostCredentials, registryUsername, registryPassword)
 }
 
 // OciSha256Anonymous gets the digest of a docker/OCI image from its registry
 // without presenting any credential, so no credential the host happens to hold
 // is offered to a registry the caller does not control.
-func OciSha256Anonymous(artifactName string) (string, error) {
-	return ociSha256(artifactName, noCredentials, "", "")
+func OciSha256Anonymous(ctx context.Context, artifactName string) (string, error) {
+	return ociSha256(ctx, artifactName, noCredentials, "", "")
 }
 
-func ociSha256(artifactName string, source credentialSource, registryUsername, registryPassword string) (string, error) {
+func ociSha256(ctx context.Context, artifactName string, source credentialSource, registryUsername, registryPassword string) (string, error) {
 	imageName := fmt.Sprintf("//%s", artifactName)
-	ctx := context.Background()
 	lookup := lookupFor(source, registryUsername, registryPassword)
 	applyOciLookupOverride(&lookup)
 
@@ -455,12 +454,12 @@ func FileSha256(filepath string, logger *logger.Logger) (string, error) {
 // imageID can be the image name or ID
 // It requires the docker daemon to be accessible and the docker image to be locally present.
 // The docker image must have been pushed into a registry to have a digest.
-func DockerImageSha256(imageID string) (string, error) {
+func DockerImageSha256(ctx context.Context, imageID string) (string, error) {
 	cli, err := client.New(client.FromEnv)
 	if err != nil {
 		return "", err
 	}
-	imageInspect, err := cli.ImageInspect(context.Background(), imageID)
+	imageInspect, err := cli.ImageInspect(ctx, imageID)
 	if err != nil {
 		if imageID == " " {
 			return "", fmt.Errorf("%s. The image ID is '%s'. https://docs.kosli.com/faq/#pathimage-name-is-a-single-whitespace-character", err, imageID)

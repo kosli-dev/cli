@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -40,7 +41,7 @@ func (suite *GetAttestationCommandTestSuite) SetupTest() {
 		artifactType: "file",
 	}
 	var err error
-	suite.fingerprint, err = GetSha256Digest(suite.artifactPath, fingerprintOptions, logger)
+	suite.fingerprint, err = GetSha256Digest(context.Background(), suite.artifactPath, fingerprintOptions, logger)
 	require.NoError(suite.T(), err)
 	CreateArtifactOnTrail(suite.flowName, suite.trailName, "cli", suite.fingerprint, suite.artifactName, suite.T())
 	CreateGenericArtifactAttestation(suite.flowName, suite.trailName, suite.fingerprint, "first-artifact-attestation", true, suite.T())

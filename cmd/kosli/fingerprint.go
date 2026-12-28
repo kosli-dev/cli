@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 
 	"github.com/spf13/cobra"
@@ -96,7 +97,7 @@ func newFingerprintCmd(out io.Writer) *cobra.Command {
 			return ValidateRegistryFlags(cmd, o)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(args, out)
+			return o.run(cmd.Context(), args, out)
 		},
 	}
 
@@ -118,8 +119,8 @@ func newFingerprintCmd(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *fingerprintOptions) run(args []string, out io.Writer) error {
-	fingerprint, err := GetSha256Digest(args[0], o, logger)
+func (o *fingerprintOptions) run(ctx context.Context, args []string, out io.Writer) error {
+	fingerprint, err := GetSha256Digest(ctx, args[0], o, logger)
 	if err != nil {
 		return err
 	}

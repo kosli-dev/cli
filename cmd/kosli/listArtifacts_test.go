@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -39,7 +40,7 @@ func (suite *ListArtifactsCommandTestSuite) SetupTest() {
 		artifactType: "file",
 	}
 	var err error
-	suite.fingerprint, err = GetSha256Digest(suite.artifactPath, fingerprintOptions, logger)
+	suite.fingerprint, err = GetSha256Digest(context.Background(), suite.artifactPath, fingerprintOptions, logger)
 	require.NoError(suite.T(), err)
 	suite.repoName = "kosli/dev"
 	SetEnvVars(map[string]string{

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -55,7 +56,7 @@ func (suite *AssertSnapshotCommandTestSuite) SetupTest() {
 		artifactType: "file",
 	}
 	var err error
-	suite.fingerprint, err = GetSha256Digest(suite.artifactPath, fingerprintOptions, logger)
+	suite.fingerprint, err = GetSha256Digest(context.Background(), suite.artifactPath, fingerprintOptions, logger)
 	require.NoError(suite.T(), err)
 	CreateArtifact(suite.flowName, suite.fingerprint, suite.artifactName, suite.T())
 

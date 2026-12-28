@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/kosli-dev/cli/internal/digest"
 	"github.com/kosli-dev/cli/internal/envreport"
 	log "github.com/kosli-dev/cli/internal/logger"
 	"github.com/moby/moby/api/types/container"
@@ -25,7 +24,7 @@ func (o *snapshotDockerOptions) runGeneric(ctx context.Context, args []string) e
 		if err != nil {
 			return nil, "", err
 		}
-		containers, err := fingerprintContainers(running.Items, digest.DockerImageSha256, logger)
+		containers, err := fingerprintContainers(running.Items, dockerImageDigest(ctx), logger)
 		if err != nil {
 			return nil, "", err
 		}

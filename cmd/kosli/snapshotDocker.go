@@ -91,7 +91,13 @@ func CreateDockerArtifactsData(ctx context.Context) ([]*server.ServerData, error
 		return []*server.ServerData{}, err
 	}
 
-	return dockerArtifactsFromContainers(containers.Items, digest.DockerImageSha256, logger)
+	return dockerArtifactsFromContainers(containers.Items, dockerImageDigest(ctx), logger)
+}
+
+func dockerImageDigest(ctx context.Context) func(imageID string) (string, error) {
+	return func(imageID string) (string, error) {
+		return digest.DockerImageSha256(ctx, imageID)
+	}
 }
 
 func dockerArtifactsFromContainers(

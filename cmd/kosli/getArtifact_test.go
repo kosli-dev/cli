@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"testing"
 
@@ -40,7 +41,7 @@ func (suite *GetArtifactCommandTestSuite) SetupTest() {
 		artifactType: "file",
 	}
 	var err error
-	suite.fingerprint, err = GetSha256Digest(suite.artifactPath, fingerprintOptions, logger)
+	suite.fingerprint, err = GetSha256Digest(context.Background(), suite.artifactPath, fingerprintOptions, logger)
 	require.NoError(suite.T(), err)
 	CreateArtifactOnTrail(suite.flowName, suite.trailName, "cli", suite.fingerprint, suite.artifactName, suite.T())
 }
