@@ -198,8 +198,9 @@ func analysesSearchURL(sonarResults *SonarResults, project *Project) (string, er
 // returns the context's error.
 func (sc *SonarConfig) GetSonarResults(ctx context.Context, logger *log.Logger) (*SonarResults, error) {
 	results, err := sc.lookUpResults(ctx, logger)
-	// Checked here for every request at once: a cancelled one can surface as an answer
-	// SonarQube garbled, or as the error a fallback was tried for.
+	// Checked here for every request at once: one cancelled partway through its answer
+	// fails as an answer that cannot be decoded, and shortLivedBranchAnalysis replaces
+	// the error of a failed listing with the one it was the fallback for.
 	if err != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
