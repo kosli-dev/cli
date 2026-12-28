@@ -1,6 +1,7 @@
 package intoto
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -237,7 +238,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 	t.Run("lists the artifact's attestations of the kind wanted with the token and reads the bundles inline", func(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{inline("spdx-sbom.sigstore.json"), inline("github-provenance.sigstore.json"), inline("slsa-v0.2-provenance.sigstore.json")})
 
-		attestations, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.Len(t, attestations, 2)
 		require.Equal(t, "https://slsa.dev/provenance/v1", attestations[0].Statement.GetPredicateType())
@@ -250,7 +251,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 	t.Run("lists SBOMs by the predicate type each format starts with, whatever version follows", func(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{inline("cyclonedx-sbom.sigstore.json"), inline("github-provenance.sigstore.json"), inline("spdx-sbom.sigstore.json")})
 
-		attestations, err := fake.repository().Attestations(KindSBOM, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindSBOM, artifactDigest)
 		require.NoError(t, err)
 		require.Len(t, attestations, 2)
 		require.Equal(t, "https://spdx.dev/Document/v2.3", attestations[0].Statement.GetPredicateType())
@@ -261,7 +262,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 	t.Run("downloads no bundle of another kind", func(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{blob("github-provenance.sigstore.json"), blob("rerun-provenance.sigstore.json"), blob("spdx-sbom.sigstore.json")})
 
-		attestations, err := fake.repository().Attestations(KindSBOM, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindSBOM, artifactDigest)
 		require.NoError(t, err)
 		require.Len(t, attestations, 1)
 		require.Len(t, fake.blobAuth, 1)
@@ -270,7 +271,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 	t.Run("lists everything GitHub holds when it holds none of the kind, so that a caller can say what it holds instead", func(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{inline("spdx-sbom.sigstore.json")})
 
-		attestations, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.Len(t, attestations, 1)
 		require.Equal(t, "https://spdx.dev/Document/v2.3", attestations[0].Statement.GetPredicateType())
@@ -281,7 +282,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{blob("github-provenance.sigstore.json"), inline("spdx-sbom.sigstore.json"), blob("rerun-provenance.sigstore.json")})
 		fake.ignoresFilter = true
 
-		attestations, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.Len(t, attestations, 3)
 		require.Equal(t, 3, attestations[2].Position)
@@ -293,7 +294,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{blob("github-provenance.sigstore.json"), blob("rerun-provenance.sigstore.json")})
 		fake.blobsByQuery = true
 
-		attestations, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.Len(t, attestations, 2)
 		require.Equal(t, fake.bundle("github-provenance.sigstore.json"), attestations[0].Raw)
@@ -305,7 +306,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 		fake.blobsByQuery = true
 		fake.ignoresFilter = true
 
-		attestations, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.Len(t, attestations, 2)
 		require.Len(t, fake.blobAuth, 2)
@@ -314,7 +315,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 	t.Run("keeps each bundle's bytes, numbers them, and says where GitHub holds them", func(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{inline("github-provenance.sigstore.json"), inline("rerun-provenance.sigstore.json")})
 
-		attestations, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.Equal(t, fake.bundle("github-provenance.sigstore.json"), attestations[0].Raw)
 		require.Equal(t, 1, attestations[0].Position)
@@ -325,7 +326,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 	t.Run("does not number the only attestation", func(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{inline("github-provenance.sigstore.json")})
 
-		attestations, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.Len(t, attestations, 1)
 		require.Equal(t, 0, attestations[0].Position)
@@ -334,7 +335,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 	t.Run("accepts a digest with its algorithm prefix", func(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{inline("github-provenance.sigstore.json")})
 
-		attestations, err := fake.repository().Attestations(KindProvenance, "sha256:"+strings.ToUpper(artifactDigest))
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, "sha256:"+strings.ToUpper(artifactDigest))
 		require.NoError(t, err)
 		require.Len(t, attestations, 1)
 	})
@@ -345,7 +346,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 			[]stored{inline("rerun-provenance.sigstore.json")},
 			[]stored{inline("branch-provenance.sigstore.json")})
 
-		attestations, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.Len(t, attestations, 3)
 		require.Equal(t, []string{listsProvenanceV1, "after=cursor-1&" + listsProvenanceV1, "after=cursor-2&" + listsProvenanceV1, listsProvenanceV02}, fake.listQuery)
@@ -354,7 +355,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 	t.Run("downloads a bundle GitHub lists by URL, without sending the token there", func(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{blob("github-provenance.sigstore.json")})
 
-		attestations, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.Len(t, attestations, 1)
 		require.Equal(t, fake.bundle("github-provenance.sigstore.json"), attestations[0].Raw)
@@ -364,7 +365,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 	t.Run("uses the inline bundle when GitHub gives both", func(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{{fixture: "github-provenance.sigstore.json", inline: true, blob: true}})
 
-		_, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		_, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.Empty(t, fake.blobAuth)
 	})
@@ -373,7 +374,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{blob("github-provenance.sigstore.json")})
 		fake.blobBody = func(bundle []byte) []byte { return bundle }
 
-		attestations, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.Len(t, attestations, 1)
 		require.EqualError(t, attestations[0].Unreadable, "the attestation: its bundle could not be downloaded from "+fake.server.URL+"/blobs/github-provenance.sigstore.json: it is not snappy-compressed")
@@ -383,7 +384,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{blob("github-provenance.sigstore.json")})
 		fake.blobBody = func([]byte) []byte { return make([]byte, 32<<20+1) }
 
-		attestations, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.ErrorContains(t, attestations[0].Unreadable, "/blobs/github-provenance.sigstore.json: it is larger than the 32 MiB a bundle may be")
 	})
@@ -392,7 +393,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{blob("github-provenance.sigstore.json")})
 		fake.blobBody = func([]byte) []byte { return snappy.Encode(nil, make([]byte, 32<<20+1)) }
 
-		attestations, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.ErrorContains(t, attestations[0].Unreadable, "/blobs/github-provenance.sigstore.json: it would decompress to more than the 32 MiB a bundle may be")
 	})
@@ -401,7 +402,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{blob("github-provenance.sigstore.json")})
 		fake.blobFailures = 2
 
-		attestations, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.Len(t, attestations, 1)
 		require.Len(t, fake.blobAuth, 3)
@@ -411,7 +412,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{blob("github-provenance.sigstore.json")})
 		fake.blobFailures = 10
 
-		attestations, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.Len(t, attestations, 1)
 		require.ErrorContains(t, attestations[0].Unreadable, "its bundle could not be downloaded from "+fake.server.URL+"/blobs/github-provenance.sigstore.json: ")
@@ -422,7 +423,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 	t.Run("keeps an attestation whose bundle it cannot download, saying why, beside the ones it can", func(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{gone("rerun-provenance.sigstore.json"), blob("github-provenance.sigstore.json")})
 
-		attestations, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.Len(t, attestations, 2)
 		require.EqualError(t, attestations[0].Unreadable, "attestation 1: its bundle could not be downloaded from "+fake.server.URL+"/blobs/rerun-provenance.sigstore.json: 404 Not Found")
@@ -433,7 +434,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 	t.Run("keeps an attestation GitHub lists with neither a bundle nor a URL, beside the ones it can read", func(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{inline("github-provenance.sigstore.json"), {fixture: "rerun-provenance.sigstore.json"}})
 
-		attestations, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.Len(t, attestations, 2)
 		require.NoError(t, attestations[0].Unreadable)
@@ -443,7 +444,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 	t.Run("says when GitHub holds no attestation for the artifact", func(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{})
 
-		_, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		_, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.EqualError(t, err, "it holds no attestation for the artifact (sha256:"+artifactDigest+")")
 	})
 
@@ -452,7 +453,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 		repository := fake.repository()
 		repository.Name = "gadget"
 
-		_, err := repository.Attestations(KindProvenance, artifactDigest)
+		_, err := repository.Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.ErrorContains(t, err, "failed to list its attestations: ")
 		require.ErrorContains(t, err, "404 Not Found")
 		require.ErrorContains(t, err, "Either GitHub holds no attestation for the artifact, or the token cannot read the repository and its attestations (the attestations: read permission)")
@@ -461,7 +462,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 	t.Run("keeps an attestation whose bundle it cannot read, saying why, beside the ones it can", func(t *testing.T) {
 		fake := newFakeGitHub(t, []stored{inline("github-provenance.sigstore.json"), notABundle()})
 
-		attestations, err := fake.repository().Attestations(KindProvenance, artifactDigest)
+		attestations, err := fake.repository().Attestations(context.Background(), KindProvenance, artifactDigest)
 		require.NoError(t, err)
 		require.Len(t, attestations, 2)
 		require.NoError(t, attestations[0].Unreadable)
@@ -475,7 +476,7 @@ func TestGitHubRepositoryAttestations(t *testing.T) {
 
 func TestFindInGitHubRepository(t *testing.T) {
 	find := func(t *testing.T, repository GitHubRepository, kind PredicateKind) (*Found, error) {
-		return Find(repository, kind, artifactDigest, NewVerifier(pinnedSigner, fixtureTrust(t)))
+		return Find(context.Background(), repository, kind, artifactDigest, NewVerifier(pinnedSigner, fixtureTrust(t)))
 	}
 
 	t.Run("finds and verifies the attestation of the kind asked for", func(t *testing.T) {
@@ -631,7 +632,7 @@ func TestFindInGitHubRepositoryUnderTheDefaultSigner(t *testing.T) {
 		repository.RunURI = runURI
 		signer, err := repository.DefaultSigner()
 		require.NoError(t, err)
-		return Find(repository, KindProvenance, artifactDigest, NewVerifier(signer, fixtureTrust(t)))
+		return Find(context.Background(), repository, KindProvenance, artifactDigest, NewVerifier(signer, fixtureTrust(t)))
 	}
 
 	t.Run("records what the run it is part of attested, not the newer attestations other runs made", func(t *testing.T) {

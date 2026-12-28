@@ -1,6 +1,7 @@
 package intoto
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -14,7 +15,7 @@ type Source interface {
 	// Attestations returns the attestations the source holds that may be of
 	// kind and about the artifact with SHA-256 digest. Find checks each one,
 	// so a source that cannot narrow by either returns everything it holds.
-	Attestations(kind PredicateKind, digest string) ([]*Attestation, error)
+	Attestations(ctx context.Context, kind PredicateKind, digest string) ([]*Attestation, error)
 	// String names the source in messages.
 	String() string
 }
@@ -27,7 +28,7 @@ type BundleFile struct {
 
 // Attestations reads every attestation in the file; the kind and the digest
 // select nothing here.
-func (f BundleFile) Attestations(PredicateKind, string) ([]*Attestation, error) {
+func (f BundleFile) Attestations(context.Context, PredicateKind, string) ([]*Attestation, error) {
 	content, err := os.ReadFile(f.Path)
 	if err != nil {
 		return nil, err
@@ -90,13 +91,13 @@ type Found struct {
 // does an attestation of any kind that the source marked Unreadable. A source
 // whose Selection skips failures relaxes this only when another attestation
 // verifies; an unsigned one still does not stand in for one that failed.
-func Find(source Source, kind PredicateKind, digest string, verifier *Verifier) (*Found, error) {
+func Find(ctx context.Context, source Source, kind PredicateKind, digest string, verifier *Verifier) (*Found, error) {
 	var selection Selection
 	if selector, ok := source.(Selector); ok {
 		selection = selector.Selection()
 	}
 
-	attestations, err := source.Attestations(kind, digest)
+	attestations, err := source.Attestations(ctx, kind, digest)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", source, err)
 	}
