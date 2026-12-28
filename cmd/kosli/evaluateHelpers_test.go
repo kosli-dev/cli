@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -33,7 +34,7 @@ func TestFetchRemotePolicyNamesTheStatusItWasRefusedWith(t *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	defer server.Close()
 
-	_, err := fetchRemotePolicy(server.URL + "/policy.rego")
+	_, err := fetchRemotePolicy(context.Background(), server.URL+"/policy.rego")
 
 	require.EqualError(t, err, "failed to fetch policy from "+server.URL+"/policy.rego: HTTP 404 Not Found")
 }
@@ -90,7 +91,7 @@ func TestPolicyBundleStopsAtTheRootThatCrossesALimit(t *testing.T) {
 		over := t.TempDir()
 		writePolicyFiles(t, over, maxPolicyBundleFiles+1)
 
-		_, err := policyBundle([]string{over, missing})
+		_, err := policyBundle(context.Background(), []string{over, missing})
 
 		require.EqualError(t, err, overTheFileLimit)
 	})
@@ -100,7 +101,7 @@ func TestPolicyBundleStopsAtTheRootThatCrossesALimit(t *testing.T) {
 		writeFile(t, filepath.Join(over, "a.rego"), strings.Repeat("x", serverPolicyMaxBytes-len("a.rego")))
 		writeFile(t, filepath.Join(over, "b"), "")
 
-		_, err := policyBundle([]string{over, missing})
+		_, err := policyBundle(context.Background(), []string{over, missing})
 
 		require.EqualError(t, err, overTheByteLimit)
 	})
@@ -112,7 +113,7 @@ func TestPolicyBundleStopsAtTheFileThatCrossesALimit(t *testing.T) {
 		writePolicyFiles(t, over, maxPolicyBundleFiles+1)
 		symlink(t, "missing", filepath.Join(over, "z-link"))
 
-		_, err := policyBundle([]string{over})
+		_, err := policyBundle(context.Background(), []string{over})
 
 		require.EqualError(t, err, overTheFileLimit)
 	})
@@ -123,7 +124,7 @@ func TestPolicyBundleStopsAtTheFileThatCrossesALimit(t *testing.T) {
 		writeFile(t, filepath.Join(over, "b"), "")
 		symlink(t, "missing", filepath.Join(over, "z-link"))
 
-		_, err := policyBundle([]string{over})
+		_, err := policyBundle(context.Background(), []string{over})
 
 		require.EqualError(t, err, overTheByteLimit)
 	})
@@ -135,7 +136,7 @@ func TestPolicyBundleAcceptsABundleAtEachLimit(t *testing.T) {
 		writePolicyFiles(t, first, maxPolicyBundleFiles-1)
 		writeFile(t, filepath.Join(second, "last.rego"), "package last\n")
 
-		files, err := policyBundle([]string{first, second})
+		files, err := policyBundle(context.Background(), []string{first, second})
 
 		require.NoError(t, err)
 		require.Len(t, files, maxPolicyBundleFiles)
@@ -147,7 +148,7 @@ func TestPolicyBundleAcceptsABundleAtEachLimit(t *testing.T) {
 		writeFile(t, filepath.Join(first, "a.rego"), strings.Repeat("x", half-len("a.rego")))
 		writeFile(t, filepath.Join(second, "b.rego"), strings.Repeat("x", half-len("b.rego")))
 
-		files, err := policyBundle([]string{first, second})
+		files, err := policyBundle(context.Background(), []string{first, second})
 
 		require.NoError(t, err)
 		require.Len(t, files, 2)
@@ -162,7 +163,7 @@ func TestPolicyBundleCountsANameOnlyPeopleReadOnce(t *testing.T) {
 		writeFile(t, filepath.Join(first, "README.md"), "first\n")
 		writeFile(t, filepath.Join(second, "README.md"), "second\n")
 
-		files, err := policyBundle([]string{first, second})
+		files, err := policyBundle(context.Background(), []string{first, second})
 
 		require.NoError(t, err)
 		require.Len(t, files, maxPolicyBundleFiles)
@@ -174,7 +175,7 @@ func TestPolicyBundleCountsANameOnlyPeopleReadOnce(t *testing.T) {
 		writeFile(t, filepath.Join(first, "README.md"), strings.Repeat("x", serverPolicyMaxBytes-len("README.md")))
 		writeFile(t, filepath.Join(second, "README.md"), "second\n")
 
-		files, err := policyBundle([]string{first, second})
+		files, err := policyBundle(context.Background(), []string{first, second})
 
 		require.NoError(t, err)
 		require.Len(t, files, 1)

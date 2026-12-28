@@ -164,7 +164,7 @@ func (o *publishRegoPolicyOptions) run(ctx context.Context, out io.Writer, ident
 		}
 	}
 
-	files, err := policyBundle(o.paths)
+	files, err := policyBundle(ctx, o.paths)
 	if err != nil {
 		return err
 	}
