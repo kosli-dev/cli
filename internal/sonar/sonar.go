@@ -194,7 +194,19 @@ func analysesSearchURL(sonarResults *SonarResults, project *Project) (string, er
 	return sonarURL(sonarResults.ServerUrl, "api/project_analyses/search", params)
 }
 
+// GetSonarResults finds the scan to attest and its quality gate. When ctx is cancelled it
+// returns the context's error.
 func (sc *SonarConfig) GetSonarResults(ctx context.Context, logger *log.Logger) (*SonarResults, error) {
+	results, err := sc.lookUpResults(ctx, logger)
+	// Checked here for every request at once: a cancelled one can surface as an answer
+	// SonarQube garbled, or as the error a fallback was tried for.
+	if err != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return results, err
+}
+
+func (sc *SonarConfig) lookUpResults(ctx context.Context, logger *log.Logger) (*SonarResults, error) {
 	var analysisID string
 	var err error
 	project := &Project{}
@@ -243,13 +255,13 @@ func (sc *SonarConfig) GetSonarResults(ctx context.Context, logger *log.Logger) 
 				return nil, err
 			}
 			if sonarResults.PullRequest == "" {
-				analysisID, err = GetProjectAnalysisFromRevision(httpClient, sonarResults, project, sc.revision, logger)
+				analysisID, err = GetProjectAnalysisFromRevision(ctx, httpClient, sonarResults, project, sc.revision, logger)
 				if err != nil {
 					return nil, err
 				}
 			}
 
-			err = GetTaskID(httpClient, sonarResults, project, analysisID, logger)
+			err = GetTaskID(ctx, httpClient, sonarResults, project, analysisID, logger)
 			if err != nil {
 				return nil, err
 			}
@@ -265,7 +277,7 @@ func (sc *SonarConfig) GetSonarResults(ctx context.Context, logger *log.Logger) 
 
 		if sonarResults.PullRequest == "" {
 			//Get project revision and scan date/time from the projectAnalyses API
-			err = GetProjectAnalysisFromAnalysisID(httpClient, sonarResults, project, analysisID)
+			err = GetProjectAnalysisFromAnalysisID(ctx, httpClient, sonarResults, project, analysisID)
 			if err != nil {
 				return nil, err
 			}
@@ -275,7 +287,7 @@ func (sc *SonarConfig) GetSonarResults(ctx context.Context, logger *log.Logger) 
 
 	// If we have a PR get PR analysis data
 	if sonarResults.PullRequest != "" {
-		err = GetPRAnalysisData(httpClient, sonarResults, project, sonarResults.PullRequest)
+		err = GetPRAnalysisData(ctx, httpClient, sonarResults, project, sonarResults.PullRequest)
 		if err != nil {
 			return nil, err
 		}
@@ -289,14 +301,14 @@ func (sc *SonarConfig) GetSonarResults(ctx context.Context, logger *log.Logger) 
 	}
 
 	//Get the quality gate status from the qualitygates/project_status API
-	qualityGate, err = GetQualityGate(httpClient, sonarResults, qualityGate, analysisID, project.Key, sonarResults.PullRequest)
+	qualityGate, err = GetQualityGate(ctx, httpClient, sonarResults, qualityGate, analysisID, project.Key, sonarResults.PullRequest)
 	if err != nil {
 		return nil, err
 	}
 	// A short-lived branch's gate is its latest, so a push processed since the
 	// revision was matched would have replaced it with the newer commit's.
 	if gateIsBranchLatest(sonarResults, analysisID) {
-		branch, err := listedShortLivedBranch(httpClient, sonarResults, project)
+		branch, err := listedShortLivedBranch(ctx, httpClient, sonarResults, project)
 		if err == nil && branch == nil {
 			err = fmt.Errorf("the branch is no longer listed")
 		}
@@ -441,14 +453,14 @@ func ceTaskWait(maxWait int) poll.Options {
 	}
 }
 
-func GetProjectAnalysisFromRevision(httpClient *http.Client, sonarResults *SonarResults, project *Project, revision string, logger *log.Logger) (string, error) {
+func GetProjectAnalysisFromRevision(ctx context.Context, httpClient *http.Client, sonarResults *SonarResults, project *Project, revision string, logger *log.Logger) (string, error) {
 	var analysisID string
 
 	projectAnalysesURL, err := analysesSearchURL(sonarResults, project)
 	if err != nil {
 		return "", err
 	}
-	projectAnalysesRequest, err := http.NewRequest("GET", projectAnalysesURL, nil)
+	projectAnalysesRequest, err := http.NewRequestWithContext(ctx, "GET", projectAnalysesURL, nil)
 	if err != nil {
 		return "", err
 	}
@@ -471,7 +483,7 @@ func GetProjectAnalysisFromRevision(httpClient *http.Client, sonarResults *Sonar
 
 	if projectAnalysesData.Errors != nil {
 		sonarErr := fmt.Errorf("SonarQube error: %s", projectAnalysesData.Errors[0].Msg)
-		return "", shortLivedBranchAnalysis(httpClient, sonarResults, project, sonarErr, isOfRevision(project, revision))
+		return "", shortLivedBranchAnalysis(ctx, httpClient, sonarResults, project, sonarErr, isOfRevision(project, revision))
 	}
 
 	for analysis := range projectAnalysesData.Analyses {
@@ -507,11 +519,11 @@ func gateIsBranchLatest(sonarResults *SonarResults, analysisID string) bool {
 // isAttested decides whether that is the one being attested. It returns fallbackErr,
 // SonarQube's own error, when the branch cannot be looked up or is not a listed
 // short-lived branch.
-func shortLivedBranchAnalysis(httpClient *http.Client, sonarResults *SonarResults, project *Project, fallbackErr error, isAttested func(branch BranchInfo) error) error {
+func shortLivedBranchAnalysis(ctx context.Context, httpClient *http.Client, sonarResults *SonarResults, project *Project, fallbackErr error, isAttested func(branch BranchInfo) error) error {
 	if sonarResults.Branch == nil {
 		return fallbackErr
 	}
-	branch, err := listedShortLivedBranch(httpClient, sonarResults, project)
+	branch, err := listedShortLivedBranch(ctx, httpClient, sonarResults, project)
 	if err != nil || branch == nil {
 		return fallbackErr
 	}
@@ -529,12 +541,16 @@ func shortLivedBranchAnalysis(httpClient *http.Client, sonarResults *SonarResult
 
 // listedShortLivedBranch returns the branch from api/project_branches/list when
 // SonarCloud lists it as short-lived, and nil when it does not.
-func listedShortLivedBranch(httpClient *http.Client, sonarResults *SonarResults, project *Project) (*BranchInfo, error) {
+func listedShortLivedBranch(ctx context.Context, httpClient *http.Client, sonarResults *SonarResults, project *Project) (*BranchInfo, error) {
 	branchesURL, err := sonarURL(sonarResults.ServerUrl, "api/project_branches/list", url.Values{"project": {project.Key}})
 	if err != nil {
 		return nil, err
 	}
-	branchesResponse, err := httpClient.Get(branchesURL)
+	branchesRequest, err := http.NewRequestWithContext(ctx, "GET", branchesURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	branchesResponse, err := httpClient.Do(branchesRequest)
 	if err != nil {
 		return nil, err
 	}
@@ -566,9 +582,9 @@ func isOfRevision(project *Project, revision string) func(BranchInfo) error {
 // isOfLatestTask accepts the branch's latest analysis when it is the CE task's, that
 // is when no later task of the project has started. It is checked after the branch
 // listing, so that a task finishing in between is caught.
-func isOfLatestTask(httpClient *http.Client, sonarResults *SonarResults, project *Project) func(BranchInfo) error {
+func isOfLatestTask(ctx context.Context, httpClient *http.Client, sonarResults *SonarResults, project *Project) func(BranchInfo) error {
 	return func(branch BranchInfo) error {
-		isLatest, err := isLatestTaskOfProject(httpClient, sonarResults, project)
+		isLatest, err := isLatestTaskOfProject(ctx, httpClient, sonarResults, project)
 		if err != nil || isLatest {
 			return err
 		}
@@ -581,12 +597,16 @@ func isOfLatestTask(httpClient *http.Client, sonarResults *SonarResults, project
 // saves a scan's analysis before it records the task as finished, so a task in
 // progress may already have replaced the branch's latest analysis. Unlike
 // api/ce/activity, api/ce/component needs only Browse permission.
-func isLatestTaskOfProject(httpClient *http.Client, sonarResults *SonarResults, project *Project) (bool, error) {
+func isLatestTaskOfProject(ctx context.Context, httpClient *http.Client, sonarResults *SonarResults, project *Project) (bool, error) {
 	componentURL, err := sonarURL(sonarResults.ServerUrl, "api/ce/component", url.Values{"component": {project.Key}})
 	if err != nil {
 		return false, err
 	}
-	componentResponse, err := httpClient.Get(componentURL)
+	componentRequest, err := http.NewRequestWithContext(ctx, "GET", componentURL, nil)
+	if err != nil {
+		return false, err
+	}
+	componentResponse, err := httpClient.Do(componentRequest)
 	if err != nil {
 		return false, err
 	}
@@ -608,12 +628,12 @@ func isLatestTaskOfProject(httpClient *http.Client, sonarResults *SonarResults, 
 	return componentData.Current.TaskID == sonarResults.TaskID, nil
 }
 
-func GetProjectAnalysisFromAnalysisID(httpClient *http.Client, sonarResults *SonarResults, project *Project, analysisID string) error {
+func GetProjectAnalysisFromAnalysisID(ctx context.Context, httpClient *http.Client, sonarResults *SonarResults, project *Project, analysisID string) error {
 	projectAnalysesURL, err := analysesSearchURL(sonarResults, project)
 	if err != nil {
 		return err
 	}
-	projectAnalysesRequest, err := http.NewRequest("GET", projectAnalysesURL, nil)
+	projectAnalysesRequest, err := http.NewRequestWithContext(ctx, "GET", projectAnalysesURL, nil)
 	if err != nil {
 		return err
 	}
@@ -632,7 +652,7 @@ func GetProjectAnalysisFromAnalysisID(httpClient *http.Client, sonarResults *Son
 
 	if projectAnalysesData.Errors != nil {
 		sonarErr := fmt.Errorf("SonarQube error: %s", projectAnalysesData.Errors[0].Msg)
-		return shortLivedBranchAnalysis(httpClient, sonarResults, project, sonarErr, isOfLatestTask(httpClient, sonarResults, project))
+		return shortLivedBranchAnalysis(ctx, httpClient, sonarResults, project, sonarErr, isOfLatestTask(ctx, httpClient, sonarResults, project))
 	}
 
 	for analysis := range projectAnalysesData.Analyses {
@@ -653,12 +673,12 @@ func GetProjectAnalysisFromAnalysisID(httpClient *http.Client, sonarResults *Son
 // GetPRAnalysisData retrieves the revision and analysis date for a pull request scan
 // from the project_pull_requests/list API. This is needed because the project_analyses/search
 // API does not return PR analyses on SonarCloud.
-func GetPRAnalysisData(httpClient *http.Client, sonarResults *SonarResults, project *Project, prKey string) error {
+func GetPRAnalysisData(ctx context.Context, httpClient *http.Client, sonarResults *SonarResults, project *Project, prKey string) error {
 	prURL, err := sonarURL(sonarResults.ServerUrl, "api/project_pull_requests/list", url.Values{"project": {project.Key}})
 	if err != nil {
 		return err
 	}
-	prRequest, err := http.NewRequest("GET", prURL, nil)
+	prRequest, err := http.NewRequestWithContext(ctx, "GET", prURL, nil)
 	if err != nil {
 		return err
 	}
@@ -690,7 +710,7 @@ func GetPRAnalysisData(httpClient *http.Client, sonarResults *SonarResults, proj
 	return fmt.Errorf("pull request %s not found for project %s on %s", prKey, project.Key, sonarResults.ServerUrl)
 }
 
-func GetQualityGate(httpClient *http.Client, sonarResults *SonarResults, qualityGate *QualityGate, analysisID, projectKey, pullRequest string) (*QualityGate, error) {
+func GetQualityGate(ctx context.Context, httpClient *http.Client, sonarResults *SonarResults, qualityGate *QualityGate, analysisID, projectKey, pullRequest string) (*QualityGate, error) {
 	params := url.Values{"analysisId": {analysisID}}
 	if pullRequest != "" {
 		params = url.Values{"projectKey": {projectKey}, "pullRequest": {pullRequest}}
@@ -701,7 +721,7 @@ func GetQualityGate(httpClient *http.Client, sonarResults *SonarResults, quality
 	if err != nil {
 		return nil, err
 	}
-	qualityGateRequest, err := http.NewRequest("GET", qualityGateURL, nil)
+	qualityGateRequest, err := http.NewRequestWithContext(ctx, "GET", qualityGateURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -739,12 +759,12 @@ func GetQualityGate(httpClient *http.Client, sonarResults *SonarResults, quality
 	return qualityGate, nil
 }
 
-func GetTaskID(httpClient *http.Client, sonarResults *SonarResults, project *Project, analysisID string, logger *log.Logger) error {
+func GetTaskID(ctx context.Context, httpClient *http.Client, sonarResults *SonarResults, project *Project, analysisID string, logger *log.Logger) error {
 	CEActivityURL, err := sonarURL(sonarResults.ServerUrl, "api/ce/activity", url.Values{"component": {project.Key}})
 	if err != nil {
 		return err
 	}
-	CEActivityRequest, err := http.NewRequest("GET", CEActivityURL, nil)
+	CEActivityRequest, err := http.NewRequestWithContext(ctx, "GET", CEActivityURL, nil)
 	if err != nil {
 		return err
 	}
