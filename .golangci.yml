@@ -18,11 +18,16 @@ linters:
           msg: "unsafe.Pointer byte reinterpretation is endian-sensitive on s390x. Prefer encoding/binary, or add //nolint:forbidigo with justification."
         - pattern: '^jira\.IssueService\.Get$'
           msg: "Issue.Get takes no context, so an interrupt does not stop it. Use GetWithContext."
+        - pattern: '^context\.(Background|TODO)$'
+          msg: "An interrupt does not cancel a new root context. Pass on the command's context, with context.WithoutCancel where the work must be finished."
 
   exclusions:
     rules:
       - path: '(_test\.go|^internal/login/logintest/)'
         linters: [noctx]
+      - path: '_test\.go'
+        linters: [forbidigo]
+        text: 'new root context'
 
 formatters:
   enable:

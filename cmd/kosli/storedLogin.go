@@ -36,7 +36,9 @@ func errorBeforePrintingUsageUnlessLogin(cmd *cobra.Command, err error) error {
 func useStoredLogin(global *GlobalOpts) error {
 	host := global.Host
 	source := login.NewSource(host, loginHTTPClient())
-	token, err := source.Token(context.Background())
+	// Without cancellation: a refresh spends a single-use token, so one cut
+	// short loses the stored login.
+	token, err := source.Token(context.Background()) //nolint:forbidigo // must not be cancelled
 	var unavailable *login.StoreUnavailableError
 	switch {
 	case errors.Is(err, login.ErrNotLoggedIn):

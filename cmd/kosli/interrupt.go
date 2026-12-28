@@ -75,7 +75,7 @@ func interruptContext() context.Context {
 	// Room for the second interrupt while the first is being handled.
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
-	return withInterrupts(context.Background(), signals, logger.ErrOut, os.Exit)
+	return withInterrupts(context.Background(), signals, logger.ErrOut, os.Exit) //nolint:forbidigo // the root of every command's context
 }
 
 // withInterrupts returns a context that the first signal received on signals
