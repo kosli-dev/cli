@@ -1,6 +1,7 @@
 package github
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -32,7 +33,7 @@ func TestCommitBySHA(t *testing.T) {
 		}))
 		defer server.Close()
 
-		commit, err := CommitFinder{Token: "a-token", BaseURL: server.URL + "/"}.CommitBySHA("acme/widget", lookedUpSHA)
+		commit, err := CommitFinder{Token: "a-token", BaseURL: server.URL + "/"}.CommitBySHA(context.Background(), "acme/widget", lookedUpSHA)
 		require.NoError(t, err)
 		require.Equal(t, &types.Commit{
 			SHA:       lookedUpSHA,
@@ -51,13 +52,13 @@ func TestCommitBySHA(t *testing.T) {
 		}))
 		defer server.Close()
 
-		_, err := CommitFinder{Token: "a-token", BaseURL: server.URL + "/"}.CommitBySHA("acme/widget", lookedUpSHA)
+		_, err := CommitFinder{Token: "a-token", BaseURL: server.URL + "/"}.CommitBySHA(context.Background(), "acme/widget", lookedUpSHA)
 		require.ErrorContains(t, err, "failed to get commit "+lookedUpSHA+" from GitHub repository acme/widget")
 		require.ErrorContains(t, err, "404 Not Found")
 	})
 
 	t.Run("refuses a repository not named owner/name", func(t *testing.T) {
-		_, err := CommitFinder{Token: "a-token"}.CommitBySHA("widget", lookedUpSHA)
+		_, err := CommitFinder{Token: "a-token"}.CommitBySHA(context.Background(), "widget", lookedUpSHA)
 		require.EqualError(t, err, `GitHub repository "widget" is not in the form owner/name`)
 	})
 }

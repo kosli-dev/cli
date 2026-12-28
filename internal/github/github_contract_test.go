@@ -73,14 +73,14 @@ func runGitHubContractTests(t *testing.T, provider types.PRRetriever, commitWith
 // prByNumberRetriever is a local interface used to test PREvidenceByPRNumber
 // independently of the PRRetriever contract.
 type prByNumberRetriever interface {
-	PREvidenceByPRNumber(int) (*types.PREvidence, error)
+	PREvidenceByPRNumber(context.Context, int) (*types.PREvidence, error)
 }
 
 func runPRByNumberContractTests(t *testing.T, provider prByNumberRetriever, knownPRNumber int) {
 	t.Helper()
 
 	t.Run("returns evidence for known PR number", func(t *testing.T) {
-		pr, err := provider.PREvidenceByPRNumber(knownPRNumber)
+		pr, err := provider.PREvidenceByPRNumber(context.Background(), knownPRNumber)
 		require.NoError(t, err)
 		require.NotNil(t, pr)
 		require.NotEmpty(t, pr.URL, "URL should be present")
@@ -89,7 +89,7 @@ func runPRByNumberContractTests(t *testing.T, provider prByNumberRetriever, know
 	})
 
 	t.Run("returns error for unknown PR number", func(t *testing.T) {
-		pr, err := provider.PREvidenceByPRNumber(999999999)
+		pr, err := provider.PREvidenceByPRNumber(context.Background(), 999999999)
 		require.Error(t, err)
 		require.Nil(t, pr)
 	})
@@ -201,7 +201,7 @@ func TestGitHubContract_Fake_PRByNumber(t *testing.T) {
 	t.Run("returns error when Err is injected", func(t *testing.T) {
 		client.Err = errInjected
 		defer func() { client.Err = nil }()
-		_, err := client.PREvidenceByPRNumber(knownPRNumber)
+		_, err := client.PREvidenceByPRNumber(context.Background(), knownPRNumber)
 		require.Error(t, err)
 	})
 }

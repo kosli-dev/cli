@@ -203,7 +203,9 @@ var oddEntryPoints = []oddEntryPoint{
 	{
 		name:    "PREvidenceByPRNumber",
 		replies: []string{replyByNumber, replyCommitPage, replyReviewPage, replySigners},
-		run:     func(c *GithubConfig) (*types.PREvidence, error) { return c.PREvidenceByPRNumber(7) },
+		run: func(c *GithubConfig) (*types.PREvidence, error) {
+			return c.PREvidenceByPRNumber(context.Background(), 7)
+		},
 	},
 	{
 		name:    "PREvidenceForCommitV2",
