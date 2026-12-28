@@ -386,7 +386,7 @@ func (o *attestJiraOptions) run(ctx context.Context, args []string) error {
 	unconfirmedIDs := []string{}
 	unconfirmedReasons := []string{}
 	for _, issueID := range issueIDs {
-		result, err := jc.GetJiraIssueInfo(issueID, o.issueFields, logger)
+		result, err := jc.GetJiraIssueInfo(ctx, issueID, o.issueFields, logger)
 		if err != nil {
 			return err
 		}
