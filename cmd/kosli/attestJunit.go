@@ -150,7 +150,7 @@ func newAttestJunitCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *attestJunitOptions) run(ctx context.Context, args []string) error {
-	err := o.CommonAttestationOptions.run(args, o.payload.CommonAttestationPayload)
+	err := o.CommonAttestationOptions.run(ctx, args, o.payload.CommonAttestationPayload)
 	if err != nil {
 		return err
 	}

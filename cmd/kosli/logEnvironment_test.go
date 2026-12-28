@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -42,7 +43,7 @@ func (suite *LogEnvironmentCommandTestSuite) SetupTest() {
 		artifactType: "file",
 	}
 	var err error
-	suite.fingerprint, err = GetSha256Digest(suite.firstArtifactPath, fingerprintOptions, logger)
+	suite.fingerprint, err = GetSha256Digest(context.Background(), suite.firstArtifactPath, fingerprintOptions, logger)
 	require.NoError(suite.T(), err)
 	suite.repoName = "kosli/dev"
 	SetEnvVars(map[string]string{
@@ -59,7 +60,7 @@ func (suite *LogEnvironmentCommandTestSuite) SetupTest() {
 		"GITHUB_REPOSITORY":    suite.secondRepoName,
 		"GITHUB_REPOSITORY_ID": "1234567891",
 	}, suite.T())
-	suite.secondFingerprint, err = GetSha256Digest(suite.secondArtifactPath, fingerprintOptions, logger)
+	suite.secondFingerprint, err = GetSha256Digest(context.Background(), suite.secondArtifactPath, fingerprintOptions, logger)
 	require.NoError(suite.T(), err)
 	CreateArtifactOnTrail(suite.flowName, "trail-2", "frontend", suite.secondFingerprint, suite.secondArtifactPath, suite.T())
 	CreateEnv(global.Org, suite.eventsEnvName, "server", suite.T())

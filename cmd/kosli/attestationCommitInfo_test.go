@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"testing"
 
@@ -181,7 +182,7 @@ func (suite *AttestationCommitInfoTestSuite) TestCommandsNeedingTheCommitFailWit
 		attestationNameTemplate: "foo",
 		commitRequiredFor:       "find pull requests",
 	}
-	err := o.run([]string{}, &CommonAttestationPayload{})
+	err := o.run(context.Background(), []string{}, &CommonAttestationPayload{})
 	suite.Require().Error(err)
 	suite.Contains(err.Error(), "the commit is required to find pull requests")
 }

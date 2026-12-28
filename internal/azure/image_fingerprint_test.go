@@ -201,7 +201,7 @@ func stubAnonymousFingerprint(t *testing.T, fingerprint string, err error) *stri
 	t.Helper()
 	original := anonymousFingerprint
 	var got string
-	anonymousFingerprint = func(imageName string) (string, error) {
+	anonymousFingerprint = func(_ context.Context, imageName string) (string, error) {
 		got = imageName
 		return fingerprint, err
 	}
@@ -250,6 +250,19 @@ func TestGetImageFingerprintUsesACRForACRHost(t *testing.T) {
 	require.Empty(t, *got, "an ACR host must not be resolved anonymously")
 	require.NotContains(t, err.Error(), "--digests-source logs",
 		"the error must come from the ACR arm, not the anonymous one")
+}
+
+func TestGetImageFingerprintPassesItsContextToTheAnonymousLookup(t *testing.T) {
+	client := &AzureClient{Credentials: AzureStaticCredentials{DigestsSource: "acr"}}
+	original := anonymousFingerprint
+	t.Cleanup(func() { anonymousFingerprint = original })
+	anonymousFingerprint = func(ctx context.Context, _ string) (string, error) { return "", ctx.Err() }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := client.GetImageFingerprint(ctx, "ghcr.io/owner/app:v2", logger.NewStandardLogger())
+
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 func TestGetImageFingerprintRejectsSmuggledACRHost(t *testing.T) {
@@ -303,7 +316,7 @@ func TestAnonymousImageFingerprintWrapsTheUnderlyingError(t *testing.T) {
 	stubAnonymousFingerprint(t, "", sentinel)
 
 	plan := fingerprintPlan{reference: "ghcr.io/owner/app:v2", domain: "ghcr.io"}
-	_, err := anonymousImageFingerprint(plan, logger.NewStandardLogger())
+	_, err := anonymousImageFingerprint(context.Background(), plan, logger.NewStandardLogger())
 	require.Error(t, err)
 	require.ErrorIs(t, err, sentinel)
 	require.Contains(t, err.Error(), "--digests-source logs")

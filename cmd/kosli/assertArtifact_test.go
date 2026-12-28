@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"testing"
 
@@ -71,10 +72,10 @@ func (suite *AssertArtifactCommandTestSuite) SetupTest() {
 	CreatePolicy(global.Org, suite.policyName1, suite.T())
 	CreatePolicy(global.Org, suite.policyName2, suite.T())
 	var err error
-	suite.fingerprint1, err = GetSha256Digest(suite.artifact1Path, fingerprintOptions, logger)
+	suite.fingerprint1, err = GetSha256Digest(context.Background(), suite.artifact1Path, fingerprintOptions, logger)
 	require.NoError(suite.T(), err)
 	CreateArtifact(suite.flowName1, suite.fingerprint1, suite.artifactName1, suite.T())
-	suite.fingerprint2, err = GetSha256Digest(suite.artifact2Path, fingerprintOptions, logger)
+	suite.fingerprint2, err = GetSha256Digest(context.Background(), suite.artifact2Path, fingerprintOptions, logger)
 	require.NoError(suite.T(), err)
 	CreateArtifact(suite.flowName1, suite.fingerprint2, suite.artifactName2, suite.T())
 	CreateArtifact(suite.flowName2, suite.fingerprint2, suite.artifactName1, suite.T())
@@ -84,7 +85,7 @@ func (suite *AssertArtifactCommandTestSuite) SetupTest() {
 	suite.trailName = "non-compliant-trail"
 	suite.artifactName3 = "arti-for-AssertArtifactCommandTestSuite-non-compliant"
 	suite.artifact3Path = "testdata/artifacts/AssertArtifactCommandTestSuiteArtifact3.txt"
-	suite.fingerprint3, err = GetSha256Digest(suite.artifact3Path, fingerprintOptions, logger)
+	suite.fingerprint3, err = GetSha256Digest(context.Background(), suite.artifact3Path, fingerprintOptions, logger)
 	CreateFlow(suite.flowName3, suite.T())
 	BeginTrail(suite.trailName, suite.flowName3, "", suite.T())
 	CreateArtifactOnTrail(suite.flowName3, suite.trailName, "cli", suite.fingerprint3, suite.artifactName3, suite.T())
@@ -110,12 +111,12 @@ func (suite *AssertArtifactCommandTestSuite) SetupTest() {
 	CreateFlow(suite.flowNameForControl, suite.T())
 
 	BeginTrail(suite.trailNameNoDecision, suite.flowNameForControl, "", suite.T())
-	suite.fingerprint4, err = GetSha256Digest(suite.artifact4Path, fingerprintOptions, logger)
+	suite.fingerprint4, err = GetSha256Digest(context.Background(), suite.artifact4Path, fingerprintOptions, logger)
 	require.NoError(suite.T(), err)
 	CreateArtifactOnTrail(suite.flowNameForControl, suite.trailNameNoDecision, "cli", suite.fingerprint4, "arti-no-decision", suite.T())
 
 	BeginTrail(suite.trailNameBadDecision, suite.flowNameForControl, "", suite.T())
-	suite.fingerprint5, err = GetSha256Digest(suite.artifact5Path, fingerprintOptions, logger)
+	suite.fingerprint5, err = GetSha256Digest(context.Background(), suite.artifact5Path, fingerprintOptions, logger)
 	require.NoError(suite.T(), err)
 	CreateArtifactOnTrail(suite.flowNameForControl, suite.trailNameBadDecision, "cli", suite.fingerprint5, "arti-bad-decision", suite.T())
 	CreateDecisionAttestation(suite.flowNameForControl, suite.trailNameBadDecision, suite.controlIdentifier, "decision", false, suite.T())

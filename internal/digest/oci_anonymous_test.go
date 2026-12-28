@@ -1,6 +1,7 @@
 package digest
 
 import (
+	"context"
 	"crypto/x509"
 	"net/http"
 	"net/http/httptest"
@@ -62,7 +63,7 @@ func TestOciSha256RejectsNonSha256RegistryDigest(t *testing.T) {
 			trustFakeRegistry(t, srv)
 			host := registryHost(t, srv)
 
-			fingerprint, err := OciSha256Anonymous(host + "/repo:tag")
+			fingerprint, err := OciSha256Anonymous(context.Background(), host+"/repo:tag")
 
 			require.Error(t, err)
 			require.Empty(t, fingerprint)
@@ -78,7 +79,7 @@ func TestOciSha256ReturnsTheSha256Fingerprint(t *testing.T) {
 	trustFakeRegistry(t, srv)
 	host := registryHost(t, srv)
 
-	fingerprint, err := OciSha256Anonymous(host + "/repo:tag")
+	fingerprint, err := OciSha256Anonymous(context.Background(), host+"/repo:tag")
 
 	require.NoError(t, err)
 	require.Equal(t, want, fingerprint)
@@ -88,7 +89,7 @@ func TestOciSha256ReturnsTheSha256Fingerprint(t *testing.T) {
 func TestOciSha256RefusesAFakeRegistryWithoutTheOverride(t *testing.T) {
 	host := registryHost(t, fakeRegistry(t, "sha256:"+strings.Repeat("a", 64)))
 
-	fingerprint, err := OciSha256Anonymous(host + "/repo:tag")
+	fingerprint, err := OciSha256Anonymous(context.Background(), host+"/repo:tag")
 
 	var certErr x509.UnknownAuthorityError
 	require.ErrorAs(t, err, &certErr, "must fail on TLS verification, not on something incidental")

@@ -257,7 +257,7 @@ func (o *attestArtifactOptions) runBuild(ctx context.Context, artifactName strin
 	var before string
 	// Only files: hashing a large directory twice would slow down every build.
 	if o.fingerprintOptions.artifactType == "file" {
-		before, _ = GetSha256Digest(artifactName, o.fingerprintOptions, logger)
+		before, _ = GetSha256Digest(ctx, artifactName, o.fingerprintOptions, logger)
 	}
 
 	buildEnded := holdInterruptExit(ctx)
@@ -271,8 +271,12 @@ func (o *attestArtifactOptions) runBuild(ctx context.Context, artifactName strin
 	}
 	buildEnded()
 
-	o.payload.Fingerprint, err = GetSha256Digest(artifactName, o.fingerprintOptions, logger)
+	o.payload.Fingerprint, err = GetSha256Digest(ctx, artifactName, o.fingerprintOptions, logger)
 	if err != nil {
+		// The build succeeded, so the interrupt decides the exit code.
+		if ctx.Err() != nil {
+			return fmt.Errorf("failed to calculate the fingerprint of artifact %s: %w", artifactName, err)
+		}
 		return &buildFailedError{
 			code: 1,
 			msg:  fmt.Sprintf("build command succeeded but artifact %s was not found: %v", artifactName, err),
@@ -355,7 +359,7 @@ func (o *attestArtifactOptions) run(ctx context.Context, args []string) error {
 	}
 
 	if o.payload.Fingerprint == "" {
-		o.payload.Fingerprint, err = GetSha256Digest(args[0], o.fingerprintOptions, logger)
+		o.payload.Fingerprint, err = GetSha256Digest(ctx, args[0], o.fingerprintOptions, logger)
 		if err != nil {
 			return err
 		}

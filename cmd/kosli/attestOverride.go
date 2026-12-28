@@ -156,7 +156,7 @@ func (o *attestOverrideOptions) run(ctx context.Context, args []string) error {
 		return err
 	}
 
-	err = o.CommonAttestationOptions.run(args, o.payload.CommonAttestationPayload)
+	err = o.CommonAttestationOptions.run(ctx, args, o.payload.CommonAttestationPayload)
 	if err != nil {
 		return err
 	}

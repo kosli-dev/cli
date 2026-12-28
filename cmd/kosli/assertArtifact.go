@@ -175,7 +175,7 @@ func newAssertArtifactCmd(out io.Writer) *cobra.Command {
 func (o *assertArtifactOptions) run(ctx context.Context, out io.Writer, args []string) error {
 	var err error
 	if o.fingerprint == "" {
-		o.fingerprint, err = GetSha256Digest(args[0], o.fingerprintOptions, logger)
+		o.fingerprint, err = GetSha256Digest(ctx, args[0], o.fingerprintOptions, logger)
 		if err != nil {
 			return err
 		}

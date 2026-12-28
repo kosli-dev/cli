@@ -1086,7 +1086,7 @@ func (suite *DigestTestSuite) TestDockerImageSha256() {
 				err := docker.PullDockerImage(context.Background(), t.imageName)
 				require.NoErrorf(suite.T(), err, "TestDockerImageSha256: test image should be pullable")
 			}
-			actual, err := DockerImageSha256(t.imageName)
+			actual, err := DockerImageSha256(context.Background(), t.imageName)
 			if t.want.expectError {
 				require.Errorf(suite.T(), err, "TestDockerImageSha256: error was expected")
 			} else {

@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -482,7 +483,7 @@ func (suite *CliUtilsTestSuite) TestGetSha256Digest() {
 		},
 	} {
 		suite.Run(t.name, func() {
-			fingerprint, err := GetSha256Digest(t.args.artifactName, t.args.fingerprintOptions,
+			fingerprint, err := GetSha256Digest(context.Background(), t.args.artifactName, t.args.fingerprintOptions,
 				log.NewStandardLogger())
 			if t.expectError {
 				require.Errorf(suite.T(), err, "TestGetSha256Digest: error was expected but got none.")

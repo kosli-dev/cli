@@ -26,7 +26,7 @@ func (o *attestPROptions) getRetriever() types.PRRetriever {
 
 func (o *attestPROptions) run(ctx context.Context, args []string) error {
 	o.commitRequiredFor = "find pull requests"
-	err := o.CommonAttestationOptions.run(args, o.payload.CommonAttestationPayload)
+	err := o.CommonAttestationOptions.run(ctx, args, o.payload.CommonAttestationPayload)
 	if err != nil {
 		return err
 	}

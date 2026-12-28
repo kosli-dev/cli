@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -418,7 +419,7 @@ func GetFlagFromVarName(varName string) string {
 
 // GetSha256Digest calculates the sha256 digest of an artifact.
 // Supported artifact types are: dir, file, docker
-func GetSha256Digest(artifactName string, o *fingerprintOptions, logger *log.Logger) (string, error) {
+func GetSha256Digest(ctx context.Context, artifactName string, o *fingerprintOptions, logger *log.Logger) (string, error) {
 	var err error
 	var fingerprint string
 	switch o.artifactType {
@@ -427,12 +428,12 @@ func GetSha256Digest(artifactName string, o *fingerprintOptions, logger *log.Log
 	case "dir":
 		fingerprint, err = digest.DirSha256(artifactName, o.excludePaths, logger)
 	case "oci":
-		fingerprint, err = digest.OciSha256(artifactName, o.registryUsername, o.registryPassword)
+		fingerprint, err = digest.OciSha256(ctx, artifactName, o.registryUsername, o.registryPassword)
 	case "docker":
 		if o.registryUsername != "" {
-			fingerprint, err = digest.OciSha256(artifactName, o.registryUsername, o.registryPassword)
+			fingerprint, err = digest.OciSha256(ctx, artifactName, o.registryUsername, o.registryPassword)
 		} else {
-			fingerprint, err = digest.DockerImageSha256(artifactName)
+			fingerprint, err = digest.DockerImageSha256(ctx, artifactName)
 		}
 	default:
 		return "", fmt.Errorf("%s is not a supported artifact type", o.artifactType)

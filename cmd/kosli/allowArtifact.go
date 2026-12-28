@@ -72,7 +72,7 @@ func (o *allowArtifactOptions) run(ctx context.Context, args []string) error {
 		o.payload.Filename = args[0]
 	} else {
 		var err error
-		o.payload.Fingerprint, err = GetSha256Digest(args[0], o.fingerprintOptions, logger)
+		o.payload.Fingerprint, err = GetSha256Digest(ctx, args[0], o.fingerprintOptions, logger)
 		if err != nil {
 			return err
 		}

@@ -657,7 +657,7 @@ func (azureClient *AzureClient) GetImageFingerprint(ctx context.Context, imageNa
 	if isACRLoginServer(plan.domain) {
 		fingerprint, err = azureClient.acrImageFingerprint(ctx, plan, azureClient.acrClientOptions, logger)
 	} else {
-		fingerprint, err = anonymousImageFingerprint(plan, logger)
+		fingerprint, err = anonymousImageFingerprint(ctx, plan, logger)
 	}
 	if err != nil {
 		return "", err
@@ -738,8 +738,8 @@ var anonymousFingerprint = digest.OciSha256Anonymous
 
 // anonymousImageFingerprint reads a fingerprint from a registry outside Azure
 // Container Registry, presenting no credential.
-func anonymousImageFingerprint(plan fingerprintPlan, logger *logger.Logger) (string, error) {
-	fingerprint, err := anonymousFingerprint(plan.reference)
+func anonymousImageFingerprint(ctx context.Context, plan fingerprintPlan, logger *logger.Logger) (string, error) {
+	fingerprint, err := anonymousFingerprint(ctx, plan.reference)
 	if err != nil {
 		return "", fmt.Errorf("failed to get the fingerprint of image [%s] from [%s]: %w. Azure credentials are only sent to Azure Container Registry; use --digests-source logs for this app", plan.reference, plan.domain, err)
 	}
