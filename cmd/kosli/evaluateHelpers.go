@@ -226,9 +226,18 @@ func fetchRemotePolicy(ctx context.Context, remoteURL string) ([]byte, error) {
 		return nil, fmt.Errorf("failed to fetch policy from %s: %s", remoteURL, requests.HTTPStatus(resp.StatusCode))
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, policyMaxBytes+1))
+	return readRemotePolicy(ctx, remoteURL, resp.Body)
+}
+
+func readRemotePolicy(ctx context.Context, remoteURL string, answer io.Reader) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(answer, policyMaxBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("failed to read policy response from %s: %w", remoteURL, err)
+	}
+	// A cancelled answer can end cleanly though cut short, when the server
+	// finishes it while the connection closes.
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("failed to read policy response from %s: %w", remoteURL, ctx.Err())
 	}
 	if int64(len(body)) > policyMaxBytes {
 		return nil, fmt.Errorf("policy at %s exceeds %d-byte limit", remoteURL, policyMaxBytes)
