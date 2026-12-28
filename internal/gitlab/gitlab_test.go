@@ -140,7 +140,7 @@ func (suite *GitlabTestSuite) TestMergeRequestsForCommit() {
 				testHelpers.SkipIfEnvVarUnset(suite.T(), []string{"KOSLI_GITLAB_TOKEN"})
 				t.gitlabConfig.Token = os.Getenv("KOSLI_GITLAB_TOKEN")
 			}
-			prs, err := t.gitlabConfig.MergeRequestsForCommit(t.commit)
+			prs, err := t.gitlabConfig.MergeRequestsForCommit(context.Background(), t.commit)
 			if t.result.wantError {
 				require.Error(suite.T(), err)
 			} else {
@@ -289,7 +289,7 @@ func (suite *GitlabTestSuite) TestGetMergeRequestApprovers() {
 				testHelpers.SkipIfEnvVarUnset(suite.T(), []string{"KOSLI_GITLAB_TOKEN"})
 				t.gitlabConfig.Token = os.Getenv("KOSLI_GITLAB_TOKEN")
 			}
-			approvers, err := t.gitlabConfig.GetMergeRequestApprovers(t.mrIID, 1)
+			approvers, err := t.gitlabConfig.GetMergeRequestApprovers(context.Background(), t.mrIID, 1)
 			if t.result.wantError {
 				require.Error(suite.T(), err)
 			} else {

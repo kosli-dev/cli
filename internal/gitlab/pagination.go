@@ -1,6 +1,7 @@
 package gitlab
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 
@@ -22,13 +23,13 @@ const (
 // size is 20, which silently truncated the commit list on larger MRs (#1082).
 // A cap or a non-advancing page errors rather than returning early: quietly
 // stopping is the bug being fixed.
-func (c *GitlabConfig) listMergeRequestCommits(client *gitlab.Client, mrIID int64, maxPages int) ([]*gitlab.Commit, error) {
+func (c *GitlabConfig) listMergeRequestCommits(ctx context.Context, client *gitlab.Client, mrIID int64, maxPages int) ([]*gitlab.Commit, error) {
 	all := []*gitlab.Commit{}
 	opts := &gitlab.GetMergeRequestCommitsOptions{
 		ListOptions: gitlab.ListOptions{PerPage: listPageSize, Page: 1},
 	}
 	for pages := 0; pages < maxPages; pages++ {
-		glCommits, resp, err := client.MergeRequests.GetMergeRequestCommits(c.ProjectID(), mrIID, opts)
+		glCommits, resp, err := client.MergeRequests.GetMergeRequestCommits(c.ProjectID(), mrIID, opts, gitlab.WithContext(ctx))
 		if err != nil {
 			return nil, err
 		}
@@ -61,12 +62,12 @@ func withPage(page, perPage int64) gitlab.RequestOptionFunc {
 // no pagination params left this at GitLab's default of 20, the same truncation
 // as listMergeRequestCommits above and in the same PREvidenceForCommitV2 path
 // (#1082).
-func (c *GitlabConfig) listMergeRequestsForCommit(client *gitlab.Client, commit string, maxPages int) ([]*gitlab.BasicMergeRequest, error) {
+func (c *GitlabConfig) listMergeRequestsForCommit(ctx context.Context, client *gitlab.Client, commit string, maxPages int) ([]*gitlab.BasicMergeRequest, error) {
 	all := []*gitlab.BasicMergeRequest{}
 	page := int64(1)
 	for pages := 0; pages < maxPages; pages++ {
 		mrs, resp, err := client.Commits.ListMergeRequestsByCommit(c.ProjectID(), commit,
-			withPage(page, listPageSize))
+			withPage(page, listPageSize), gitlab.WithContext(ctx))
 		if err != nil {
 			return nil, err
 		}
