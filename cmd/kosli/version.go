@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -33,7 +34,7 @@ func newVersionCmd(out, errOut io.Writer) *cobra.Command {
 		Long:    versionLongDesc,
 		Args:    cobra.NoArgs,
 		Run: func(cmd *cobra.Command, args []string) {
-			o.run(out, errOut)
+			o.run(cmd.Context(), out, errOut)
 		},
 	}
 
@@ -42,14 +43,14 @@ func newVersionCmd(out, errOut io.Writer) *cobra.Command {
 	return cmd
 }
 
-func (o *versionOptions) run(out, errOut io.Writer) {
+func (o *versionOptions) run(ctx context.Context, out, errOut io.Writer) {
 	logger.Info("%s", formatVersion(o.short))
 
 	// Synchronous check — version command always shows the update notice,
 	// unlike other commands where the check may be skipped if slower than the command.
 	// Skip when in debug mode
 	if !global.Debug {
-		notice, _ := version.CheckForUpdate(version.GetVersion())
+		notice, _ := version.CheckForUpdate(ctx, version.GetVersion())
 		if notice != "" {
 			_, _ = fmt.Fprint(errOut, notice) // stderr — doesn't pollute piped stdout
 		}

@@ -1,7 +1,9 @@
 package evaluate
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -17,7 +19,7 @@ allow = true
 		},
 	}
 
-	result, err := Evaluate(policy, input, nil)
+	result, err := Evaluate(context.Background(), policy, input, nil)
 	require.NoError(t, err)
 	require.True(t, result.Allow)
 	require.Empty(t, result.Violations)
@@ -38,7 +40,7 @@ violations contains msg if {
 		},
 	}
 
-	result, err := Evaluate(policy, input, nil)
+	result, err := Evaluate(context.Background(), policy, input, nil)
 	require.NoError(t, err)
 	require.False(t, result.Allow)
 	require.Contains(t, result.Violations, "always denied")
@@ -51,7 +53,7 @@ allow = true
 `
 	input := map[string]any{}
 
-	_, err := Evaluate(policy, input, nil)
+	_, err := Evaluate(context.Background(), policy, input, nil)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "package policy")
 }
@@ -65,7 +67,7 @@ violations contains msg if {
 `
 	input := map[string]any{}
 
-	_, err := Evaluate(policy, input, nil)
+	_, err := Evaluate(context.Background(), policy, input, nil)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "allow")
 }
@@ -77,7 +79,7 @@ allow = false
 `
 	input := map[string]any{}
 
-	result, err := Evaluate(policy, input, nil)
+	result, err := Evaluate(context.Background(), policy, input, nil)
 	require.NoError(t, err)
 	require.False(t, result.Allow)
 	require.Empty(t, result.Violations)
@@ -90,7 +92,7 @@ allow = "yes"
 `
 	input := map[string]any{}
 
-	_, err := Evaluate(policy, input, nil)
+	_, err := Evaluate(context.Background(), policy, input, nil)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "boolean")
 }
@@ -102,7 +104,7 @@ allow = {{{
 `
 	input := map[string]any{}
 
-	_, err := Evaluate(policy, input, nil)
+	_, err := Evaluate(context.Background(), policy, input, nil)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "parse")
 }
@@ -132,7 +134,7 @@ violations contains msg if {
 		"threshold": 3,
 	}
 
-	result, err := Evaluate(policy, input, params)
+	result, err := Evaluate(context.Background(), policy, input, params)
 	require.NoError(t, err)
 	require.True(t, result.Allow, "score 5 should pass threshold 3")
 }
@@ -160,7 +162,7 @@ violations contains msg if {
 	}
 
 	// No params — policy uses default threshold of 10
-	result, err := Evaluate(policy, input, nil)
+	result, err := Evaluate(context.Background(), policy, input, nil)
 	require.NoError(t, err)
 	require.False(t, result.Allow, "score 5 should fail default threshold 10")
 	require.Len(t, result.Violations, 1)
@@ -177,7 +179,7 @@ allow = true
 		"unused_key": "unused_value",
 	}
 
-	result, err := Evaluate(policy, input, params)
+	result, err := Evaluate(context.Background(), policy, input, params)
 	require.NoError(t, err)
 	require.True(t, result.Allow, "params not referenced by policy should have no effect")
 }
@@ -191,7 +193,7 @@ allow = ` + allow + `
 
 report := {"compliant": ` + allow + `}
 `
-			result, err := Evaluate(policy, map[string]any{}, nil, "report")
+			result, err := Evaluate(context.Background(), policy, map[string]any{}, nil, "report")
 			require.NoError(t, err)
 			require.Equal(t, map[string]any{"report": map[string]any{"compliant": allow == "true"}}, result.Outputs)
 		})
@@ -203,7 +205,7 @@ func TestEvaluate_OutputRuleNotDeclared(t *testing.T) {
 
 allow = true
 `
-	_, err := Evaluate(policy, map[string]any{}, nil, "report")
+	_, err := Evaluate(context.Background(), policy, map[string]any{}, nil, "report")
 	require.EqualError(t, err, "policy does not declare a 'report' rule")
 }
 
@@ -216,7 +218,7 @@ report := "never" if {
 	input.never_there
 }
 `
-	result, err := Evaluate(policy, map[string]any{}, nil, "report")
+	result, err := Evaluate(context.Background(), policy, map[string]any{}, nil, "report")
 	require.NoError(t, err)
 	require.Equal(t, map[string]any{"report": nil}, result.Outputs)
 }
@@ -228,7 +230,7 @@ allow = true
 
 report.summary := "all good"
 `
-	result, err := Evaluate(policy, map[string]any{}, nil, "report")
+	result, err := Evaluate(context.Background(), policy, map[string]any{}, nil, "report")
 	require.NoError(t, err)
 	require.Equal(t, map[string]any{"report": map[string]any{"summary": "all good"}}, result.Outputs)
 }
@@ -240,8 +242,39 @@ allow = true
 `
 	for _, name := range []string{"", "report.summary", "report[0]", "1report"} {
 		t.Run(name, func(t *testing.T) {
-			_, err := Evaluate(policy, map[string]any{}, nil, name)
+			_, err := Evaluate(context.Background(), policy, map[string]any{}, nil, name)
 			require.EqualError(t, err, "'"+name+"' is not a valid rule name")
+		})
+	}
+}
+
+// slow is a rule body that takes far longer to evaluate than a test may.
+const slow = `count([1 | some i in numbers.range(1, 20000); some j in numbers.range(1, 20000); i * j == 0]) == 0`
+
+func TestEvaluate_CancelledDuringAnyRuleReturnsTheContextError(t *testing.T) {
+	for name, tc := range map[string]struct {
+		policy  string
+		outputs []string
+	}{
+		"allow":      {policy: "package policy\n\nallow if { " + slow + " }\n"},
+		"violations": {policy: "package policy\n\nallow := false\n\nviolations contains \"v\" if { " + slow + " }\n"},
+		"output":     {policy: "package policy\n\nallow := true\n\nreport if { " + slow + " }\n", outputs: []string{"report"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			time.AfterFunc(100*time.Millisecond, cancel)
+			ended := make(chan error, 1)
+			go func() {
+				_, err := Evaluate(ctx, tc.policy, map[string]any{}, nil, tc.outputs...)
+				ended <- err
+			}()
+
+			select {
+			case err := <-ended:
+				require.ErrorIs(t, err, context.Canceled)
+			case <-time.After(3 * time.Second):
+				t.Fatal("the evaluation went on after the cancellation")
+			}
 		})
 	}
 }

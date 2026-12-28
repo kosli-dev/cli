@@ -218,7 +218,7 @@ func innerMain(ctx context.Context, cmd *cobra.Command, args []string) error {
 				}
 			}
 			if !debugEnabled {
-				notice, _ := version.CheckForUpdate(version.GetVersion())
+				notice, _ := version.CheckForUpdate(ctx, version.GetVersion())
 				if notice != "" {
 					_, _ = fmt.Fprint(logger.ErrOut, notice)
 				}

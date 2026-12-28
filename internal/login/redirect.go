@@ -195,7 +195,7 @@ func (f *Flow) Receive(ctx context.Context, redirect *Redirect, timeout time.Dur
 	// The server closes the port only once it is serving, which it may not
 	// yet be when the wait ends at once.
 	defer func() { _ = redirect.Close() }()
-	defer stop(server)
+	defer stop(ctx, server)
 	go func() { _ = server.Serve(redirect.listener) }()
 
 	select {
@@ -309,9 +309,10 @@ func (f *Flow) swapError(err error) error {
 }
 
 // stop closes the port once the browser has its answer, without waiting long
-// for a browser that does not read it.
-func stop(server *http.Server) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+// for a browser that does not read it. The browser gets its answer after an
+// interrupt too, so cancelling ctx does not cut the wait short.
+func stop(ctx context.Context, server *http.Server) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
 	if err := server.Shutdown(ctx); err != nil {
 		_ = server.Close()

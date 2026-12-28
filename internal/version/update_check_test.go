@@ -1,11 +1,13 @@
 package version
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -17,7 +19,7 @@ func TestCheckForUpdate_NewVersionAvailable(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	notice, err := checkForUpdateWithURL("v0.1.0", srv.URL)
+	notice, err := checkForUpdateWithURL(context.Background(), "v0.1.0", srv.URL)
 	assert.NoError(t, err)
 	assert.Contains(t, notice, "v9.99.0")
 }
@@ -30,7 +32,7 @@ func TestCheckForUpdate_AlreadyLatest(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	notice, err := checkForUpdateWithURL(current, srv.URL)
+	notice, err := checkForUpdateWithURL(context.Background(), current, srv.URL)
 	assert.NoError(t, err)
 	assert.Empty(t, notice)
 }
@@ -43,39 +45,39 @@ func TestCheckForUpdate_NewerThanLatest(t *testing.T) {
 	defer srv.Close()
 
 	// User has a newer version — should NOT show an update notice
-	notice, err := checkForUpdateWithURL("v2.0.0", srv.URL)
+	notice, err := checkForUpdateWithURL(context.Background(), "v2.0.0", srv.URL)
 	assert.NoError(t, err)
 	assert.Empty(t, notice)
 }
 
 func TestCheckForUpdate_OptOut(t *testing.T) {
 	t.Setenv("KOSLI_NO_UPDATE_CHECK", "1")
-	notice, _ := CheckForUpdate("v0.1.0")
+	notice, _ := CheckForUpdate(context.Background(), "v0.1.0")
 	assert.Empty(t, notice)
 }
 
 func TestCheckForUpdate_EmptyVersion(t *testing.T) {
-	notice, err := checkForUpdateWithURL("", "http://should-not-be-called")
+	notice, err := checkForUpdateWithURL(context.Background(), "", "http://should-not-be-called")
 	assert.NoError(t, err)
 	assert.Empty(t, notice)
 }
 
 func TestCheckForUpdate_DevBuild(t *testing.T) {
 	// dev builds should be skipped without any HTTP call
-	notice, err := checkForUpdateWithURL("dev", "http://should-not-be-called")
+	notice, err := checkForUpdateWithURL(context.Background(), "dev", "http://should-not-be-called")
 	assert.NoError(t, err)
 	assert.Empty(t, notice)
 }
 
 func TestCheckForUpdate_DevBuildWithMetadata(t *testing.T) {
-	notice, err := checkForUpdateWithURL("dev+unreleased", "http://should-not-be-called")
+	notice, err := checkForUpdateWithURL(context.Background(), "dev+unreleased", "http://should-not-be-called")
 	assert.NoError(t, err)
 	assert.Empty(t, notice)
 }
 
 func TestCheckForUpdate_NetworkError(t *testing.T) {
-	notice, err := checkForUpdateWithURL("v0.1.0", "http://localhost:1") // nothing listening
-	assert.NoError(t, err)                                               // must be silent
+	notice, err := checkForUpdateWithURL(context.Background(), "v0.1.0", "http://localhost:1") // nothing listening
+	assert.NoError(t, err)                                                                     // must be silent
 	assert.Empty(t, notice)
 }
 
@@ -85,7 +87,7 @@ func TestCheckForUpdate_BadJSON(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	notice, err := checkForUpdateWithURL("v0.1.0", srv.URL)
+	notice, err := checkForUpdateWithURL(context.Background(), "v0.1.0", srv.URL)
 	assert.NoError(t, err)
 	assert.Empty(t, notice)
 }
@@ -96,7 +98,7 @@ func TestCheckForUpdate_Non200(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	notice, err := checkForUpdateWithURL("v0.1.0", srv.URL)
+	notice, err := checkForUpdateWithURL(context.Background(), "v0.1.0", srv.URL)
 	assert.NoError(t, err)
 	assert.Empty(t, notice)
 }
@@ -109,7 +111,7 @@ func TestSetCheckForUpdateOverride_Race(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, _ = CheckForUpdate("v1.2.3")
+			_, _ = CheckForUpdate(context.Background(), "v1.2.3")
 		}()
 	}
 	for i := 0; i < 50; i++ {
@@ -121,4 +123,24 @@ func TestSetCheckForUpdateOverride_Race(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestCheckForUpdate_EndsWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		cancel()
+		select {
+		case <-r.Context().Done():
+		// Half the limit the check has of its own.
+		case <-time.After(updateCheckTimeout / 2):
+			t.Error("the check was not ended by the cancellation")
+		}
+	}))
+	defer server.Close()
+
+	notice, err := checkForUpdateWithURL(ctx, "v0.1.0", server.URL)
+
+	assert.NoError(t, err)
+	assert.Empty(t, notice)
 }
