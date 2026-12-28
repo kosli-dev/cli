@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"os/signal"
 	"strings"
 
 	"github.com/kosli-dev/cli/internal/login"
@@ -46,9 +44,7 @@ func newLogoutCmd() *cobra.Command {
 		Example: logoutExample,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
-			defer stop()
-			return o.run(ctx)
+			return o.run(cmd.Context())
 		},
 	}
 }

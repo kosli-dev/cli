@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kosli-dev/cli/internal/login"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 )
@@ -23,6 +24,8 @@ const (
 	interruptChildEnv = "KOSLI_TEST_INTERRUPT_CHILD"
 	interruptGraceEnv = "KOSLI_TEST_INTERRUPT_GRACE"
 	interruptArgsEnv  = "KOSLI_TEST_INTERRUPT_ARGS"
+	// interruptLoginEnv names the host the child has a stored login for.
+	interruptLoginEnv = "KOSLI_TEST_INTERRUPT_LOGIN"
 )
 
 // runInterruptChild is the kosli process the tests below signal. It runs a
@@ -30,6 +33,12 @@ const (
 func runInterruptChild(mode string) {
 	if grace := os.Getenv(interruptGraceEnv); grace != "" {
 		interruptGrace, _ = time.ParseDuration(grace)
+	}
+	if host := os.Getenv(interruptLoginEnv); host != "" {
+		// The credentials store of a test process is its own, in memory.
+		if err := login.Save(host, &login.Login{AccessToken: "access", RefreshToken: "refresh"}); err != nil {
+			panic(err)
+		}
 	}
 	if mode == "main" {
 		os.Args = []string{"kosli"}

@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/signal"
 	"runtime"
 	"strings"
 	"time"
@@ -108,9 +107,7 @@ func newLoginCmd(out io.Writer) *cobra.Command {
 		Example: loginExample,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
-			defer stop()
-			return o.run(ctx, cmd.InOrStdin())
+			return o.run(cmd.Context(), cmd.InOrStdin())
 		},
 	}
 
