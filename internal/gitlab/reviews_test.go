@@ -1,6 +1,7 @@
 package gitlab
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -121,7 +122,7 @@ func TestGetMergeRequestReviews_ReadsApprovalsAndReviewers(t *testing.T) {
 		`[{"user":{"name":"Bob","username":"bob"},"state":"requested_changes","created_at":"2026-03-01T12:00:00Z"}]`,
 	)
 
-	approvers, reviews, err := newPaginationConfig(ts.URL).GetMergeRequestReviews(3)
+	approvers, reviews, err := newPaginationConfig(ts.URL).GetMergeRequestReviews(context.Background(), 3)
 	require.NoError(t, err)
 	require.Equal(t, []any{types.PRApprovals{Username: "Ada (@ada)"}}, approvers)
 	require.Equal(t, []types.PRApprovals{
@@ -138,7 +139,7 @@ func TestNewPRGitlabEvidenceV2_RecordsReviews(t *testing.T) {
 	now := time.Now()
 	mr := &gitlab.BasicMergeRequest{IID: 3, Author: &gitlab.BasicUser{}, CreatedAt: &now, MergedAt: &now}
 
-	evidence, err := newPaginationConfig(ts.URL).newPRGitlabEvidenceV2(mr)
+	evidence, err := newPaginationConfig(ts.URL).newPRGitlabEvidenceV2(context.Background(), mr)
 	require.NoError(t, err)
 	require.Equal(t, []types.PRApprovals{{Username: "Bob (@bob)", State: types.ReviewChangesRequested}}, evidence.Reviews)
 }
@@ -157,7 +158,7 @@ func TestGetMergeRequestReviews_OmitsReviewsWhenReviewersEndpointIsMissing(t *te
 	}))
 	t.Cleanup(ts.Close)
 
-	approvers, reviews, err := newPaginationConfig(ts.URL).GetMergeRequestReviews(3)
+	approvers, reviews, err := newPaginationConfig(ts.URL).GetMergeRequestReviews(context.Background(), 3)
 	require.NoError(t, err)
 	require.Equal(t, []any{types.PRApprovals{Username: "Ada (@ada)"}}, approvers)
 	require.Nil(t, reviews)

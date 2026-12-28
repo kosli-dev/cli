@@ -66,12 +66,12 @@ func ResetGitlabRetrieverFunc() {
 // This is the old implementation, it will be removed after the PR payload is enhanced for all VCS providers
 func (c *GitlabConfig) PREvidenceForCommitV1(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
-	mrs, err := c.MergeRequestsForCommit(commit)
+	mrs, err := c.MergeRequestsForCommit(ctx, commit)
 	if err != nil {
 		return pullRequestsEvidence, err
 	}
 	for _, mr := range mrs {
-		evidence, err := c.newPRGitlabEvidenceV1(mr)
+		evidence, err := c.newPRGitlabEvidenceV1(ctx, mr)
 		if err != nil {
 			return pullRequestsEvidence, err
 		}
@@ -87,12 +87,12 @@ func (c *GitlabConfig) PREvidenceForCommitHybrid(ctx context.Context, commit str
 // This is the new implementation, it will be used for all VCS providers
 func (c *GitlabConfig) PREvidenceForCommitV2(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
-	mrs, err := c.MergeRequestsForCommit(commit)
+	mrs, err := c.MergeRequestsForCommit(ctx, commit)
 	if err != nil {
 		return pullRequestsEvidence, err
 	}
 	for _, mr := range mrs {
-		evidence, err := c.newPRGitlabEvidenceV2(mr)
+		evidence, err := c.newPRGitlabEvidenceV2(ctx, mr)
 		if err != nil {
 			return pullRequestsEvidence, err
 		}
@@ -101,13 +101,13 @@ func (c *GitlabConfig) PREvidenceForCommitV2(ctx context.Context, commit string)
 	return pullRequestsEvidence, nil
 }
 
-func (c *GitlabConfig) newPRGitlabEvidenceV1(mr *gitlab.BasicMergeRequest) (*types.PREvidence, error) {
+func (c *GitlabConfig) newPRGitlabEvidenceV1(ctx context.Context, mr *gitlab.BasicMergeRequest) (*types.PREvidence, error) {
 	evidence := &types.PREvidence{
 		URL:         mr.WebURL,
 		MergeCommit: mr.MergeCommitSHA,
 		State:       mr.State,
 	}
-	approvers, err := c.GetMergeRequestApprovers(mr.IID, 1)
+	approvers, err := c.GetMergeRequestApprovers(ctx, mr.IID, 1)
 	if err != nil {
 		return evidence, err
 	}
@@ -118,7 +118,7 @@ func (c *GitlabConfig) newPRGitlabEvidenceV1(mr *gitlab.BasicMergeRequest) (*typ
 	return evidence, nil
 }
 
-func (c *GitlabConfig) newPRGitlabEvidenceV2(mr *gitlab.BasicMergeRequest) (*types.PREvidence, error) {
+func (c *GitlabConfig) newPRGitlabEvidenceV2(ctx context.Context, mr *gitlab.BasicMergeRequest) (*types.PREvidence, error) {
 	evidence := &types.PREvidence{
 		URL:         mr.WebURL,
 		MergeCommit: mr.MergeCommitSHA,
@@ -129,13 +129,13 @@ func (c *GitlabConfig) newPRGitlabEvidenceV2(mr *gitlab.BasicMergeRequest) (*typ
 		Title:       mr.Title,
 	}
 	evidence.HeadRef, evidence.BaseRef = gitlabMRRefs(mr)
-	approvers, reviews, err := c.GetMergeRequestReviews(mr.IID)
+	approvers, reviews, err := c.GetMergeRequestReviews(ctx, mr.IID)
 	if err != nil {
 		return evidence, err
 	}
 	evidence.Approvers = approvers
 	evidence.Reviews = reviews
-	commits, err := c.GetMergeRequestCommits(mr)
+	commits, err := c.GetMergeRequestCommits(ctx, mr)
 	if err != nil {
 		return evidence, err
 	}
@@ -144,14 +144,14 @@ func (c *GitlabConfig) newPRGitlabEvidenceV2(mr *gitlab.BasicMergeRequest) (*typ
 }
 
 // MergeRequestsForCommit returns a list of MRs for a given commit
-func (c *GitlabConfig) MergeRequestsForCommit(commit string) ([]*gitlab.BasicMergeRequest, error) {
+func (c *GitlabConfig) MergeRequestsForCommit(ctx context.Context, commit string) ([]*gitlab.BasicMergeRequest, error) {
 	mrs := []*gitlab.BasicMergeRequest{}
 	client, err := c.NewGitlabClientFromToken()
 	if err != nil {
 		return mrs, err
 	}
 
-	mrs, err = c.listMergeRequestsForCommit(client, commit, defaultMaxPages)
+	mrs, err = c.listMergeRequestsForCommit(ctx, client, commit, defaultMaxPages)
 	if err != nil {
 		return mrs, fmt.Errorf("failed to list merge requests for commit %s: %w", commit, err)
 	}
@@ -159,21 +159,21 @@ func (c *GitlabConfig) MergeRequestsForCommit(commit string) ([]*gitlab.BasicMer
 }
 
 // GetMergeRequestApprovers returns a list of users (name and username) who approved an MR
-func (c *GitlabConfig) GetMergeRequestApprovers(mrIID, version int64) ([]any, error) {
+func (c *GitlabConfig) GetMergeRequestApprovers(ctx context.Context, mrIID, version int64) ([]any, error) {
 	var approvers []any
 	client, err := c.NewGitlabClientFromToken()
 	if err != nil {
 		return approvers, err
 	}
-	approvedBy, err := c.approvedBy(client, mrIID)
+	approvedBy, err := c.approvedBy(ctx, client, mrIID)
 	if err != nil {
 		return approvers, err
 	}
 	return gitlabApprovers(approvedBy, version), nil
 }
 
-func (c *GitlabConfig) approvedBy(client *gitlab.Client, mrIID int64) ([]*gitlab.MergeRequestApproverUser, error) {
-	approvals, _, err := client.MergeRequestApprovals.GetConfiguration(c.ProjectID(), mrIID)
+func (c *GitlabConfig) approvedBy(ctx context.Context, client *gitlab.Client, mrIID int64) ([]*gitlab.MergeRequestApproverUser, error) {
+	approvals, _, err := client.MergeRequestApprovals.GetConfiguration(c.ProjectID(), mrIID, gitlab.WithContext(ctx))
 	if err != nil || approvals == nil {
 		return nil, err
 	}
@@ -182,17 +182,17 @@ func (c *GitlabConfig) approvedBy(client *gitlab.Client, mrIID int64) ([]*gitlab
 
 // GetMergeRequestReviews returns an MR's approvers and its reviews: each
 // reviewer's current decision, since GitLab keeps no history of them.
-func (c *GitlabConfig) GetMergeRequestReviews(mrIID int64) ([]any, []types.PRApprovals, error) {
+func (c *GitlabConfig) GetMergeRequestReviews(ctx context.Context, mrIID int64) ([]any, []types.PRApprovals, error) {
 	client, err := c.NewGitlabClientFromToken()
 	if err != nil {
 		return nil, nil, err
 	}
-	approvedBy, err := c.approvedBy(client, mrIID)
+	approvedBy, err := c.approvedBy(ctx, client, mrIID)
 	if err != nil {
 		return nil, nil, err
 	}
 	approvers := gitlabApprovers(approvedBy, 2)
-	reviewers, resp, err := client.MergeRequests.GetMergeRequestReviewers(c.ProjectID(), mrIID)
+	reviewers, resp, err := client.MergeRequests.GetMergeRequestReviewers(c.ProjectID(), mrIID, gitlab.WithContext(ctx))
 	if err != nil {
 		// Older GitLab has no reviewers endpoint. Reviews without its change
 		// requests would read as none given, so they are not reported at all.
@@ -301,13 +301,13 @@ func gitlabReviews(approvedBy []*gitlab.MergeRequestApproverUser, reviewers []*g
 }
 
 // GetMergeRequestCommits returns a list of commits for a given MR
-func (c *GitlabConfig) GetMergeRequestCommits(mr *gitlab.BasicMergeRequest) ([]types.Commit, error) {
+func (c *GitlabConfig) GetMergeRequestCommits(ctx context.Context, mr *gitlab.BasicMergeRequest) ([]types.Commit, error) {
 	commits := []types.Commit{}
 	client, err := c.NewGitlabClientFromToken()
 	if err != nil {
 		return commits, err
 	}
-	glCommits, err := c.listMergeRequestCommits(client, mr.IID, defaultMaxPages)
+	glCommits, err := c.listMergeRequestCommits(ctx, client, mr.IID, defaultMaxPages)
 	if err != nil {
 		return commits, err
 	}
@@ -325,7 +325,7 @@ func (c *GitlabConfig) GetMergeRequestCommits(mr *gitlab.BasicMergeRequest) ([]t
 	for _, commit := range glCommits {
 		mappedCommit := commitFromGitlabCommit(commit, mr.SourceBranch)
 		verified, signatureState, err := resolveGitlabSignature(
-			client.Commits.GetGPGSignature(c.ProjectID(), commit.ID),
+			client.Commits.GetGPGSignature(c.ProjectID(), commit.ID, gitlab.WithContext(ctx)),
 		)
 		if err != nil {
 			return commits, err

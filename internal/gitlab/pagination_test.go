@@ -1,6 +1,7 @@
 package gitlab
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -74,7 +75,7 @@ func mrWithIID(iid int64) *gitlab.BasicMergeRequest {
 
 func TestGetMergeRequestCommits_FollowsNextPage(t *testing.T) {
 	ts := newMRCommitsServer(t, "", []string{"sha1", "sha2"}, []string{"sha3"})
-	commits, err := newPaginationConfig(ts.URL).GetMergeRequestCommits(mrWithIID(1))
+	commits, err := newPaginationConfig(ts.URL).GetMergeRequestCommits(context.Background(), mrWithIID(1))
 	require.NoError(t, err)
 
 	shas := []string{}
@@ -91,7 +92,7 @@ func TestGetMergeRequestCommits_FollowsNextPage(t *testing.T) {
 func TestGetMergeRequestCommits_SingleRequestWhenNoNextPage(t *testing.T) {
 	ts := newMRCommitsServer(t, "", []string{"sha1"})
 
-	commits, err := newPaginationConfig(ts.URL).GetMergeRequestCommits(mrWithIID(1))
+	commits, err := newPaginationConfig(ts.URL).GetMergeRequestCommits(context.Background(), mrWithIID(1))
 	require.NoError(t, err)
 	require.Len(t, commits, 1)
 	require.Len(t, ts.queries, 1)
@@ -100,7 +101,7 @@ func TestGetMergeRequestCommits_SingleRequestWhenNoNextPage(t *testing.T) {
 func TestGetMergeRequestCommits_ErrorsWhenNextPageDoesNotAdvance(t *testing.T) {
 	ts := newMRCommitsServer(t, "1", []string{"sha1"})
 
-	_, err := newPaginationConfig(ts.URL).GetMergeRequestCommits(mrWithIID(1))
+	_, err := newPaginationConfig(ts.URL).GetMergeRequestCommits(context.Background(), mrWithIID(1))
 	require.ErrorContains(t, err, "did not advance")
 }
 
@@ -119,7 +120,7 @@ func TestListMergeRequestCommits_ErrorsPastMaxPages(t *testing.T) {
 	client, err := config.NewGitlabClientFromToken()
 	require.NoError(t, err)
 
-	_, err = config.listMergeRequestCommits(client, 1, 2)
+	_, err = config.listMergeRequestCommits(context.Background(), client, 1, 2)
 	require.ErrorContains(t, err, "2 pages")
 	require.Equal(t, 2, calls)
 }
@@ -171,7 +172,7 @@ func iidsOf(mrs []*gitlab.BasicMergeRequest) []int64 {
 func TestMergeRequestsForCommit_FollowsNextPage(t *testing.T) {
 	ts, calls := mrListServer(t, false, []int64{1, 2}, []int64{3})
 
-	mrs, err := newPaginationConfig(ts.URL).MergeRequestsForCommit("abc123")
+	mrs, err := newPaginationConfig(ts.URL).MergeRequestsForCommit(context.Background(), "abc123")
 	require.NoError(t, err)
 	require.Equal(t, []int64{1, 2, 3}, iidsOf(mrs))
 	require.Equal(t, 2, *calls)
@@ -180,7 +181,7 @@ func TestMergeRequestsForCommit_FollowsNextPage(t *testing.T) {
 func TestMergeRequestsForCommit_SingleRequestWhenNoNextPage(t *testing.T) {
 	ts, calls := mrListServer(t, false, []int64{1})
 
-	mrs, err := newPaginationConfig(ts.URL).MergeRequestsForCommit("abc123")
+	mrs, err := newPaginationConfig(ts.URL).MergeRequestsForCommit(context.Background(), "abc123")
 	require.NoError(t, err)
 	require.Len(t, mrs, 1)
 	require.Equal(t, 1, *calls)
@@ -192,7 +193,7 @@ func TestListMergeRequestsForCommit_ErrorsPastMaxPages(t *testing.T) {
 	client, err := config.NewGitlabClientFromToken()
 	require.NoError(t, err)
 
-	got, err := config.listMergeRequestsForCommit(client, "abc123", 2)
+	got, err := config.listMergeRequestsForCommit(context.Background(), client, "abc123", 2)
 	require.ErrorContains(t, err, "2 pages")
 	require.Nil(t, got)
 	require.Equal(t, 2, *calls)
@@ -207,7 +208,7 @@ func TestListMergeRequestsForCommit_SendsPageParams(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	_, err := newPaginationConfig(ts.URL).MergeRequestsForCommit("abc123")
+	_, err := newPaginationConfig(ts.URL).MergeRequestsForCommit(context.Background(), "abc123")
 	require.NoError(t, err)
 	require.Len(t, queries, 1)
 	require.Contains(t, queries[0], "per_page=100")
@@ -224,7 +225,7 @@ func TestListMergeRequestsForCommit_ErrorsWhenNextPageDoesNotAdvance(t *testing.
 	}))
 	defer ts.Close()
 
-	_, err := newPaginationConfig(ts.URL).MergeRequestsForCommit("abc123")
+	_, err := newPaginationConfig(ts.URL).MergeRequestsForCommit(context.Background(), "abc123")
 	require.ErrorContains(t, err, "did not advance")
 	// Unwrap, not ErrorContains: the message survives %v too, so only the
 	// chain distinguishes a wrapped cause from an interpolated one.
