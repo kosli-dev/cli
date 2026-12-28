@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -70,4 +71,24 @@ func TestEvaluateCancelledDuringThePolicyFetchEndsThere(t *testing.T) {
 			})
 		}
 	}
+}
+
+// endsOnCancel is an answer that ends cleanly, though cut short, when the fetch
+// is cancelled.
+type endsOnCancel struct{ cancel func() }
+
+func (e endsOnCancel) Read([]byte) (int, error) {
+	e.cancel()
+	return 0, io.EOF
+}
+
+func TestAPolicyThatEndedWithTheCancellationIsRefused(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cutShort := io.MultiReader(strings.NewReader("package policy\n\nallow = true\n"), endsOnCancel{cancel})
+
+	body, err := readRemotePolicy(ctx, "https://example.com/policy.rego", cutShort)
+
+	require.ErrorIs(t, err, context.Canceled)
+	require.ErrorContains(t, err, "https://example.com/policy.rego")
+	require.Empty(t, body)
 }
