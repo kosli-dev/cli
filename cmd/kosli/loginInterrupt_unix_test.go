@@ -94,7 +94,12 @@ func TestLoginAndLogoutAreEndedOnlyByTheCommandsContext(t *testing.T) {
 					if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
 						return nil, err
 					}
-					<-signals
+					select {
+					case <-signals:
+					case <-time.After(5 * time.Second):
+						t.Error("SIGINT was never delivered")
+						return nil, errors.New("no signal")
+					}
 					select {
 					case <-r.Context().Done():
 						cutShort = true
