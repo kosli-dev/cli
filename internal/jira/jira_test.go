@@ -2,6 +2,7 @@ package jira
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -476,7 +477,7 @@ func TestGetJiraIssueInfo(t *testing.T) {
 
 			debug := new(bytes.Buffer)
 			jc := NewJiraConfig(server.URL, "user@example.com", "token", "")
-			result, err := jc.GetJiraIssueInfo("EX-1", "", logger.NewLogger(io.Discard, debug, true))
+			result, err := jc.GetJiraIssueInfo(context.Background(), "EX-1", "", logger.NewLogger(io.Discard, debug, true))
 
 			require.NotNil(t, result)
 			assert.Equal(t, "EX-1", result.IssueID)
@@ -516,9 +517,9 @@ func TestGetJiraIssueInfoTransportReasonIsIssueIndependent(t *testing.T) {
 	jc := NewJiraConfig(server.URL, "user@example.com", "token", "")
 	log := logger.NewLogger(io.Discard, io.Discard, false)
 
-	first, err := jc.GetJiraIssueInfo("EX-1", "", log)
+	first, err := jc.GetJiraIssueInfo(context.Background(), "EX-1", "", log)
 	require.NoError(t, err)
-	second, err := jc.GetJiraIssueInfo("EX-2", "", log)
+	second, err := jc.GetJiraIssueInfo(context.Background(), "EX-2", "", log)
 	require.NoError(t, err)
 
 	assert.Equal(t, LookupUnverified, first.LookupStatus)
@@ -533,7 +534,7 @@ func TestGetJiraIssueInfoTransportReasonIsIssueIndependent(t *testing.T) {
 // today, but the result must still say why it could not verify the issue.
 func TestGetJiraIssueInfoWithoutCredentials(t *testing.T) {
 	jc := NewJiraConfig("https://example.atlassian.net", "", "", "")
-	result, err := jc.GetJiraIssueInfo("EX-1", "", logger.NewLogger(io.Discard, io.Discard, false))
+	result, err := jc.GetJiraIssueInfo(context.Background(), "EX-1", "", logger.NewLogger(io.Discard, io.Discard, false))
 
 	require.Error(t, err)
 	require.NotNil(t, result)
@@ -552,7 +553,7 @@ func TestGetJiraIssueInfoErrorUnwraps(t *testing.T) {
 	defer server.Close()
 
 	jc := NewJiraConfig(server.URL, "user@example.com", "token", "")
-	_, err := jc.GetJiraIssueInfo("EX-1", "", logger.NewLogger(io.Discard, io.Discard, false))
+	_, err := jc.GetJiraIssueInfo(context.Background(), "EX-1", "", logger.NewLogger(io.Discard, io.Discard, false))
 
 	require.Error(t, err)
 	var jiraErr *jira.Error
@@ -571,7 +572,7 @@ func TestGetJiraIssueInfoUnreadableAnswer(t *testing.T) {
 	defer server.Close()
 
 	jc := NewJiraConfig(server.URL, "user@example.com", "token", "")
-	result, err := jc.GetJiraIssueInfo("EX-1", "", logger.NewLogger(io.Discard, io.Discard, false))
+	result, err := jc.GetJiraIssueInfo(context.Background(), "EX-1", "", logger.NewLogger(io.Discard, io.Discard, false))
 
 	// still an abort, as it was before the status was classified at all
 	require.Error(t, err)
@@ -592,7 +593,7 @@ func TestGetJiraIssueInfoWithoutLogger(t *testing.T) {
 	defer server.Close()
 
 	jc := NewJiraConfig(server.URL, "user@example.com", "token", "")
-	result, err := jc.GetJiraIssueInfo("EX-1", "", nil)
+	result, err := jc.GetJiraIssueInfo(context.Background(), "EX-1", "", nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, IssueFound, result.LookupStatus)
@@ -610,7 +611,7 @@ func TestGetJiraIssueInfoFlattensResponseBody(t *testing.T) {
 	defer server.Close()
 
 	jc := NewJiraConfig(server.URL, "user@example.com", "token", "")
-	_, err := jc.GetJiraIssueInfo("EX-1", "", logger.NewLogger(io.Discard, io.Discard, false))
+	_, err := jc.GetJiraIssueInfo(context.Background(), "EX-1", "", logger.NewLogger(io.Discard, io.Discard, false))
 
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "\n")

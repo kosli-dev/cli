@@ -1,6 +1,7 @@
 package jira
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -87,10 +88,10 @@ func (jc *JiraConfig) NewJiraClient() (*jira.Client, error) {
 // GetJiraIssueInfo retrieve Jira issue information
 // if issue is not found, we still return a JiraIssueInfo object with IssueExists set to false
 //
-// An error is returned in exactly the cases it was before LookupStatus existed - a status
-// other than 404, and a 2xx whose body Jira's client could not decode - because callers
-// stop on it. Everything else is reported through LookupStatus and LookupReason.
-func (jc *JiraConfig) GetJiraIssueInfo(issueID string, issueFields string, log *logger.Logger) (*JiraIssueInfo, error) {
+// Callers stop on an error, so a lookup returns one only when it was cancelled, or Jira
+// answered with a status other than 404 or a 2xx whose body its client could not decode.
+// Everything else is reported through LookupStatus and LookupReason.
+func (jc *JiraConfig) GetJiraIssueInfo(ctx context.Context, issueID string, issueFields string, log *logger.Logger) (*JiraIssueInfo, error) {
 	issueUrl, err := url.Parse(jc.BaseURL)
 	if err != nil {
 		return nil, err
@@ -118,7 +119,11 @@ func (jc *JiraConfig) GetJiraIssueInfo(issueID string, issueFields string, log *
 		Fields: issueFields,
 	}
 
-	issue, response, err := jiraClient.Issue.Get(issueID, &queryOptions)
+	issue, response, err := jiraClient.Issue.GetWithContext(ctx, issueID, &queryOptions)
+	// To the cases below, a cancelled request reads as a Jira that does not answer.
+	if err != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	logLookup(log, issueID, jc.BaseURL, response)
 
 	switch {
