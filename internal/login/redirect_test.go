@@ -782,3 +782,33 @@ func TestListenTakesAnAuthorizePageOnTheHostWrittenAnotherWay(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = redirect.Close() })
 }
+
+func TestStopLetsTheBrowserReadItsAnswerAfterAnInterrupt(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	answering := make(chan struct{})
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(answering)
+		time.Sleep(100 * time.Millisecond)
+		showPage(w, notLoggedInPage)
+	})}
+	go func() { _ = server.Serve(listener) }()
+	page := make(chan string, 1)
+	go func() {
+		response, err := http.Get("http://" + listener.Addr().String())
+		if err != nil {
+			page <- err.Error()
+			return
+		}
+		defer func() { _ = response.Body.Close() }()
+		body, _ := io.ReadAll(response.Body)
+		page <- string(body)
+	}()
+	<-answering
+	ctx, interrupt := context.WithCancel(context.Background())
+	interrupt()
+
+	stop(ctx, server)
+
+	require.Contains(t, <-page, notLoggedInPage)
+}

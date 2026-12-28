@@ -283,7 +283,7 @@ func evaluateAndPrintResult(ctx context.Context, out io.Writer, policyRef string
 		return err
 	}
 
-	result, err := evaluate.Evaluate(string(policySource), input, params, outputRules...)
+	result, err := evaluate.Evaluate(ctx, string(policySource), input, params, outputRules...)
 	if err != nil {
 		return err
 	}

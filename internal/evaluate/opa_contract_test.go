@@ -81,7 +81,7 @@ func realisticTrailInput() map[string]any {
 var realisticPolicy string
 
 func TestOPAContract_RealisticPolicyAllows(t *testing.T) {
-	result, err := Evaluate(realisticPolicy, realisticTrailInput(), nil)
+	result, err := Evaluate(context.Background(), realisticPolicy, realisticTrailInput(), nil)
 	require.NoError(t, err)
 	require.True(t, result.Allow, "pull-request and unit-tests are both compliant")
 	require.Empty(t, result.Violations)
@@ -92,7 +92,7 @@ func TestOPAContract_RealisticPolicyDeniesOnDefaultRequirements(t *testing.T) {
 	attestations := input["trail"].(map[string]any)["compliance_status"].(map[string]any)["attestations_statuses"].(map[string]any)
 	attestations["unit-tests"].(map[string]any)["compliant"] = false
 
-	result, err := Evaluate(realisticPolicy, input, nil)
+	result, err := Evaluate(context.Background(), realisticPolicy, input, nil)
 	require.NoError(t, err)
 	require.False(t, result.Allow, "a required attestation is not compliant")
 	require.Equal(t, []string{`attestation "unit-tests" is not compliant`}, result.Violations)
@@ -103,7 +103,7 @@ func TestOPAContract_RealisticPolicyDeniesWithViolations(t *testing.T) {
 		"required_attestations": []any{"pull-request", "snyk-scan", "sbom"},
 	}
 
-	result, err := Evaluate(realisticPolicy, realisticTrailInput(), params)
+	result, err := Evaluate(context.Background(), realisticPolicy, realisticTrailInput(), params)
 	require.NoError(t, err)
 	require.False(t, result.Allow)
 	require.Len(t, result.Violations, 2)
@@ -134,7 +134,7 @@ func TestOPAContract_BuiltinsUsedByRealPoliciesAreAvailable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			policy := fmt.Sprintf("package policy\n\ndefault allow := false\n\nallow if {\n\t%s\n}\n", tc.body)
 
-			result, err := Evaluate(policy, realisticTrailInput(), nil)
+			result, err := Evaluate(context.Background(), policy, realisticTrailInput(), nil)
 			require.NoError(t, err, "built-in should still compile and evaluate")
 			require.True(t, result.Allow, "built-in expression should hold for the fixture input")
 		})
@@ -153,7 +153,7 @@ allow {
 }
 `
 
-	_, err := Evaluate(policy, map[string]any{"score": 5}, nil)
+	_, err := Evaluate(context.Background(), policy, map[string]any{"score": 5}, nil)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "failed to parse policy")
 	require.Contains(t, err.Error(), "`if` keyword is required before rule body")
@@ -175,7 +175,7 @@ allow if {
 }
 `
 
-	result, err := Evaluate(policy, map[string]any{"score": 5}, nil)
+	result, err := Evaluate(context.Background(), policy, map[string]any{"score": 5}, nil)
 	require.NoError(t, err)
 	require.True(t, result.Allow)
 }
@@ -196,7 +196,7 @@ allow if {
 }
 `
 
-	_, err := Evaluate(policy, map[string]any{}, nil)
+	_, err := Evaluate(context.Background(), policy, map[string]any{}, nil)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "rego_unsafe_var_error")
 	require.Contains(t, err.Error(), "policy.rego:6")
@@ -221,7 +221,7 @@ allow if {
 }
 `
 
-	_, err := Evaluate(policy, map[string]any{}, nil)
+	_, err := Evaluate(context.Background(), policy, map[string]any{}, nil)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "rego_unsafe_var_error")
 	require.Contains(t, err.Error(), "var y is unsafe")
@@ -245,7 +245,7 @@ allow if {
 
 	input := map[string]any{"score": 5, "checks": []any{"a", "b", "c"}}
 
-	result, err := Evaluate(policy, input, nil)
+	result, err := Evaluate(context.Background(), policy, input, nil)
 	require.NoError(t, err)
 	require.True(t, result.Allow)
 }
@@ -264,7 +264,7 @@ violations contains msg if {
 }
 `
 
-	result, err := Evaluate(policy, map[string]any{}, nil)
+	result, err := Evaluate(context.Background(), policy, map[string]any{}, nil)
 	require.Error(t, err)
 	require.Nil(t, result)
 	require.Contains(t, err.Error(), "rego_unsafe_var_error")
@@ -305,7 +305,7 @@ allow if {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := Evaluate(tc.policy, tc.input, nil)
+			_, err := Evaluate(context.Background(), tc.policy, tc.input, nil)
 			require.Error(t, err)
 			require.Contains(t, err.Error(), "policy did not return a result")
 		})
@@ -342,7 +342,7 @@ violations contains msg if {
 		t.Run(tc.name, func(t *testing.T) {
 			policy := "package policy\n\ndefault allow := false\n\n" + tc.rules + "\n"
 
-			result, err := Evaluate(policy, map[string]any{}, nil)
+			result, err := Evaluate(context.Background(), policy, map[string]any{}, nil)
 			require.NoError(t, err)
 			require.False(t, result.Allow)
 			require.Equal(t, tc.expect, result.Violations)
@@ -402,7 +402,7 @@ func TestOPAContract_PolicyCannotReachTheNetwork(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			policy := "package policy\n\ndefault allow := false\n\nallow if {\n\t" + tc.rule + "\n}\n"
 
-			result, err := Evaluate(policy, realisticTrailInput(), nil)
+			result, err := Evaluate(context.Background(), policy, realisticTrailInput(), nil)
 
 			require.Nil(t, result)
 			require.EqualError(t, err, "policy calls "+tc.builtin+", which a policy evaluated on this machine cannot use: it gets no access to the network or to this machine")
@@ -437,7 +437,7 @@ allow := true
 report := http.send({"method": "GET", "url": "%s"})
 `, url)
 
-	_, err := Evaluate(policy, realisticTrailInput(), nil, "report")
+	_, err := Evaluate(context.Background(), policy, realisticTrailInput(), nil, "report")
 
 	require.ErrorContains(t, err, "policy calls http.send")
 	require.Zero(t, requests.Load())
@@ -454,7 +454,7 @@ default allow := false
 allow if json.match_schema(input, {"$ref": "%s/schema.json"})[0]
 `, url)
 
-	result, err := Evaluate(policy, realisticTrailInput(), nil)
+	result, err := Evaluate(context.Background(), policy, realisticTrailInput(), nil)
 
 	require.NoError(t, err)
 	require.False(t, result.Allow)
@@ -501,7 +501,7 @@ allow if {
 }
 `
 
-	result, err := Evaluate(policy, map[string]any{}, map[string]any{"threshold": 7})
+	result, err := Evaluate(context.Background(), policy, map[string]any{}, map[string]any{"threshold": 7})
 	require.NoError(t, err)
 	require.True(t, result.Allow)
 }
@@ -530,11 +530,11 @@ allow if {
 
 	input := map[string]any{"score": 5}
 
-	withParams, err := Evaluate(policy, input, map[string]any{"unrelated": true})
+	withParams, err := Evaluate(context.Background(), policy, input, map[string]any{"unrelated": true})
 	require.NoError(t, err)
 	require.True(t, withParams.Allow, "with a store installed, object.get returns the fallback of 3")
 
-	withoutParams, err := Evaluate(policy, input, nil)
+	withoutParams, err := Evaluate(context.Background(), policy, input, nil)
 	require.NoError(t, err)
 	require.False(t, withoutParams.Allow,
 		"without --params, data.params is undefined so object.get yields undefined, not the fallback")

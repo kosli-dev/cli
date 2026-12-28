@@ -44,14 +44,14 @@ func SetCheckForUpdateOverride(fn func(currentVersion string) (string, error)) f
 }
 
 // CheckForUpdate is the public entry point — uses the real GitHub URL
-func CheckForUpdate(currentVersion string) (string, error) {
+func CheckForUpdate(ctx context.Context, currentVersion string) (string, error) {
 	overrideMu.RLock()
 	fn := overrideCheckForUpdate
 	overrideMu.RUnlock()
 	if fn != nil {
 		return fn(currentVersion)
 	}
-	return checkForUpdateWithURL(currentVersion, githubLatestReleaseURL)
+	return checkForUpdateWithURL(ctx, currentVersion, githubLatestReleaseURL)
 }
 
 // checkForUpdateWithURL is the internal, testable implementation.
@@ -60,7 +60,7 @@ func CheckForUpdate(currentVersion string) (string, error) {
 // It returns silently (empty string, nil) on any network or parse error,
 // so it never blocks or fails a command.
 // Set KOSLI_NO_UPDATE_CHECK=1 to skip entirely.
-func checkForUpdateWithURL(currentVersion string, apiURL string) (string, error) {
+func checkForUpdateWithURL(ctx context.Context, currentVersion string, apiURL string) (string, error) {
 	// checks disabled — skip
 	if os.Getenv("KOSLI_NO_UPDATE_CHECK") != "" {
 		return "", nil
@@ -71,7 +71,7 @@ func checkForUpdateWithURL(currentVersion string, apiURL string) (string, error)
 	}
 
 	// context provides the timeout and not http.Client
-	ctx, cancel := context.WithTimeout(context.Background(), updateCheckTimeout)
+	ctx, cancel := context.WithTimeout(ctx, updateCheckTimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)

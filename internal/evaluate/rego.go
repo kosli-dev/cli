@@ -49,12 +49,10 @@ type Result struct {
 // The policy must use `package policy` and declare an `allow` rule.
 // An optional params map can be provided to populate data.params in the policy.
 // The values of outputRules, rules of the policy package, are returned in Result.Outputs.
-func Evaluate(policySource string, input any, params map[string]any, outputRules ...string) (*Result, error) {
+func Evaluate(ctx context.Context, policySource string, input any, params map[string]any, outputRules ...string) (*Result, error) {
 	if err := validatePolicy(policySource, outputRules); err != nil {
 		return nil, err
 	}
-
-	ctx := context.Background()
 
 	rs, err := evalQuery(ctx, "data.policy.allow", policySource, input, params)
 	if err != nil {
@@ -190,5 +188,10 @@ func evalQuery(ctx context.Context, query string, policySource string, input any
 		store := inmem.NewFromObject(map[string]any{"params": params})
 		opts = append(opts, rego.Store(store))
 	}
-	return rego.New(opts...).Eval(ctx)
+	rs, err := rego.New(opts...).Eval(ctx)
+	if err != nil && ctx.Err() != nil {
+		// OPA has an error of its own for a cancelled evaluation.
+		return nil, ctx.Err()
+	}
+	return rs, err
 }
