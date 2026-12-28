@@ -54,16 +54,17 @@ func TestGitHubRepositoryCancelledAfterTheListingReturnsAnError(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	// One listing for each predicate type of the kind, then the download.
-	listings := &cancelAfterAnswers{cancel: cancel, answers: len(KindProvenance.predicateTypes())}
+	listings := len(KindProvenance.predicateTypes())
+	afterListing := &cancelAfterAnswers{cancel: cancel, answers: listings}
 	// The oauth2 client the GitHub client is built on takes its connection
 	// from the context.
-	ctx = context.WithValue(ctx, oauth2.HTTPClient, &http.Client{Transport: listings})
+	ctx = context.WithValue(ctx, oauth2.HTTPClient, &http.Client{Transport: afterListing})
 
 	attestations, err := fake.repository().Attestations(ctx, KindProvenance, artifactDigest)
 
 	require.ErrorIs(t, err, context.Canceled)
 	require.Empty(t, attestations)
-	require.Len(t, fake.listQuery, 2)
+	require.Len(t, fake.listQuery, listings)
 	require.Empty(t, fake.blobAuth)
 }
 
