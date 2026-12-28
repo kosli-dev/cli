@@ -15,6 +15,8 @@ linters:
           msg: "binary.NativeEndian is not portable; s390x is big-endian. Use binary.BigEndian or binary.LittleEndian explicitly."
         - pattern: '^unsafe\.Pointer$'
           msg: "unsafe.Pointer byte reinterpretation is endian-sensitive on s390x. Prefer encoding/binary, or add //nolint:forbidigo with justification."
+        - pattern: '^jira\.IssueService\.Get$'
+          msg: "Issue.Get takes no context, so an interrupt does not stop it. Use GetWithContext."
 
 formatters:
   enable:
