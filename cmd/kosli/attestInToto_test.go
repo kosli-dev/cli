@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -12,10 +13,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/kosli-dev/cli/internal/gitview"
 	"github.com/kosli-dev/cli/internal/intoto"
+	log "github.com/kosli-dev/cli/internal/logger"
 	"github.com/sigstore/sigstore-go/pkg/root"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
@@ -1104,4 +1107,29 @@ func regexpQuote(s string) string {
 
 func TestAttestInTotoCommandTestSuite(t *testing.T) {
 	suite.Run(t, new(AttestInTotoCommandTestSuite))
+}
+
+func TestAttestInTotoCommitLookupUsesTheGivenContext(t *testing.T) {
+	var requests atomic.Int32
+	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(github.Close)
+	o := &attestInTotoOptions{githubToken: "a-token", githubBaseURL: github.URL + "/", repoRoot: t.TempDir()}
+	output := &bytes.Buffer{}
+	t.Cleanup(restoreLogger(log.NewLogger(output, output, false)))
+	original := global
+	global = &GlobalOpts{}
+	t.Cleanup(func() { global = original })
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	info := o.commitInfo(cancelled, &intoto.Provenance{
+		Commit:     intotoCommit,
+		Repository: intoto.Repository{Name: "acme/widget", Provider: "github"},
+	})
+
+	require.Nil(t, info)
+	require.Zero(t, requests.Load())
 }

@@ -55,7 +55,7 @@ func TestPullRequestsForCommit_FollowsLinkHeader(t *testing.T) {
 		`[{"number":3}]`,
 	)
 
-	prs, err := newRestConfig(ts.URL).PullRequestsForCommit("abc123")
+	prs, err := newRestConfig(ts.URL).PullRequestsForCommit(context.Background(), "abc123")
 	require.NoError(t, err)
 	require.Len(t, prs, 3)
 	require.Equal(t, 3, prs[2].GetNumber())
@@ -71,7 +71,7 @@ func TestGetPullRequestApprovers_FindsApproverOnSecondPage(t *testing.T) {
 		`[{"state":"APPROVED","user":{"login":"ada"}}]`,
 	)
 
-	approvers, err := newRestConfig(ts.URL).GetPullRequestApprovers(5)
+	approvers, err := newRestConfig(ts.URL).GetPullRequestApprovers(context.Background(), 5)
 	require.NoError(t, err)
 	require.Equal(t, []string{"ada"}, approvers)
 	require.Contains(t, ts.queries[0], "per_page=100")
@@ -84,7 +84,7 @@ func TestGetPullRequestApprovers_DeletedAccountIsNotCounted(t *testing.T) {
 		`[{"state":"APPROVED","user":{"login":"ghost"}},{"state":"APPROVED","user":{"login":"ada"}}]`,
 	)
 
-	approvers, err := newRestConfig(ts.URL).GetPullRequestApprovers(5)
+	approvers, err := newRestConfig(ts.URL).GetPullRequestApprovers(context.Background(), 5)
 	require.NoError(t, err)
 	require.Equal(t, []string{"ada"}, approvers)
 }
@@ -103,7 +103,7 @@ func TestPullRequestsForCommit_ReturnsErrorFromSecondPage(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	_, err := newRestConfig(ts.URL).PullRequestsForCommit("abc123")
+	_, err := newRestConfig(ts.URL).PullRequestsForCommit(context.Background(), "abc123")
 	require.Error(t, err)
 }
 
@@ -115,7 +115,7 @@ func TestGetPullRequestApprovers_DeduplicatesRepeatApprovals(t *testing.T) {
 		`[{"state":"APPROVED","user":{"login":"ada"}},{"state":"APPROVED","user":{"login":"grace"}}]`,
 	)
 
-	approvers, err := newRestConfig(ts.URL).GetPullRequestApprovers(5)
+	approvers, err := newRestConfig(ts.URL).GetPullRequestApprovers(context.Background(), 5)
 	require.NoError(t, err)
 	require.Equal(t, []string{"ada", "grace"}, approvers)
 }
@@ -132,7 +132,7 @@ func TestGetPullRequestApprovers_ErrorsWhenNextPageDoesNotAdvance(t *testing.T) 
 	}))
 	defer ts.Close()
 
-	_, err := newRestConfig(ts.URL).GetPullRequestApprovers(5)
+	_, err := newRestConfig(ts.URL).GetPullRequestApprovers(context.Background(), 5)
 	require.ErrorContains(t, err, "did not advance")
 	require.Equal(t, 1, calls)
 }
@@ -187,7 +187,7 @@ func TestPullRequestsForCommit_ErrorsWhenNextPageDoesNotAdvance(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	_, err := newRestConfig(ts.URL).PullRequestsForCommit("abc123")
+	_, err := newRestConfig(ts.URL).PullRequestsForCommit(context.Background(), "abc123")
 	require.ErrorContains(t, err, "did not advance")
 	require.Equal(t, 1, calls)
 }

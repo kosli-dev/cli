@@ -115,7 +115,7 @@ func TestPREvidenceByPRNumber_RetriesOnGraphQLError(t *testing.T) {
 	var sleptDurations []time.Duration
 	config := newRetryConfig(ts.URL, func(d time.Duration) { sleptDurations = append(sleptDurations, d) })
 
-	pr, err := config.PREvidenceByPRNumber(1)
+	pr, err := config.PREvidenceByPRNumber(context.Background(), 1)
 	require.NoError(t, err)
 	require.NotNil(t, pr)
 	require.Equal(t, 3, *attempts, "should have retried twice before succeeding")
@@ -128,7 +128,7 @@ func TestPREvidenceByPRNumber_ReturnsErrorAfterAllRetriesExhausted(t *testing.T)
 
 	config := newRetryConfig(ts.URL, func(time.Duration) {})
 
-	_, err := config.PREvidenceByPRNumber(1)
+	_, err := config.PREvidenceByPRNumber(context.Background(), 1)
 	require.Error(t, err)
 	require.Equal(t, 4, *attempts, "should have made 1 initial attempt + 3 retries")
 }

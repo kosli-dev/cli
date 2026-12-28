@@ -111,7 +111,7 @@ func reviewsPageResponse(nodes []string, nextCursor string) string {
 
 func shasOf(t *testing.T, config *GithubConfig, prNumber int) []string {
 	t.Helper()
-	evidence, err := config.PREvidenceByPRNumber(prNumber)
+	evidence, err := config.PREvidenceByPRNumber(context.Background(), prNumber)
 	require.NoError(t, err)
 	require.NotNil(t, evidence)
 	shas := []string{}
@@ -145,7 +145,7 @@ func TestPREvidenceByPRNumber_FollowsReviewPages(t *testing.T) {
 		reviewsPageResponse([]string{reviewNodeJSON("grace")}, ""),
 	)
 
-	evidence, err := newPaginationConfig(ts).PREvidenceByPRNumber(1)
+	evidence, err := newPaginationConfig(ts).PREvidenceByPRNumber(context.Background(), 1)
 	require.NoError(t, err)
 	require.Len(t, evidence.Approvers, 2)
 	require.Len(t, ts.bodies, 2)
@@ -186,7 +186,7 @@ func TestPREvidenceByPRNumber_ErrorsWhenCursorDoesNotAdvance(t *testing.T) {
 		commitsPageResponse([]string{commitNodeJSON("sha2")}, "stuck"),
 	))
 
-	_, err := config.PREvidenceByPRNumber(1)
+	_, err := config.PREvidenceByPRNumber(context.Background(), 1)
 	require.ErrorContains(t, err, "did not advance")
 }
 
@@ -300,7 +300,7 @@ func TestPREvidenceByPRNumber_FollowUpUsesConfiguredRepo(t *testing.T) {
 		commitsPageResponse([]string{commitNodeJSON("sha2")}, ""),
 	)
 
-	_, err := newPaginationConfig(ts).PREvidenceByPRNumber(1)
+	_, err := newPaginationConfig(ts).PREvidenceByPRNumber(context.Background(), 1)
 	require.NoError(t, err)
 	require.Contains(t, ts.bodies[1], `"owner":"test-org"`)
 	require.Contains(t, ts.bodies[1], `"repo":"test-repo"`)
@@ -347,7 +347,7 @@ func TestPREvidenceByPRNumber_ReviewDrainErrorNamesThePullRequest(t *testing.T) 
 		reviewsPageResponse([]string{reviewNodeJSON("grace")}, "stuck"),
 	)
 
-	_, err := newPaginationConfig(ts).PREvidenceByPRNumber(7)
+	_, err := newPaginationConfig(ts).PREvidenceByPRNumber(context.Background(), 7)
 	require.ErrorContains(t, err, "test-org/test-repo#7")
 	require.ErrorContains(t, err, "reviews")
 }
@@ -361,7 +361,7 @@ func TestPREvidenceByPRNumber_RecordsHeadSHA(t *testing.T) {
 	ts := newGraphQLTestServer(t, fmt.Sprintf(`{"data":{"repository":{"pullRequest":%s}}}`,
 		withHeadSHA(prJSON(connectionJSON([]string{commitNodeJSON("sha1")}, ""), connectionJSON(nil, "")))))
 
-	evidence, err := newPaginationConfig(ts).PREvidenceByPRNumber(1)
+	evidence, err := newPaginationConfig(ts).PREvidenceByPRNumber(context.Background(), 1)
 	require.NoError(t, err)
 	require.Equal(t, "head-sha", evidence.HeadSHA)
 }
@@ -386,7 +386,7 @@ func TestReviewQueriesAskForEveryStateButPending(t *testing.T) {
 		),
 		reviewsPageResponse([]string{reviewNodeJSON("grace")}, ""),
 	)
-	_, err := newPaginationConfig(byNumber).PREvidenceByPRNumber(1)
+	_, err := newPaginationConfig(byNumber).PREvidenceByPRNumber(context.Background(), 1)
 	require.NoError(t, err)
 
 	forCommit := newGraphQLTestServer(t,
@@ -442,7 +442,7 @@ func TestPREvidenceByPRNumber_RecordsACommitSignedByAnApp(t *testing.T) {
 		signersResponse(signedBy{sha: "sha1"}),
 	)
 
-	evidence, err := newPaginationConfig(ts).PREvidenceByPRNumber(1)
+	evidence, err := newPaginationConfig(ts).PREvidenceByPRNumber(context.Background(), 1)
 	require.NoError(t, err)
 	require.Len(t, evidence.Commits, 1)
 	c := evidence.Commits[0]
@@ -460,7 +460,7 @@ func TestPREvidenceByPRNumber_RecordsWhoSignedEachCommit(t *testing.T) {
 		signersResponse(signedBy{"sha1", "tooky"}, signedBy{sha: "sha2"}),
 	)
 
-	evidence, err := newPaginationConfig(ts).PREvidenceByPRNumber(1)
+	evidence, err := newPaginationConfig(ts).PREvidenceByPRNumber(context.Background(), 1)
 	require.NoError(t, err)
 	require.Len(t, evidence.Commits, 2)
 	require.Equal(t, "tooky", evidence.Commits[0].SignerUsername)
@@ -498,7 +498,7 @@ func TestCommitQueriesDoNotAskForTheSigner(t *testing.T) {
 		byPRNumberResponse(connectionJSON([]string{commitNodeJSON("sha1")}, "c1"), connectionJSON(nil, "")),
 		commitsPageResponse([]string{commitNodeJSON("sha2")}, ""),
 	)
-	_, err := newPaginationConfig(ts).PREvidenceByPRNumber(1)
+	_, err := newPaginationConfig(ts).PREvidenceByPRNumber(context.Background(), 1)
 	require.NoError(t, err)
 	require.Len(t, ts.bodies, 2)
 	for _, body := range ts.bodies {
@@ -513,7 +513,7 @@ func TestPREvidenceByPRNumber_FailsWhenTheSignerLookupNeverReturnsData(t *testin
 		noData, noData, noData, noData,
 	)
 
-	_, err := newPaginationConfig(ts).PREvidenceByPRNumber(1)
+	_, err := newPaginationConfig(ts).PREvidenceByPRNumber(context.Background(), 1)
 	require.ErrorContains(t, err, "Something went wrong")
 	require.Len(t, ts.bodies, 5)
 }
@@ -525,7 +525,7 @@ func TestPREvidenceByPRNumber_RetriesTheSignerLookup(t *testing.T) {
 		signersResponse(signedBy{"sha1", "tooky"}),
 	)
 
-	evidence, err := newPaginationConfig(ts).PREvidenceByPRNumber(1)
+	evidence, err := newPaginationConfig(ts).PREvidenceByPRNumber(context.Background(), 1)
 	require.NoError(t, err)
 	require.Equal(t, "tooky", evidence.Commits[0].SignerUsername)
 }
@@ -537,7 +537,7 @@ func TestPREvidenceByPRNumber_DoesNotRetryASignerFieldError(t *testing.T) {
 		signersResponse(signedBy{sha: "sha1"}),
 	)
 
-	_, err := newPaginationConfig(ts).PREvidenceByPRNumber(1)
+	_, err := newPaginationConfig(ts).PREvidenceByPRNumber(context.Background(), 1)
 	require.NoError(t, err)
 	require.Len(t, ts.bodies, 2)
 }
@@ -558,7 +558,7 @@ func TestPREvidenceByPRNumber_LooksUpSignersInBatchesOf100(t *testing.T) {
 		signersResponse(signedBy{"sha100", "grace"}),
 	)
 
-	evidence, err := newPaginationConfig(ts).PREvidenceByPRNumber(1)
+	evidence, err := newPaginationConfig(ts).PREvidenceByPRNumber(context.Background(), 1)
 	require.NoError(t, err)
 	require.Len(t, ts.bodies, 3)
 	require.NotContains(t, ts.bodies[1], `"node-sha100"`)
@@ -594,7 +594,7 @@ func TestPREvidenceByPRNumber_ToleratesANullSignerNode(t *testing.T) {
 		`{"data":{"nodes":[null]},"errors":[{"type":"NOT_FOUND","path":["nodes",0],"message":"Not Found"}]}`,
 	)
 
-	evidence, err := newPaginationConfig(ts).PREvidenceByPRNumber(1)
+	evidence, err := newPaginationConfig(ts).PREvidenceByPRNumber(context.Background(), 1)
 	require.NoError(t, err)
 	require.Equal(t, "", evidence.Commits[0].SignerUsername)
 	require.Len(t, ts.bodies, 2)
@@ -607,7 +607,7 @@ func TestPREvidence_KeepsGitHubsReasonForAMissingRepository(t *testing.T) {
 	reply := `{"data":{"repository":null},"errors":[{"type":"FORBIDDEN","path":["repository"],"message":"` + saml + `"}]}`
 	for name, run := range map[string]func(*GithubConfig) error{
 		"PREvidenceByPRNumber": func(c *GithubConfig) error {
-			_, err := c.PREvidenceByPRNumber(1)
+			_, err := c.PREvidenceByPRNumber(context.Background(), 1)
 			return err
 		},
 		"PREvidenceForCommitV2": func(c *GithubConfig) error {

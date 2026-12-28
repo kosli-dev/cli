@@ -658,7 +658,7 @@ func (o *attestInTotoOptions) recordProvenance(ctx context.Context, args []strin
 		Fingerprint:   o.fingerprint,
 		Filename:      firstNonEmpty(provenance.Filename, argOrEmpty(args), o.fingerprint),
 		GitCommit:     provenance.Commit,
-		GitCommitInfo: o.commitInfo(provenance),
+		GitCommitInfo: o.commitInfo(ctx, provenance),
 		BuildUrl:      buildURL,
 		CommitUrl:     commitURL,
 		RepoUrl:       provenance.Repository.URL,
@@ -700,9 +700,9 @@ func (o *attestInTotoOptions) recordProvenance(ctx context.Context, args []strin
 // nil, leaving the commit recorded by its SHA alone: POST /artifacts refuses
 // commit info that lacks the message, author, timestamp or branch, although
 // the API's schema marks them optional.
-func (o *attestInTotoOptions) commitInfo(provenance *intoto.Provenance) *gitview.BasicCommitInfo {
+func (o *attestInTotoOptions) commitInfo(ctx context.Context, provenance *intoto.Provenance) *gitview.BasicCommitInfo {
 	if finder := o.commitFinder(provenance.Repository); finder != nil {
-		commit, err := finder.CommitBySHA(provenance.Repository.Name, provenance.Commit)
+		commit, err := finder.CommitBySHA(ctx, provenance.Repository.Name, provenance.Commit)
 		if err == nil {
 			return &gitview.BasicCommitInfo{
 				Sha1:      commit.SHA,

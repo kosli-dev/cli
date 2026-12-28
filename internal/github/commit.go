@@ -17,12 +17,11 @@ type CommitFinder struct {
 }
 
 // CommitBySHA returns the commit with sha in repository, named owner/name.
-func (f CommitFinder) CommitBySHA(repository, sha string) (*types.Commit, error) {
+func (f CommitFinder) CommitBySHA(ctx context.Context, repository, sha string) (*types.Commit, error) {
 	owner, name, ok := strings.Cut(repository, "/")
 	if !ok || owner == "" || name == "" {
 		return nil, fmt.Errorf("GitHub repository %q is not in the form owner/name", repository)
 	}
-	ctx := context.Background()
 	client, err := NewGithubClientFromToken(ctx, f.Token, f.BaseURL, f.Debug)
 	if err != nil {
 		return nil, err

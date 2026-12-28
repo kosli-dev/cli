@@ -64,7 +64,7 @@ func (f *FakeGitHubClient) PREvidenceForCommitHybrid(ctx context.Context, commit
 	prNumbers := f.PRNumbersByCommit[commit]
 	result := []*types.PREvidence{}
 	for _, n := range prNumbers {
-		evidence, err := f.PREvidenceByPRNumber(n)
+		evidence, err := f.PREvidenceByPRNumber(ctx, n)
 		if err != nil {
 			return nil, err
 		}
@@ -78,7 +78,7 @@ func (f *FakeGitHubClient) PREvidenceForCommitHybrid(ctx context.Context, commit
 // PREvidenceByPRNumber mirrors the GraphQL API: returns an error for PR numbers
 // not present in PRsByNumber (matching the real GitHub behaviour of returning
 // an error for non-existent pull requests).
-func (f *FakeGitHubClient) PREvidenceByPRNumber(prNumber int) (*types.PREvidence, error) {
+func (f *FakeGitHubClient) PREvidenceByPRNumber(ctx context.Context, prNumber int) (*types.PREvidence, error) {
 	if f.Err != nil {
 		return nil, f.Err
 	}

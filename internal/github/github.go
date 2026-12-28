@@ -245,14 +245,14 @@ func (c *GithubConfig) PREvidenceForCommitHybrid(ctx context.Context, commit str
 	}
 
 	// V2 returned nothing — fall back to REST discovery.
-	restPRs, err := c.PullRequestsForCommit(commit)
+	restPRs, err := c.PullRequestsForCommit(ctx, commit)
 	if err != nil {
 		return nil, err
 	}
 
 	result := []*types.PREvidence{}
 	for _, pr := range restPRs {
-		evidence, err := c.PREvidenceByPRNumber(pr.GetNumber())
+		evidence, err := c.PREvidenceByPRNumber(ctx, pr.GetNumber())
 		if err != nil {
 			return nil, err
 		}
@@ -514,9 +514,7 @@ func nonNull[T any](items []*T, list, owner string) ([]T, error) {
 
 // PREvidenceByPRNumber fetches full PR evidence for a single PR number via
 // GraphQL. Returns an error when the PR does not exist.
-func (c *GithubConfig) PREvidenceByPRNumber(prNumber int) (*types.PREvidence, error) {
-	ctx := context.Background()
-
+func (c *GithubConfig) PREvidenceByPRNumber(ctx context.Context, prNumber int) (*types.PREvidence, error) {
 	client, err := c.newGraphQLClient(ctx)
 	if err != nil {
 		return nil, err
@@ -725,12 +723,12 @@ func (v GitObjectID) MarshalGQL(w io.Writer) {
 
 func (c *GithubConfig) PREvidenceForCommitV1(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
-	prs, err := c.PullRequestsForCommit(commit)
+	prs, err := c.PullRequestsForCommit(ctx, commit)
 	if err != nil {
 		return pullRequestsEvidence, err
 	}
 	for _, pr := range prs {
-		evidence, err := c.newPRGithubEvidence(pr)
+		evidence, err := c.newPRGithubEvidence(ctx, pr)
 		if err != nil {
 			return pullRequestsEvidence, err
 		}
@@ -740,8 +738,7 @@ func (c *GithubConfig) PREvidenceForCommitV1(ctx context.Context, commit string)
 }
 
 // PullRequestsForCommit returns a list of pull requests for a specific commit
-func (c *GithubConfig) PullRequestsForCommit(commit string) ([]*gh.PullRequest, error) {
-	ctx := context.Background()
+func (c *GithubConfig) PullRequestsForCommit(ctx context.Context, commit string) ([]*gh.PullRequest, error) {
 	client, err := NewGithubClientFromToken(ctx, c.Token, c.BaseURL, c.Debug)
 	if err != nil {
 		return []*gh.PullRequest{}, err
@@ -778,9 +775,8 @@ func (c *GithubConfig) listPullRequestsForCommit(ctx context.Context, client *gh
 }
 
 // GetPullRequestApprovers returns a list of approvers for a given pull request
-func (c *GithubConfig) GetPullRequestApprovers(number int) ([]string, error) {
+func (c *GithubConfig) GetPullRequestApprovers(ctx context.Context, number int) ([]string, error) {
 	approvers := []string{}
-	ctx := context.Background()
 	client, err := NewGithubClientFromToken(ctx, c.Token, c.BaseURL, c.Debug)
 	if err != nil {
 		return approvers, err
@@ -827,13 +823,13 @@ func (c *GithubConfig) listApprovers(ctx context.Context, client *gh.Client,
 	return nil, fmt.Errorf("aborting after %d pages of reviews for pull request %d", maxPages, number)
 }
 
-func (c *GithubConfig) newPRGithubEvidence(pr *gh.PullRequest) (*types.PREvidence, error) {
+func (c *GithubConfig) newPRGithubEvidence(ctx context.Context, pr *gh.PullRequest) (*types.PREvidence, error) {
 	evidence := &types.PREvidence{
 		URL:         pr.GetHTMLURL(),
 		MergeCommit: pr.GetMergeCommitSHA(),
 		State:       pr.GetState(),
 	}
-	approvers, err := c.GetPullRequestApprovers(pr.GetNumber())
+	approvers, err := c.GetPullRequestApprovers(ctx, pr.GetNumber())
 	if err != nil {
 		return evidence, err
 	}

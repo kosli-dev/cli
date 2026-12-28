@@ -106,7 +106,7 @@ type Commit struct {
 type CommitFinder interface {
 	// CommitBySHA returns the commit with sha in the repository named by its
 	// path on the host, such as acme/widget.
-	CommitBySHA(repository, sha string) (*Commit, error)
+	CommitBySHA(ctx context.Context, repository, sha string) (*Commit, error)
 }
 
 type PRRetriever interface {
