@@ -115,9 +115,8 @@ func (a githubAttestation) identity() string {
 // of other kinds. When it holds none of kind it returns them all, so that a
 // caller can say what GitHub holds instead. One whose bundle cannot be
 // downloaded or does not parse is returned Unreadable.
-func (g GitHubRepository) Attestations(kind PredicateKind, digest string) ([]*Attestation, error) {
+func (g GitHubRepository) Attestations(ctx context.Context, kind PredicateKind, digest string) ([]*Attestation, error) {
 	digest = normaliseDigest(digest)
-	ctx := context.Background()
 	client, err := ghUtils.NewGithubClientFromToken(ctx, g.Token, g.BaseURL, g.Debug)
 	if err != nil {
 		return nil, err
@@ -176,6 +175,10 @@ func (g GitHubRepository) Attestations(kind PredicateKind, digest string) ([]*At
 		default:
 			missing[i] = errors.New("GitHub lists neither a bundle nor a URL to download one from")
 		}
+	}
+	// A download that was cancelled is not a bundle that cannot be read.
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	attestations := parseEach(bundles)

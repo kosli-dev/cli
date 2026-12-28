@@ -2,6 +2,7 @@ package intoto
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -344,7 +345,7 @@ func jsonlFile(t *testing.T, names ...string) string {
 
 func TestFind(t *testing.T) {
 	find := func(t *testing.T, policy Policy, kind PredicateKind, name string) (*Found, error) {
-		return Find(BundleFile{Path: filepath.Join("testdata", name)}, kind, artifactDigest, NewVerifier(policy, fixtureTrust(t)))
+		return Find(context.Background(), BundleFile{Path: filepath.Join("testdata", name)}, kind, artifactDigest, NewVerifier(policy, fixtureTrust(t)))
 	}
 
 	t.Run("finds the attestation of the kind asked for among several", func(t *testing.T) {
@@ -386,14 +387,14 @@ func TestFind(t *testing.T) {
 	t.Run("refuses the file when a candidate fails verification, though another verifies", func(t *testing.T) {
 		path := jsonlFile(t, "github-provenance.sigstore.json", "tampered-provenance.sigstore.json")
 
-		_, err := Find(BundleFile{Path: path}, KindProvenance, artifactDigest, NewVerifier(pinnedSigner, fixtureTrust(t)))
+		_, err := Find(context.Background(), BundleFile{Path: path}, KindProvenance, artifactDigest, NewVerifier(pinnedSigner, fixtureTrust(t)))
 		require.ErrorIs(t, err, ErrFailedVerification)
 		require.ErrorContains(t, err, "attestation 2 failed verification: ")
 	})
 
 	t.Run("refuses the file when another run made a candidate and the policy is tied to a run, though this run made one too", func(t *testing.T) {
 		source := BundleFile{Path: jsonlFile(t, "github-provenance.sigstore.json", "branch-provenance.sigstore.json")}
-		_, err := Find(source, KindProvenance, artifactDigest, NewVerifier(ownRunSigner, fixtureTrust(t)))
+		_, err := Find(context.Background(), source, KindProvenance, artifactDigest, NewVerifier(ownRunSigner, fixtureTrust(t)))
 		require.ErrorIs(t, err, ErrOtherRun)
 		require.ErrorContains(t, err, "attestation 2 was made by another run: ")
 	})
@@ -401,7 +402,7 @@ func TestFind(t *testing.T) {
 	t.Run("names every candidate that failed verification", func(t *testing.T) {
 		path := jsonlFile(t, "wrong-signer-provenance.sigstore.json", "tampered-provenance.sigstore.json")
 
-		_, err := Find(BundleFile{Path: path}, KindProvenance, artifactDigest, NewVerifier(pinnedSigner, fixtureTrust(t)))
+		_, err := Find(context.Background(), BundleFile{Path: path}, KindProvenance, artifactDigest, NewVerifier(pinnedSigner, fixtureTrust(t)))
 		require.ErrorIs(t, err, ErrFailedVerification)
 		require.ErrorContains(t, err, ": 2 attestations could not be accepted: attestation 1 failed verification: ")
 		require.ErrorContains(t, err, "; attestation 2 failed verification: ")
@@ -410,7 +411,7 @@ func TestFind(t *testing.T) {
 	t.Run("records nothing when a candidate cannot be verified, and says why rather than calling it a bad signature", func(t *testing.T) {
 		path := jsonlFile(t, "key-signed-provenance.dsse.json", "github-provenance.sigstore.json")
 
-		_, err := Find(BundleFile{Path: path}, KindProvenance, artifactDigest, NewVerifier(pinnedSigner, fixtureTrust(t)))
+		_, err := Find(context.Background(), BundleFile{Path: path}, KindProvenance, artifactDigest, NewVerifier(pinnedSigner, fixtureTrust(t)))
 		require.ErrorIs(t, err, ErrCannotVerify)
 		require.NotErrorIs(t, err, ErrFailedVerification)
 		require.ErrorContains(t, err, ": attestation 1 could not be verified: a DSSE envelope carries no certificate")
@@ -419,7 +420,7 @@ func TestFind(t *testing.T) {
 	t.Run("reports a merely unsigned alternative without failing", func(t *testing.T) {
 		path := jsonlFile(t, "github-provenance.sigstore.json", filepath.Join("statements", "github-provenance.json"))
 
-		found, err := Find(BundleFile{Path: path}, KindProvenance, artifactDigest, NewVerifier(pinnedSigner, fixtureTrust(t)))
+		found, err := Find(context.Background(), BundleFile{Path: path}, KindProvenance, artifactDigest, NewVerifier(pinnedSigner, fixtureTrust(t)))
 		require.NoError(t, err)
 		require.Equal(t, 1, found.Position)
 		require.Len(t, found.Rejected, 1)
@@ -450,7 +451,7 @@ func (s sharedStore) Selection() Selection {
 func TestFindBySourceSelection(t *testing.T) {
 	find := func(t *testing.T, policy Policy, preferredRun string, names ...string) (*Found, error) {
 		source := sharedStore{BundleFile: BundleFile{Path: jsonlFile(t, names...)}, preferredRun: preferredRun}
-		return Find(source, KindProvenance, artifactDigest, NewVerifier(policy, fixtureTrust(t)))
+		return Find(context.Background(), source, KindProvenance, artifactDigest, NewVerifier(policy, fixtureTrust(t)))
 	}
 
 	t.Run("passes over an attestation by another signer when one verifies, and reports it", func(t *testing.T) {
@@ -505,7 +506,7 @@ func TestFindBySourceSelection(t *testing.T) {
 		require.NoError(t, os.WriteFile(path, append(bytes.Join(lines, []byte("\n")), '\n'), 0o600))
 
 		source := sharedStore{BundleFile: BundleFile{Path: path}, preferredRun: fixtureRerunURI}
-		found, err := Find(source, KindProvenance, artifactDigest, NewVerifier(pinnedSigner, FixedTrustRoots(trustedRoot)))
+		found, err := Find(context.Background(), source, KindProvenance, artifactDigest, NewVerifier(pinnedSigner, FixedTrustRoots(trustedRoot)))
 		require.NoError(t, err)
 		require.Equal(t, 1, found.Position)
 		require.Equal(t, fixtureRunURI, found.Evidence.RunInvocationURI)

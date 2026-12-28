@@ -574,7 +574,7 @@ func (o *attestInTotoOptions) run(ctx context.Context, args []string) error {
 	}
 
 	source := o.attestationSource()
-	found, err := intoto.Find(source, o.kind, o.fingerprint, intoto.NewVerifier(o.policy, intotoTrustRoots()))
+	found, err := intoto.Find(ctx, source, o.kind, o.fingerprint, intoto.NewVerifier(o.policy, intotoTrustRoots()))
 	if errors.Is(err, intoto.ErrOtherRun) {
 		// Only the default signer is tied to a run.
 		return fmt.Errorf("%w. No signer is pinned, and the default only accepts an attestation made by the run this command is part of (%s). To record one made by another run, pin its signer: pass --certificate-identity or --certificate-identity-regexp with --certificate-oidc-issuer, or --key", err, o.policy.RunInvocationURI)
