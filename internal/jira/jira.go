@@ -90,7 +90,8 @@ func (jc *JiraConfig) NewJiraClient() (*jira.Client, error) {
 //
 // Callers stop on an error, so a lookup returns one only when it was cancelled, or Jira
 // answered with a status other than 404 or a 2xx whose body its client could not decode.
-// Everything else is reported through LookupStatus and LookupReason.
+// Everything else is reported through LookupStatus and LookupReason. A cancelled lookup
+// established nothing, so it returns no JiraIssueInfo with its error.
 func (jc *JiraConfig) GetJiraIssueInfo(ctx context.Context, issueID string, issueFields string, log *logger.Logger) (*JiraIssueInfo, error) {
 	issueUrl, err := url.Parse(jc.BaseURL)
 	if err != nil {
