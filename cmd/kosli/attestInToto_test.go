@@ -1132,4 +1132,6 @@ func TestAttestInTotoCommitLookupUsesTheGivenContext(t *testing.T) {
 
 	require.Nil(t, info)
 	require.Zero(t, requests.Load())
+	require.Contains(t, output.String(), "could not look up commit "+intotoCommit)
+	require.Contains(t, output.String(), "context canceled")
 }
