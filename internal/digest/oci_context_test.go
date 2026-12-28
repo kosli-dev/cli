@@ -5,11 +5,31 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+// endsOnCancel is an answer that ends cleanly, though cut short, when the lookup
+// is cancelled.
+type endsOnCancel struct{ cancel func() }
+
+func (e endsOnCancel) Read([]byte) (int, error) {
+	e.cancel()
+	return 0, io.EOF
+}
+
+func TestManifestDigestRefusesAManifestThatEndedWithTheCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cutShort := io.MultiReader(strings.NewReader("{"), endsOnCancel{cancel})
+
+	fingerprint, err := manifestDigest(ctx, cutShort)
+
+	require.ErrorIs(t, err, context.Canceled)
+	require.Empty(t, fingerprint)
+}
 
 func TestOciSha256CancelledDuringAnyRequestEndsThere(t *testing.T) {
 	// The HEAD names no digest, so that the lookup goes on to read the manifest.
