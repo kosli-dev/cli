@@ -95,7 +95,8 @@ func addListFlags(cmd *cobra.Command, o *listOptions, customPageLimit ...int) {
 }
 
 // addAttestationFlags adds the flags every attestation shares, and has cmd check
-// them and its arguments before it runs its own PreRunE.
+// them and its arguments before it runs its own PreRunE. Set cmd.PreRunE before
+// the call: assigning it afterwards drops the shared checks.
 func addAttestationFlags(cmd *cobra.Command, o *CommonAttestationOptions, payload *CommonAttestationPayload, ci string) {
 	o.flags = cmd.Flags()
 	commitFlagDesc := attestationCommitFlag
