@@ -12,11 +12,12 @@ import (
 
 // runGitHubContractTests exercises the types.PRRetriever contract against any
 // implementation. commitWithPR must be a commit SHA that has at least one
-// associated pull request.
+// associated pull request. commitUnknown must be a validly-formatted SHA that
+// does not exist in the repository.
 //
 // Any implementation that passes this suite is a valid stand-in for the real
 // GitHub API as far as this codebase is concerned.
-func runGitHubContractTests(t *testing.T, provider types.PRRetriever, commitWithPR string) {
+func runGitHubContractTests(t *testing.T, provider types.PRRetriever, commitWithPR, commitUnknown string) {
 	t.Helper()
 
 	t.Run("returns PRs for commit with PRs", func(t *testing.T) {
@@ -26,6 +27,11 @@ func runGitHubContractTests(t *testing.T, provider types.PRRetriever, commitWith
 		require.NotEmpty(t, prs[0].URL, "URL should be present")
 		require.NotEmpty(t, prs[0].State, "State should be present")
 		require.NotEmpty(t, prs[0].MergeCommit, "MergeCommit should be present")
+	})
+
+	t.Run("returns error for unknown commit", func(t *testing.T) {
+		_, err := provider.PREvidenceForCommit(context.Background(), commitUnknown)
+		require.Error(t, err)
 	})
 
 	t.Run("ProviderAndLabel returns github and pull request", func(t *testing.T) {
@@ -75,7 +81,7 @@ func TestGitHubContract_Fake(t *testing.T) {
 		},
 	}
 
-	runGitHubContractTests(t, client, commitWithPR)
+	runGitHubContractTests(t, client, commitWithPR, "0000000000000000000000000000000000000000")
 
 	// Error injection is a fake-specific mechanism with no real-API equivalent.
 	// These tests verify the fake itself, not the contract.
@@ -86,8 +92,10 @@ func TestGitHubContract_Fake(t *testing.T) {
 		require.Error(t, err)
 	})
 
-	// PRsByCommit is not seeded for this commit, so the fake falls back through PRNumbersByCommit + PRsByNumber.
+	// PRsByCommit is not seeded for this commit, so the fake falls back through
+	// PRNumbersByCommit + PRsByNumber.
 	commitFallback := "fallback-commit"
+	commitWithNoPR := "commit-with-no-prs"
 	prNumber := testHelpers.GithubPRNumber()
 	fallbackPR := &types.PREvidence{
 		URL:         "https://github.com/kosli-dev/cli/pull/6",
@@ -97,6 +105,7 @@ func TestGitHubContract_Fake(t *testing.T) {
 	fallbackClient := &FakeGitHubClient{
 		PRNumbersByCommit: map[string][]int{
 			commitFallback: {prNumber},
+			commitWithNoPR: {},
 		},
 		PRsByNumber: map[int]*types.PREvidence{
 			prNumber: fallbackPR,
@@ -110,9 +119,10 @@ func TestGitHubContract_Fake(t *testing.T) {
 		require.Equal(t, fallbackPR.URL, prs[0].URL)
 	})
 
-	t.Run("returns empty when commit has no PRs in either path", func(t *testing.T) {
-		prs, err := fallbackClient.PREvidenceForCommit(context.Background(), "commit-with-no-prs")
+	t.Run("returns empty when a known commit has no PRs", func(t *testing.T) {
+		prs, err := fallbackClient.PREvidenceForCommit(context.Background(), commitWithNoPR)
 		require.NoError(t, err)
+		require.NotNil(t, prs, "must be an empty slice, not nil")
 		require.Empty(t, prs)
 	})
 }
@@ -128,7 +138,9 @@ func TestGitHubContract_RealGitHub(t *testing.T) {
 		false,
 	)
 
-	runGitHubContractTests(t, config, testHelpers.GithubCommitWithPR())
+	// A validly-formatted SHA that does not exist in kosli-dev/cli.
+	commitUnknown := "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+	runGitHubContractTests(t, config, testHelpers.GithubCommitWithPR(), commitUnknown)
 }
 
 // The GraphQL and REST lookups behind PREvidenceForCommit treat an unknown

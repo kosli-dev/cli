@@ -34,16 +34,22 @@ func (f *FakeGitHubClient) ProviderAndLabel() (string, string) {
 
 // PREvidenceForCommit returns the evidence in PRsByCommit, or, when there is
 // none, looks up the numbers in PRNumbersByCommit as the real client falls back
-// to REST. It returns empty (no error) when the commit is in neither map.
+// to REST. A commit in neither map is unknown and gives an error, as GitHub's
+// REST API does; seed one without pull requests with an empty list.
 func (f *FakeGitHubClient) PREvidenceForCommit(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	if f.Err != nil {
 		return nil, f.Err
 	}
-	if prs := f.PRsByCommit[commit]; len(prs) > 0 {
+	prs, hasEvidence := f.PRsByCommit[commit]
+	if len(prs) > 0 {
 		return prs, nil
 	}
+	prNumbers, hasNumbers := f.PRNumbersByCommit[commit]
+	if !hasEvidence && !hasNumbers {
+		return nil, fmt.Errorf("commit not found: %s", commit)
+	}
 	result := []*types.PREvidence{}
-	for _, n := range f.PRNumbersByCommit[commit] {
+	for _, n := range prNumbers {
 		evidence, err := f.PREvidenceByPRNumber(ctx, n)
 		if err != nil {
 			return nil, err
