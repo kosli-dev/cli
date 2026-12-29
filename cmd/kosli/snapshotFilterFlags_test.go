@@ -65,3 +65,34 @@ func snapshotExcludeRegexFlags(t *testing.T) []string {
 	}
 	return found
 }
+
+func TestSnapshotECSServiceFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		args    string
+		wantErr string
+	}{
+		{name: "services by name and by pattern", args: "--services a --services-regex b"},
+		{name: "excluded services by name and by pattern", args: "--exclude-services a --exclude-services-regex b"},
+		{name: "the deprecated service name with services", args: "--service-name a --services b", wantErr: "only one of --service-name, --services is allowed"},
+		{name: "the deprecated service name with a pattern", args: "--service-name a --services-regex b", wantErr: "only one of --service-name, --services-regex is allowed"},
+		{name: "the deprecated service name with excluded services", args: "--service-name a --exclude-services b", wantErr: "only one of --service-name, --exclude-services is allowed"},
+		{name: "the deprecated service name with an excluded pattern", args: "--service-name a --exclude-services-regex b", wantErr: "only one of --service-name, --exclude-services-regex is allowed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, err := newRootCmd(io.Discard, io.Discard, nil)
+			require.NoError(t, err)
+			global.Org, global.ApiToken = "acme", "test-token"
+			ecs, _, err := root.Find([]string{"snapshot", "ecs"})
+			require.NoError(t, err)
+			require.NoError(t, ecs.ParseFlags(strings.Fields(tc.args)))
+
+			err = ecs.PreRunE(ecs, []string{"env"})
+			if tc.wantErr != "" {
+				require.EqualError(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}

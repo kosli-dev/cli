@@ -99,39 +99,21 @@ func newSnapshotLambdaCmd(out io.Writer) *cobra.Command {
 				return errorBeforePrintingUsageUnlessLogin(cmd, err)
 			}
 
-			err = MuXRequiredFlags(cmd, []string{"function-name", "function-names", "exclude"}, false)
-			if err != nil {
-				return err
-			}
-
-			err = MuXRequiredFlags(cmd, []string{"function-names-regex", "exclude"}, false)
-			if err != nil {
-				return err
-			}
-
-			err = MuXRequiredFlags(cmd, []string{"function-name", "function-names", "exclude-regex"}, false)
-			if err != nil {
-				return err
-			}
-
-			err = MuXRequiredFlags(cmd, []string{"function-names-regex", "exclude-regex"}, false)
-			if err != nil {
-				return err
-			}
-
-			return o.filter.Validate()
+			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.run(cmd.Context(), args)
 		},
 	}
 
-	cmd.Flags().StringSliceVar(&o.filter.IncludeNames, "function-name", []string{}, functionNameFlag)
-	cmd.Flags().StringSliceVar(&o.filter.IncludeNames, "function-names", []string{}, functionNamesFlag)
-	cmd.Flags().StringSliceVar(&o.filter.IncludeNamesRegex, "function-names-regex", []string{}, functionNamesRegexFlag)
+	addResourceFilterFlags(cmd, o.filter, resourceFilterFlags{
+		include:      filterFlag{name: "function-names", usage: functionNamesFlag},
+		oldInclude:   filterFlag{name: "function-name", usage: functionNameFlag},
+		includeRegex: filterFlag{name: "function-names-regex", usage: functionNamesRegexFlag},
+		exclude:      filterFlag{name: "exclude", usage: excludeFlag},
+		excludeRegex: filterFlag{name: "exclude-regex", usage: excludeRegexFlag},
+	})
 	cmd.Flags().StringVar(&o.functionVersion, "function-version", "", functionVersionFlag)
-	cmd.Flags().StringSliceVar(&o.filter.ExcludeNames, "exclude", []string{}, excludeFlag)
-	cmd.Flags().StringSliceVar(&o.filter.ExcludeNamesRegex, "exclude-regex", []string{}, excludeRegexFlag)
 	addAWSAuthFlags(cmd, o.awsStaticCreds)
 	addGenericFlag(cmd, &o.generic)
 	addDryRunFlag(cmd)

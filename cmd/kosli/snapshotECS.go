@@ -120,67 +120,31 @@ func newSnapshotECSCmd(out io.Writer) *cobra.Command {
 				return errorBeforePrintingUsageUnlessLogin(cmd, err)
 			}
 
-			err = MuXRequiredFlags(cmd, []string{"cluster", "clusters", "exclude"}, false)
-			if err != nil {
-				return err
+			for _, name := range []string{"services", "services-regex", "exclude-services", "exclude-services-regex"} {
+				if err := MuXRequiredFlags(cmd, []string{"service-name", name}, false); err != nil {
+					return err
+				}
 			}
-			err = MuXRequiredFlags(cmd, []string{"clusters-regex", "exclude"}, false)
-			if err != nil {
-				return err
-			}
-			err = MuXRequiredFlags(cmd, []string{"cluster", "clusters", "exclude-regex"}, false)
-			if err != nil {
-				return err
-			}
-			err = MuXRequiredFlags(cmd, []string{"clusters-regex", "exclude-regex"}, false)
-			if err != nil {
-				return err
-			}
-			// service filtering flags
-			// Include flags vs exclude flags mutual exclusion
-			err = MuXRequiredFlags(cmd, []string{"services", "exclude-services"}, false)
-			if err != nil {
-				return err
-			}
-			err = MuXRequiredFlags(cmd, []string{"services", "exclude-services-regex"}, false)
-			if err != nil {
-				return err
-			}
-			err = MuXRequiredFlags(cmd, []string{"services-regex", "exclude-services"}, false)
-			if err != nil {
-				return err
-			}
-			err = MuXRequiredFlags(cmd, []string{"services-regex", "exclude-services-regex"}, false)
-			if err != nil {
-				return err
-			}
-
-			// Deprecated flag vs new flags mutual exclusion
-			err = MuXRequiredFlags(cmd, []string{"service-name", "services", "services-regex", "exclude-services", "exclude-services-regex"}, false)
-			if err != nil {
-				return err
-			}
-			if err := o.clustersFilter.Validate(); err != nil {
-				return err
-			}
-			return o.serviceFilter.Validate()
+			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.run(cmd.Context(), args)
 		},
 	}
 
-	cmd.Flags().StringSliceVar(&o.clustersFilter.IncludeNames, "clusters", []string{}, ecsClustersFlag)
-	cmd.Flags().StringSliceVar(&o.clustersFilter.IncludeNamesRegex, "clusters-regex", []string{}, ecsClustersRegexFlag)
-	cmd.Flags().StringSliceVar(&o.clustersFilter.ExcludeNames, "exclude", []string{}, ecsExcludeClustersFlag)
-	cmd.Flags().StringSliceVar(&o.clustersFilter.ExcludeNamesRegex, "exclude-regex", []string{}, ecsExcludeClustersRegexFlag)
-
-	cmd.Flags().StringSliceVar(&o.serviceFilter.IncludeNames, "services", []string{}, ecsServicesFlag)
-	cmd.Flags().StringSliceVar(&o.serviceFilter.IncludeNamesRegex, "services-regex", []string{}, ecsServicesRegexFlag)
-	cmd.Flags().StringSliceVar(&o.serviceFilter.ExcludeNames, "exclude-services", []string{}, ecsExcludeServicesFlag)
-	cmd.Flags().StringSliceVar(&o.serviceFilter.ExcludeNamesRegex, "exclude-services-regex", []string{}, ecsExcludeServicesRegexFlag)
-
-	cmd.Flags().StringSliceVarP(&o.clustersFilter.IncludeNames, "cluster", "C", []string{}, ecsClusterFlag)
+	addResourceFilterFlags(cmd, o.clustersFilter, resourceFilterFlags{
+		include:      filterFlag{name: "clusters", usage: ecsClustersFlag},
+		oldInclude:   filterFlag{name: "cluster", shorthand: "C", usage: ecsClusterFlag},
+		includeRegex: filterFlag{name: "clusters-regex", usage: ecsClustersRegexFlag},
+		exclude:      filterFlag{name: "exclude", usage: ecsExcludeClustersFlag},
+		excludeRegex: filterFlag{name: "exclude-regex", usage: ecsExcludeClustersRegexFlag},
+	})
+	addResourceFilterFlags(cmd, o.serviceFilter, resourceFilterFlags{
+		include:      filterFlag{name: "services", usage: ecsServicesFlag},
+		includeRegex: filterFlag{name: "services-regex", usage: ecsServicesRegexFlag},
+		exclude:      filterFlag{name: "exclude-services", usage: ecsExcludeServicesFlag},
+		excludeRegex: filterFlag{name: "exclude-services-regex", usage: ecsExcludeServicesRegexFlag},
+	})
 	cmd.Flags().StringVarP(&o.serviceName, "service-name", "s", "", ecsServiceFlag)
 	addAWSAuthFlags(cmd, o.awsStaticCreds)
 	addDryRunFlag(cmd)
