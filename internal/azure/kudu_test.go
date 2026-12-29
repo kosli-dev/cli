@@ -245,7 +245,7 @@ func TestKuduDownloadSendsNoTokenToARedirectOffItsOrigin(t *testing.T) {
 			}))
 			t.Cleanup(elsewhere.Close)
 			standin, creds := standinWithZipApps(t)
-			standin.zipRedirects[standin.host()] = elsewhere.URL + "/api/zip/site/wwwroot/"
+			standin.zipRedirect = elsewhere.URL + "/api/zip/site/wwwroot/"
 			client, err := creds.newAzureClient(standin.srv.Client())
 			require.NoError(t, err)
 			site := siteWithHostNames("myapp", map[string]armappservice.HostType{standin.host(): armappservice.HostTypeRepository})
@@ -282,7 +282,7 @@ func TestKuduClientWithNoTransportRefusesARedirectOffItsOrigin(t *testing.T) {
 
 func TestKuduDownloadFollowsARedirectOnItsOrigin(t *testing.T) {
 	standin, creds := standinWithZipApps(t)
-	standin.zipRedirects[standin.host()] = standin.srv.URL + "/api/zip/site/wwwroot/?moved"
+	standin.zipRedirect = standin.srv.URL + "/api/zip/site/wwwroot/?moved"
 	client, err := creds.newAzureClient(standin.srv.Client())
 	require.NoError(t, err)
 	site := siteWithHostNames("myapp", map[string]armappservice.HostType{standin.host(): armappservice.HostTypeRepository})

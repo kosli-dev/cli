@@ -37,8 +37,8 @@ type azureStandin struct {
 	sites []map[string]any
 	// zips holds the package Kudu serves at each host.
 	zips map[string][]byte
-	// zipRedirects holds where Kudu redirects a package download at each host.
-	zipRedirects map[string]string
+	// zipRedirect, when set, is where Kudu redirects a package download.
+	zipRedirect string
 	// dockerLogs and dockerLogZips hold what Resource Manager answers for each
 	// site's docker log, as text and as an archive.
 	dockerLogs    map[string][]byte
@@ -50,7 +50,7 @@ type azureStandin struct {
 
 func newAzureStandin(t *testing.T) *azureStandin {
 	t.Helper()
-	s := &azureStandin{zips: map[string][]byte{}, zipRedirects: map[string]string{}, dockerLogs: map[string][]byte{}, dockerLogZips: map[string][]byte{}}
+	s := &azureStandin{zips: map[string][]byte{}, dockerLogs: map[string][]byte{}, dockerLogZips: map[string][]byte{}}
 	s.srv = httptest.NewTLSServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.srv.Close)
 	return s
@@ -133,8 +133,8 @@ func (s *azureStandin) serve(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		if location, ok := s.zipRedirects[r.Host]; ok && r.URL.RawQuery == "" {
-			http.Redirect(w, r, location, http.StatusFound)
+		if s.zipRedirect != "" && r.URL.RawQuery == "" {
+			http.Redirect(w, r, s.zipRedirect, http.StatusFound)
 			return
 		}
 		pkg, ok := s.zips[r.Host]
