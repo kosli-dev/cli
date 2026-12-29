@@ -106,11 +106,58 @@ func TestResourceFilterFlagsReportTheCommandsOwnErrorFirst(t *testing.T) {
 	require.ErrorIs(t, err, errOwn)
 }
 
+func TestResourceFilterFlagsWithAnOlderIncludeFlag(t *testing.T) {
+	flags := probeFilterFlags
+	flags.oldInclude = filterFlag{name: "thing", shorthand: "T", usage: "a thing to report"}
+
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		want    []string
+		wantErr string
+	}{
+		{name: "it fills the included names", args: []string{"-T", "a"}, want: []string{"a"}},
+		{name: "the newer flag still does", args: []string{"--things", "a"}, want: []string{"a"}},
+		{name: "it combines with patterns", args: []string{"--thing", "a", "--things-regex", "^b"}, want: []string{"a"}},
+		{
+			name:    "with the newer flag",
+			args:    []string{"--thing", "a", "--things", "b"},
+			wantErr: "only one of --thing, --things is allowed",
+		},
+		{
+			name:    "with exclude",
+			args:    []string{"--thing", "a", "--exclude-things", "b"},
+			wantErr: "only one of --thing, --exclude-things is allowed",
+		},
+		{
+			name:    "with exclude by pattern",
+			args:    []string{"--thing", "a", "--exclude-things-regex", "b"},
+			wantErr: "only one of --thing, --exclude-things-regex is allowed",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			filter := filters.ResourceFilterOptions{}
+			err := preRunFilteredBy(t, flags, &cobra.Command{Use: "probe"}, &filter, tc.args)
+			if tc.wantErr != "" {
+				require.EqualError(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, filter.IncludeNames)
+		})
+	}
+}
+
 // preRunFiltered adds the filter flags to cmd, parses args and returns what the
 // checks before the run say.
 func preRunFiltered(t *testing.T, cmd *cobra.Command, filter *filters.ResourceFilterOptions, args []string) error {
 	t.Helper()
-	addResourceFilterFlags(cmd, filter, probeFilterFlags)
+	return preRunFilteredBy(t, probeFilterFlags, cmd, filter, args)
+}
+
+func preRunFilteredBy(t *testing.T, flags resourceFilterFlags, cmd *cobra.Command, filter *filters.ResourceFilterOptions, args []string) error {
+	t.Helper()
+	addResourceFilterFlags(cmd, filter, flags)
 	require.NoError(t, cmd.ParseFlags(args))
 	return cmd.PreRunE(cmd, cmd.Flags().Args())
 }

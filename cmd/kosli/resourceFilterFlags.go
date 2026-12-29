@@ -17,6 +17,7 @@ type filterFlag struct {
 // resourceFilterFlags names the four flags that fill a ResourceFilterOptions.
 type resourceFilterFlags struct {
 	include      filterFlag
+	oldInclude   filterFlag // optional: an older flag that fills the same names
 	includeRegex filterFlag
 	exclude      filterFlag
 	excludeRegex filterFlag
@@ -28,6 +29,9 @@ type resourceFilterFlags struct {
 func addResourceFilterFlags(cmd *cobra.Command, o *filters.ResourceFilterOptions, flags resourceFilterFlags) {
 	add := func(target *[]string, flag filterFlag) {
 		cmd.Flags().StringSliceVarP(target, flag.name, flag.shorthand, []string{}, flag.usage)
+	}
+	if flags.oldInclude.name != "" {
+		add(&o.IncludeNames, flags.oldInclude)
 	}
 	add(&o.IncludeNames, flags.include)
 	add(&o.IncludeNamesRegex, flags.includeRegex)
@@ -45,13 +49,21 @@ func addResourceFilterFlags(cmd *cobra.Command, o *filters.ResourceFilterOptions
 	}
 }
 
-// check refuses an include flag used with an exclude flag, and invalid patterns.
+// check refuses an include flag used with an exclude flag or with its older name,
+// and invalid patterns.
 // Patterns are checked up front because a filter reports an invalid one only when
 // a listed name reaches it.
 func (flags resourceFilterFlags) check(cmd *cobra.Command, o *filters.ResourceFilterOptions) error {
-	for _, include := range []filterFlag{flags.include, flags.includeRegex} {
-		for _, exclude := range []filterFlag{flags.exclude, flags.excludeRegex} {
-			if err := MuXRequiredFlags(cmd, []string{include.name, exclude.name}, false); err != nil {
+	includes := []string{flags.include.name, flags.includeRegex.name}
+	if flags.oldInclude.name != "" {
+		if err := MuXRequiredFlags(cmd, []string{flags.oldInclude.name, flags.include.name}, false); err != nil {
+			return err
+		}
+		includes = append(includes, flags.oldInclude.name)
+	}
+	for _, include := range includes {
+		for _, exclude := range []string{flags.exclude.name, flags.excludeRegex.name} {
+			if err := MuXRequiredFlags(cmd, []string{include, exclude}, false); err != nil {
 				return err
 			}
 		}

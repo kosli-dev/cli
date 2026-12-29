@@ -53,7 +53,7 @@ func (suite *SnapshotECSTestSuite) TestSnapshotECSCmd() {
 			wantError: true,
 			name:      "snapshot ECS fails if --clusters and --exclude are set",
 			cmd:       fmt.Sprintf(`snapshot ecs %s --clusters sss --exclude sss %s`, suite.envName, suite.defaultKosliArguments),
-			golden:    "Error: only one of --cluster, --clusters, --exclude is allowed\n",
+			golden:    "Error: only one of --clusters, --exclude is allowed\n",
 		},
 		{
 			wantError: true,
@@ -71,7 +71,7 @@ func (suite *SnapshotECSTestSuite) TestSnapshotECSCmd() {
 			wantError: true,
 			name:      "snapshot ECS fails if --clusters and --exclude-regex are set",
 			cmd:       fmt.Sprintf(`snapshot ecs %s --clusters sss --exclude-regex sss %s`, suite.envName, suite.defaultKosliArguments),
-			golden:    "Error: only one of --cluster, --clusters, --exclude-regex is allowed\n",
+			golden:    "Error: only one of --clusters, --exclude-regex is allowed\n",
 		},
 		{
 			wantError: true,
@@ -101,13 +101,13 @@ func (suite *SnapshotECSTestSuite) TestSnapshotECSCmd() {
 			wantError: true,
 			name:      "snapshot ECS fails if --clusters-regex is an invalid regex",
 			cmd:       fmt.Sprintf(`snapshot ecs %s --clusters-regex "[oops" %s`, suite.envName, suite.defaultKosliArguments),
-			golden:    "Error: invalid include name regex pattern [oops: error parsing regexp: missing closing ]: `[oops`\n",
+			golden:    "Error: invalid --clusters-regex pattern '[oops': error parsing regexp: missing closing ]: `[oops`\n",
 		},
 		{
 			wantError: true,
 			name:      "snapshot ECS fails if --exclude-services-regex is an invalid regex",
 			cmd:       fmt.Sprintf(`snapshot ecs %s --exclude-services-regex "[oops" %s`, suite.envName, suite.defaultKosliArguments),
-			golden:    "Error: invalid exclude name regex pattern [oops: error parsing regexp: missing closing ]: `[oops`\n",
+			golden:    "Error: invalid --exclude-services-regex pattern '[oops': error parsing regexp: missing closing ]: `[oops`\n",
 		},
 		{
 			name: "snapshot ECS works if no filtering flags are used",

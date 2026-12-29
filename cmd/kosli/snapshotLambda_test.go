@@ -101,7 +101,7 @@ func (suite *SnapshotLambdaTestSuite) TestSnapshotLambdaCmd() {
 			wantError: true,
 			name:      "snapshot lambda fails when both of --function-name and --function-names are set",
 			cmd:       fmt.Sprintf(`snapshot lambda %s --function-name foo --function-names foo %s`, suite.envName, suite.defaultKosliArguments),
-			golden:    "Flag --function-name has been deprecated, use --function-names instead\nError: only one of --function-name, --function-names, --exclude is allowed\n",
+			golden:    "Flag --function-name has been deprecated, use --function-names instead\nError: only one of --function-name, --function-names is allowed\n",
 		},
 		{
 			wantError: true,
@@ -119,13 +119,13 @@ func (suite *SnapshotLambdaTestSuite) TestSnapshotLambdaCmd() {
 			wantError: true,
 			name:      "snapshot lambda fails if both --function-names and --exclude are set",
 			cmd:       fmt.Sprintf(`snapshot lambda %s %s --function-names %s --exclude function1`, suite.envName, suite.defaultKosliArguments, suite.zipFunctionName),
-			golden:    "Error: only one of --function-name, --function-names, --exclude is allowed\n",
+			golden:    "Error: only one of --function-names, --exclude is allowed\n",
 		},
 		{
 			wantError: true,
 			name:      "snapshot lambda fails if both --function-names and --exclude-regex are set",
 			cmd:       fmt.Sprintf(`snapshot lambda %s %s --function-names %s --exclude-regex function1`, suite.envName, suite.defaultKosliArguments, suite.zipFunctionName),
-			golden:    "Error: only one of --function-name, --function-names, --exclude-regex is allowed\n",
+			golden:    "Error: only one of --function-names, --exclude-regex is allowed\n",
 		},
 		{
 			name:        "snapshot lambda works if both --exclude and --exclude-regex are set",
@@ -136,13 +136,13 @@ func (suite *SnapshotLambdaTestSuite) TestSnapshotLambdaCmd() {
 			wantError: true,
 			name:      "snapshot lambda fails if --exclude-regex is an invalid regex, even when --exclude leaves out every function",
 			cmd:       fmt.Sprintf(`snapshot lambda %s %s --exclude %s,%s --exclude-regex "[oops"`, suite.envName, suite.defaultKosliArguments, suite.zipFunctionName, suite.imageFunctionName),
-			golden:    "Error: invalid exclude name regex pattern [oops: error parsing regexp: missing closing ]: `[oops`\n",
+			golden:    "Error: invalid --exclude-regex pattern '[oops': error parsing regexp: missing closing ]: `[oops`\n",
 		},
 		{
 			wantError: true,
 			name:      "snapshot lambda fails if --function-names-regex is an invalid regex",
 			cmd:       fmt.Sprintf(`snapshot lambda %s %s --function-names-regex "[oops"`, suite.envName, suite.defaultKosliArguments),
-			golden:    "Error: invalid include name regex pattern [oops: error parsing regexp: missing closing ]: `[oops`\n",
+			golden:    "Error: invalid --function-names-regex pattern '[oops': error parsing regexp: missing closing ]: `[oops`\n",
 		},
 	}
 
