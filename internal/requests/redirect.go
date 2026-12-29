@@ -66,7 +66,11 @@ func CheckSameOriginRedirect(req *http.Request, via []*http.Request) error {
 }
 
 func crossOrigin(from, to *url.URL) error {
-	return &CrossOriginRedirectError{From: from.Scheme + "://" + from.Host, To: to.Scheme + "://" + to.Host}
+	return &CrossOriginRedirectError{From: schemeAndHost(from), To: schemeAndHost(to)}
+}
+
+func schemeAndHost(address *url.URL) string {
+	return address.Scheme + "://" + address.Host
 }
 
 // checkMarkedRedirect holds a request marked by SameOriginRedirects to its
