@@ -185,9 +185,9 @@ var oddAllowedSkips = map[string]string{
 }
 
 // TestPREvidenceOddReplies nulls each value (and empties each list) of each
-// Azure DevOps reply in turn, through V1 (`assert pullrequest azure`) and V2,
-// and checks the evidence code never panics, fails only on a null list item
-// or an allowed value, and otherwise loses only what that value fed.
+// Azure DevOps reply in turn, through V1 and V2, and checks the evidence code
+// never panics, fails only on a null list item or an allowed value, and
+// otherwise loses only what that value fed.
 func TestPREvidenceOddReplies(t *testing.T) {
 	fake := &fakeAzureDevOps{}
 	server := httptest.NewServer(fake)
