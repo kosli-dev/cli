@@ -174,17 +174,15 @@ func TestGitHubContract_RealGitHub_Lookups(t *testing.T) {
 		require.Empty(t, prs)
 	})
 
-	t.Run("V1 returns PRs for commit with PRs", func(t *testing.T) {
-		prs, err := config.PREvidenceForCommitV1(context.Background(), commitWithPR)
+	t.Run("REST returns PRs for commit with PRs", func(t *testing.T) {
+		prs, err := config.PullRequestsForCommit(context.Background(), commitWithPR)
 		require.NoError(t, err)
 		require.NotEmpty(t, prs)
-		require.NotEmpty(t, prs[0].URL, "URL should be present")
-		require.NotEmpty(t, prs[0].State, "State should be present")
-		require.NotEmpty(t, prs[0].MergeCommit, "MergeCommit should be present")
+		require.NotZero(t, prs[0].GetNumber(), "the number is used to fetch the evidence")
 	})
 
-	t.Run("V1 returns error for unknown commit", func(t *testing.T) {
-		_, err := config.PREvidenceForCommitV1(context.Background(), commitUnknown)
+	t.Run("REST returns error for unknown commit", func(t *testing.T) {
+		_, err := config.PullRequestsForCommit(context.Background(), commitUnknown)
 		require.Error(t, err)
 	})
 }

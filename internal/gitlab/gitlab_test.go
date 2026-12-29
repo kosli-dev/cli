@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/kosli-dev/cli/internal/testHelpers"
+	"github.com/kosli-dev/cli/internal/types"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
@@ -226,10 +227,10 @@ func (suite *GitlabTestSuite) TestPREvidenceForCommit() {
 	}
 }
 
-func (suite *GitlabTestSuite) TestGetMergeRequestApprovers() {
+func (suite *GitlabTestSuite) TestGetMergeRequestReviewsApprovers() {
 	type result struct {
 		wantError bool
-		approvers []string
+		approvers []types.PRApprovals
 	}
 	for _, t := range []struct {
 		name           string
@@ -256,7 +257,7 @@ func (suite *GitlabTestSuite) TestGetMergeRequestApprovers() {
 			},
 			requireEnvVars: true,
 			result: result{
-				approvers: []string{"Tore Martin Hagen (@tore7681647)"},
+				approvers: []types.PRApprovals{{Username: "Tore Martin Hagen (@tore7681647)"}},
 			},
 		},
 		{
@@ -268,7 +269,7 @@ func (suite *GitlabTestSuite) TestGetMergeRequestApprovers() {
 			},
 			requireEnvVars: true,
 			result: result{
-				approvers: []string{},
+				approvers: []types.PRApprovals{},
 			},
 		},
 		{
@@ -289,7 +290,7 @@ func (suite *GitlabTestSuite) TestGetMergeRequestApprovers() {
 				testHelpers.SkipIfEnvVarUnset(suite.T(), []string{"KOSLI_GITLAB_TOKEN"})
 				t.gitlabConfig.Token = os.Getenv("KOSLI_GITLAB_TOKEN")
 			}
-			approvers, err := t.gitlabConfig.GetMergeRequestApprovers(context.Background(), t.mrIID, 1)
+			approvers, _, err := t.gitlabConfig.GetMergeRequestReviews(context.Background(), t.mrIID)
 			if t.result.wantError {
 				require.Error(suite.T(), err)
 			} else {

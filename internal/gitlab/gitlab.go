@@ -63,23 +63,6 @@ func ResetGitlabRetrieverFunc() {
 	NewGitlabRetrieverFunc = defaultNewGitlabRetriever
 }
 
-// This is the old implementation, it will be removed after the PR payload is enhanced for all VCS providers
-func (c *GitlabConfig) PREvidenceForCommitV1(ctx context.Context, commit string) ([]*types.PREvidence, error) {
-	pullRequestsEvidence := []*types.PREvidence{}
-	mrs, err := c.MergeRequestsForCommit(ctx, commit)
-	if err != nil {
-		return pullRequestsEvidence, err
-	}
-	for _, mr := range mrs {
-		evidence, err := c.newPRGitlabEvidenceV1(ctx, mr)
-		if err != nil {
-			return pullRequestsEvidence, err
-		}
-		pullRequestsEvidence = append(pullRequestsEvidence, evidence)
-	}
-	return pullRequestsEvidence, nil
-}
-
 func (c *GitlabConfig) PREvidenceForCommit(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
 	mrs, err := c.MergeRequestsForCommit(ctx, commit)
@@ -87,7 +70,7 @@ func (c *GitlabConfig) PREvidenceForCommit(ctx context.Context, commit string) (
 		return pullRequestsEvidence, err
 	}
 	for _, mr := range mrs {
-		evidence, err := c.newPRGitlabEvidenceV2(ctx, mr)
+		evidence, err := c.newPRGitlabEvidence(ctx, mr)
 		if err != nil {
 			return pullRequestsEvidence, err
 		}
@@ -96,24 +79,7 @@ func (c *GitlabConfig) PREvidenceForCommit(ctx context.Context, commit string) (
 	return pullRequestsEvidence, nil
 }
 
-func (c *GitlabConfig) newPRGitlabEvidenceV1(ctx context.Context, mr *gitlab.BasicMergeRequest) (*types.PREvidence, error) {
-	evidence := &types.PREvidence{
-		URL:         mr.WebURL,
-		MergeCommit: mr.MergeCommitSHA,
-		State:       mr.State,
-	}
-	approvers, err := c.GetMergeRequestApprovers(ctx, mr.IID, 1)
-	if err != nil {
-		return evidence, err
-	}
-	if approvers == nil {
-		approvers = []any{}
-	}
-	evidence.Approvers = approvers
-	return evidence, nil
-}
-
-func (c *GitlabConfig) newPRGitlabEvidenceV2(ctx context.Context, mr *gitlab.BasicMergeRequest) (*types.PREvidence, error) {
+func (c *GitlabConfig) newPRGitlabEvidence(ctx context.Context, mr *gitlab.BasicMergeRequest) (*types.PREvidence, error) {
 	evidence := &types.PREvidence{
 		URL:         mr.WebURL,
 		MergeCommit: mr.MergeCommitSHA,
@@ -153,20 +119,6 @@ func (c *GitlabConfig) MergeRequestsForCommit(ctx context.Context, commit string
 	return mrs, noNullItems("merge requests", "commit "+commit, mrs)
 }
 
-// GetMergeRequestApprovers returns a list of users (name and username) who approved an MR
-func (c *GitlabConfig) GetMergeRequestApprovers(ctx context.Context, mrIID, version int64) ([]any, error) {
-	var approvers []any
-	client, err := c.NewGitlabClientFromToken()
-	if err != nil {
-		return approvers, err
-	}
-	approvedBy, err := c.approvedBy(ctx, client, mrIID)
-	if err != nil {
-		return approvers, err
-	}
-	return gitlabApprovers(approvedBy, version), nil
-}
-
 func (c *GitlabConfig) approvedBy(ctx context.Context, client *gitlab.Client, mrIID int64) ([]*gitlab.MergeRequestApproverUser, error) {
 	approvals, _, err := client.MergeRequestApprovals.GetConfiguration(c.ProjectID(), mrIID, gitlab.WithContext(ctx))
 	if err != nil || approvals == nil {
@@ -186,7 +138,7 @@ func (c *GitlabConfig) GetMergeRequestReviews(ctx context.Context, mrIID int64) 
 	if err != nil {
 		return nil, nil, err
 	}
-	approvers := gitlabApprovers(approvedBy, 2)
+	approvers := gitlabApprovers(approvedBy)
 	reviewers, resp, err := client.MergeRequests.GetMergeRequestReviewers(c.ProjectID(), mrIID, gitlab.WithContext(ctx))
 	if err != nil {
 		// Older GitLab has no reviewers endpoint. Reviews without its change
@@ -239,20 +191,16 @@ func noNullItems[T any](list, owner string, items []*T) error {
 	return nil
 }
 
-func gitlabApprovers(approvedBy []*gitlab.MergeRequestApproverUser, version int64) []any {
+func gitlabApprovers(approvedBy []*gitlab.MergeRequestApproverUser) []any {
 	var approvers []any
 	for _, approver := range approvedBy {
 		approverName := gitlabUserName(approver.User)
 		if approverName == "" {
 			continue
 		}
-		if version == 1 {
-			approvers = append(approvers, approverName)
-		} else {
-			approvers = append(approvers, types.PRApprovals{
-				Username: approverName,
-			})
-		}
+		approvers = append(approvers, types.PRApprovals{
+			Username: approverName,
+		})
 	}
 	return approvers
 }

@@ -28,8 +28,6 @@ func TestGitHubCallsWithACancelledContextSendNothing(t *testing.T) {
 
 	for name, call := range map[string]func() error{
 		"pull requests for a commit": func() error { _, err := config.PullRequestsForCommit(cancelled, "abc123"); return err },
-		"pull request approvers":     func() error { _, err := config.GetPullRequestApprovers(cancelled, 7); return err },
-		"evidence from REST":         func() error { _, err := config.PREvidenceForCommitV1(cancelled, "abc123"); return err },
 		"evidence by number":         func() error { _, err := config.PREvidenceByPRNumber(cancelled, 7); return err },
 		"commit by SHA":              func() error { _, err := finder.CommitBySHA(cancelled, "acme/widget", lookedUpSHA); return err },
 	} {

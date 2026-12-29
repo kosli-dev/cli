@@ -159,15 +159,15 @@ func (rt redirectTransport) RoundTrip(req *http.Request) (*http.Response, error)
 }
 
 // runOddReplies serves replies and collects evidence for oddCommit through
-// the given entry point: 1 for PREvidenceForCommitV1, 2 for PREvidenceForCommit.
-func runOddReplies(t *testing.T, version int, replies map[string]string) ([]*types.PREvidence, error) {
+// PREvidenceForCommit.
+func runOddReplies(t *testing.T, replies map[string]string) ([]*types.PREvidence, error) {
 	t.Helper()
-	return runOddRepliesWithStatus(t, version, replies, nil)
+	return runOddRepliesWithStatus(t, replies, nil)
 }
 
 // runOddRepliesWithStatus is runOddReplies with the status of each named reply
 // set by statuses; any other reply is a 200.
-func runOddRepliesWithStatus(t *testing.T, version int, replies map[string]string, statuses map[string]int) ([]*types.PREvidence, error) {
+func runOddRepliesWithStatus(t *testing.T, replies map[string]string, statuses map[string]int) ([]*types.PREvidence, error) {
 	t.Helper()
 	var base string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -197,25 +197,11 @@ func runOddRepliesWithStatus(t *testing.T, version int, replies map[string]strin
 			HttpClient: &http.Client{Transport: redirectTransport{server: serverURL}},
 		},
 	}
-	if version == 1 {
-		return c.PREvidenceForCommitV1(context.Background(), oddCommit)
-	}
 	return c.PREvidenceForCommit(context.Background(), oddCommit)
 }
 
-func TestOddReplies_BaselineGivesFullEvidenceV1(t *testing.T) {
-	evidence, err := runOddReplies(t, 1, oddBaselineReplies())
-	require.NoError(t, err)
-	require.Equal(t, []*types.PREvidence{{
-		MergeCommit: oddCommit,
-		URL:         "https://bitbucket.org/acme/widgets/pull-requests/7",
-		State:       "MERGED",
-		Approvers:   []any{"Grace Hopper"},
-	}}, evidence)
-}
-
-func TestOddReplies_BaselineGivesFullEvidenceV2(t *testing.T) {
-	evidence, err := runOddReplies(t, 2, oddBaselineReplies())
+func TestOddReplies_BaselineGivesFullEvidence(t *testing.T) {
+	evidence, err := runOddReplies(t, oddBaselineReplies())
 	require.NoError(t, err)
 	require.Equal(t, []*types.PREvidence{{
 		MergeCommit: oddCommit,
@@ -254,14 +240,13 @@ func TestOddReplies_BaselineGivesFullEvidenceV2(t *testing.T) {
 }
 
 // oddAllowedErrors are the values the code needs for its next request, so
-// making them (or anything holding them) null may fail. Keyed by entry point,
-// reply and path.
+// making them (or anything holding them) null may fail. Keyed by reply
+// and path.
 var oddAllowedErrors = map[string]string{
-	"V1 commit_pullrequests values[0].links.self.href": "the pull request's API URL, fetched next",
-	"V2 commit_pullrequests values[0].links.self.href": "the pull request's API URL, fetched next",
-	"V2 pullrequest id":                       "the pull request number, used to fetch its commits",
-	"V2 pullrequest_commits_1 values[0].hash": "a commit with no SHA can't be attested",
-	"V2 pullrequest_commits_2 values[0].hash": "a commit with no SHA can't be attested",
+	"commit_pullrequests values[0].links.self.href": "the pull request's API URL, fetched next",
+	"pullrequest id":                       "the pull request number, used to fetch its commits",
+	"pullrequest_commits_1 values[0].hash": "a commit with no SHA can't be attested",
+	"pullrequest_commits_2 values[0].hash": "a commit with no SHA can't be attested",
 }
 
 // oddListOwners is what each read list belongs to, as its error names it.
@@ -282,7 +267,7 @@ var oddReadLists = map[string]string{
 }
 
 // oddNameless make a participant one with no identity, as for a deleted
-// account. Its named entries must leave both lists, and V2's reviews must then
+// account. Its named entries must leave both lists, and the reviews must then
 // hold the nameless entries given. A nameless approval is in neither list, so
 // no policy counts it; a nameless change request stays, as dropping it would
 // read as none given.
@@ -299,19 +284,16 @@ var oddNameless = map[string]struct {
 // requireNamelessHandled checks got against want, the evidence for the same
 // replies with who still named: who's entries are gone from both lists, the
 // other named entries are unchanged, and the only nameless reviews are those
-// given (V2 only, as V1 records no reviews).
-func requireNamelessHandled(t *testing.T, version int, want, got *types.PREvidence, who string, nameless []types.PRApprovals) {
+// given.
+func requireNamelessHandled(t *testing.T, want, got *types.PREvidence, who string, nameless []types.PRApprovals) {
 	t.Helper()
 	var wantApprovers []any
 	for _, a := range want.Approvers {
-		if approverName(a) != who {
+		if a.(types.PRApprovals).Username != who {
 			wantApprovers = append(wantApprovers, a)
 		}
 	}
 	require.ElementsMatch(t, wantApprovers, got.Approvers)
-	if version == 1 {
-		return
-	}
 	var wantReviews []types.PRApprovals
 	for _, r := range want.Reviews {
 		if r.Username != who {
@@ -322,21 +304,11 @@ func requireNamelessHandled(t *testing.T, version int, want, got *types.PREviden
 	require.ElementsMatch(t, wantReviews, got.Reviews)
 }
 
-func approverName(a any) string {
-	switch a := a.(type) {
-	case string:
-		return a
-	case types.PRApprovals:
-		return a.Username
-	}
-	return fmt.Sprint(a)
-}
-
 // oddMayError says whether path in reply holds, or is, a value in
-// oddAllowedErrors for that entry point.
-func oddMayError(entry, reply, path string) bool {
+// oddAllowedErrors.
+func oddMayError(reply, path string) bool {
 	for key := range oddAllowedErrors {
-		allowed, ok := strings.CutPrefix(key, entry+" "+reply+" ")
+		allowed, ok := strings.CutPrefix(key, reply+" ")
 		if !ok {
 			continue
 		}
@@ -348,47 +320,41 @@ func oddMayError(entry, reply, path string) bool {
 }
 
 // TestOddReplies makes each value in each reply null in turn, and empties each
-// list, and checks the rule of kosli-dev/cli#1283 through both entry points:
+// list, and checks the rule of kosli-dev/cli#1283:
 // never a panic; a null field is no error unless oddAllowedErrors lists it; a
 // null item in a list the code reads is an error; an emptied list is no error.
 func TestOddReplies(t *testing.T) {
-	for _, version := range []int{1, 2} {
-		entry := fmt.Sprintf("V%d", version)
-		baseline, err := runOddReplies(t, version, oddBaselineReplies())
-		require.NoError(t, err)
+	baseline, err := runOddReplies(t, oddBaselineReplies())
+	require.NoError(t, err)
 
-		for name := range oddRoutes {
-			if version == 1 && strings.HasPrefix(name, "pullrequest_commits") {
-				continue // V1 doesn't fetch commits.
-			}
-			variants, err := testHelpers.NullVariants([]byte(oddBaselineReplies()[name]))
-			require.NoError(t, err, name)
-			for _, v := range variants {
-				t.Run(entry+" "+name+" "+v.Path, func(t *testing.T) {
-					replies := oddBaselineReplies()
-					replies[name] = string(v.Body)
-					outcome := testHelpers.EvidenceOutcome(baseline, func() ([]*types.PREvidence, error) {
-						return runOddReplies(t, version, replies)
-					})
-					require.False(t, strings.HasPrefix(outcome, "panic"), outcome)
-					namelessCase, nameless := oddNameless[name+" "+v.Path]
-					switch {
-					case strings.HasSuffix(v.Path, "[]"):
-						require.True(t, strings.HasPrefix(outcome, "ok"), "an emptied list must not fail: %s", outcome)
-					case regexp.MustCompile(`^` + oddReadLists[name] + `\[\d+\]$`).MatchString(v.Path):
-						require.Equal(t, "error", outcome, "a null list item must fail")
-						_, err := runOddReplies(t, version, replies)
-						require.ErrorContains(t, err, oddListOwners[name], "the error must say what the list belongs to")
-					case nameless:
-						evidence, err := runOddReplies(t, version, replies)
-						require.NoError(t, err)
-						requireNamelessHandled(t, version, baseline[0], evidence[0], namelessCase.who, namelessCase.nameless)
-					case oddMayError(entry, name, v.Path):
-					default:
-						require.True(t, strings.HasPrefix(outcome, "ok"), "a null field must not fail: %s", outcome)
-					}
+	for name := range oddRoutes {
+		variants, err := testHelpers.NullVariants([]byte(oddBaselineReplies()[name]))
+		require.NoError(t, err, name)
+		for _, v := range variants {
+			t.Run(name+" "+v.Path, func(t *testing.T) {
+				replies := oddBaselineReplies()
+				replies[name] = string(v.Body)
+				outcome := testHelpers.EvidenceOutcome(baseline, func() ([]*types.PREvidence, error) {
+					return runOddReplies(t, replies)
 				})
-			}
+				require.False(t, strings.HasPrefix(outcome, "panic"), outcome)
+				namelessCase, nameless := oddNameless[name+" "+v.Path]
+				switch {
+				case strings.HasSuffix(v.Path, "[]"):
+					require.True(t, strings.HasPrefix(outcome, "ok"), "an emptied list must not fail: %s", outcome)
+				case regexp.MustCompile(`^` + oddReadLists[name] + `\[\d+\]$`).MatchString(v.Path):
+					require.Equal(t, "error", outcome, "a null list item must fail")
+					_, err := runOddReplies(t, replies)
+					require.ErrorContains(t, err, oddListOwners[name], "the error must say what the list belongs to")
+				case nameless:
+					evidence, err := runOddReplies(t, replies)
+					require.NoError(t, err)
+					requireNamelessHandled(t, baseline[0], evidence[0], namelessCase.who, namelessCase.nameless)
+				case oddMayError(name, v.Path):
+				default:
+					require.True(t, strings.HasPrefix(outcome, "ok"), "a null field must not fail: %s", outcome)
+				}
+			})
 		}
 	}
 }
@@ -405,7 +371,7 @@ func TestOddReplies_CommitPagesThatCycleFail(t *testing.T) {
 			replies["pullrequest_commits_2"] = `{"pagelen": 1, "page": 2, "values": [], "next": "` + next + `"}`
 			done := make(chan error, 1)
 			go func() {
-				_, err := runOddReplies(t, 2, replies)
+				_, err := runOddReplies(t, replies)
 				done <- err
 			}()
 			select {
@@ -429,7 +395,7 @@ func TestOddReplies_CommitWithNoHashFails(t *testing.T) {
 			require.Len(t, hash.FindAllString(replies[page], -1), 1)
 			replies[page] = hash.ReplaceAllString(replies[page], `"hash": null,
 		"date"`)
-			_, err := runOddReplies(t, 2, replies)
+			_, err := runOddReplies(t, replies)
 			require.ErrorContains(t, err, "commit "+index+" for pull request 7 has no hash")
 		})
 	}
@@ -443,7 +409,7 @@ func TestOddReplies_ASuccessOtherThanOKIsNamed(t *testing.T) {
 		"pullrequest_commits_1": "failed to get PR commits, got HTTP 202 Accepted instead of HTTP 200 OK",
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := runOddRepliesWithStatus(t, 2, oddBaselineReplies(), map[string]int{name: http.StatusAccepted})
+			_, err := runOddRepliesWithStatus(t, oddBaselineReplies(), map[string]int{name: http.StatusAccepted})
 			require.EqualError(t, err, want)
 		})
 	}
