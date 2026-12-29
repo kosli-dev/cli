@@ -43,9 +43,10 @@ Canonical example: `cmd/kosli/attestCustom.go` — read it in full and adapt.
 1. `CustomMaximumNArgs(1, args)` — attestation commands allow 0 or 1 positional artifact arg.
 2. `RequireGlobalFlags(global, []string{"Org", "ApiToken"})` wrapped in `ErrorBeforePrintingUsage`.
 3. `MuXRequiredFlags(cmd, []string{"fingerprint", "artifact-type"}, false)` — only one of these may be supplied.
-4. `ValidateSliceValues(o.redactedCommitInfo, allowedCommitRedactionValues)` if the type exposes `--redact-commit-info`.
-5. `ValidateAttestationArtifactArg(args, o.fingerprintOptions.artifactType, o.payload.ArtifactFingerprint)`.
-6. `ValidateRegistryFlags(cmd, o.fingerprintOptions)`.
+4. `ValidateAttestationArtifactArg(args, o.fingerprintOptions.artifactType, o.payload.ArtifactFingerprint)`.
+5. `ValidateRegistryFlags(cmd, o.fingerprintOptions)`.
+
+Do not check `--redact-commit-info`: `addAttestationFlags` makes the command check it before its own `PreRunE`.
 
 **Flags**
 - Call `addAttestationFlags(cmd, o.CommonAttestationOptions, o.payload.CommonAttestationPayload, ci)` where `ci := WhichCI()` — this adds `--flow`, `--trail`, `--name`, `--fingerprint`, `--artifact-type`, commit flags, and more.
