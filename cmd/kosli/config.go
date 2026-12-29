@@ -125,7 +125,7 @@ func (o *configOptions) run() error {
 	}
 	permissions := os.FileMode(0600)
 
-	if _, err := os.Stat(path); os.IsNotExist(err) {
+	if info, err := os.Stat(path); os.IsNotExist(err) {
 		file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, permissions)
 		if err != nil {
 			return fmt.Errorf("setting config failed. Error creating file: %s", err)
@@ -136,6 +136,8 @@ func (o *configOptions) run() error {
 		logger.Debug("%s created successfully with permissions: %s", description, permissions)
 	} else if err != nil {
 		return fmt.Errorf("setting config failed. Error checking file status: %s", err)
+	} else if !info.Mode().IsRegular() {
+		return fmt.Errorf("setting config failed. [%s] is not a regular file", path)
 	}
 
 	// A file made by hand or by another tool keeps the mode it was made with,

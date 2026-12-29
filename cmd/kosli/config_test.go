@@ -348,6 +348,22 @@ func (suite *ConfigCommandTestSuite) TestConfigRefusesACustomConfigFileInAMissin
 	require.NoDirExists(suite.T(), dir)
 }
 
+func (suite *ConfigCommandTestSuite) TestConfigRefusesADirectoryAndKeepsItsMode() {
+	suite.useTmpConfigFile()
+	dir := filepath.Join(suite.T().TempDir(), "kosli.yml")
+	require.NoError(suite.T(), os.Mkdir(dir, 0755))
+	before, err := os.Stat(dir)
+	require.NoError(suite.T(), err)
+
+	_, output, _, _, err := executeCommandC("config --org foo --config-file " + dir)
+
+	require.Error(suite.T(), err)
+	require.Equal(suite.T(), fmt.Sprintf("Error: setting config failed. [%s] is not a regular file\n", dir), output)
+	after, err := os.Stat(dir)
+	require.NoError(suite.T(), err)
+	require.Equal(suite.T(), before.Mode(), after.Mode())
+}
+
 func (suite *ConfigCommandTestSuite) TestConfigHelpSaysHowValuesAreStored() {
 	_, output, _, _, err := executeCommandC("config --help")
 	require.NoError(suite.T(), err)
