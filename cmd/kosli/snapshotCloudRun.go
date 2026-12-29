@@ -117,17 +117,7 @@ func newSnapshotCloudRunCmd(out io.Writer) *cobra.Command {
 			if err := RequireGlobalFlags(global, []string{"Org", "ApiToken"}); err != nil {
 				return errorBeforePrintingUsageUnlessLogin(cmd, err)
 			}
-			for _, pair := range [][]string{
-				{"include", "exclude"},
-				{"include", "exclude-regex"},
-				{"include-regex", "exclude"},
-				{"include-regex", "exclude-regex"},
-			} {
-				if err := MuXRequiredFlags(cmd, pair, false); err != nil {
-					return err
-				}
-			}
-			return o.resourceFilter.Validate()
+			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.run(cmd.Context(), args)
@@ -137,10 +127,12 @@ func newSnapshotCloudRunCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringVar(&o.project, "project", "", "[required] GCP project ID.")
 	cmd.Flags().StringVar(&o.region, "region", "", "[required] GCP region (e.g. europe-west1).")
 	cmd.Flags().BoolVar(&o.resolveNames, "resolve-names", false, cloudRunResolveNamesFlag)
-	cmd.Flags().StringSliceVar(&o.resourceFilter.IncludeNames, "include", []string{}, cloudRunIncludeFlag)
-	cmd.Flags().StringSliceVar(&o.resourceFilter.IncludeNamesRegex, "include-regex", []string{}, cloudRunIncludeRegexFlag)
-	cmd.Flags().StringSliceVar(&o.resourceFilter.ExcludeNames, "exclude", []string{}, cloudRunExcludeFlag)
-	cmd.Flags().StringSliceVar(&o.resourceFilter.ExcludeNamesRegex, "exclude-regex", []string{}, cloudRunExcludeRegexFlag)
+	addResourceFilterFlags(cmd, o.resourceFilter, resourceFilterFlags{
+		include:      filterFlag{name: "include", usage: cloudRunIncludeFlag},
+		includeRegex: filterFlag{name: "include-regex", usage: cloudRunIncludeRegexFlag},
+		exclude:      filterFlag{name: "exclude", usage: cloudRunExcludeFlag},
+		excludeRegex: filterFlag{name: "exclude-regex", usage: cloudRunExcludeRegexFlag},
+	})
 	addGenericFlag(cmd, &o.generic)
 	addDryRunFlag(cmd)
 

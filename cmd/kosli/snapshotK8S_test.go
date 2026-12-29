@@ -60,13 +60,13 @@ func (suite *SnapshotK8STestSuite) TestSnapshotK8SCmd() {
 			wantError: true,
 			name:      "snapshot K8S fails if --namespaces-regex is an invalid regex",
 			cmd:       fmt.Sprintf(`snapshot k8s %s --namespaces-regex "[oops" %s`, suite.envName, suite.defaultKosliArguments),
-			golden:    "Error: invalid include name regex pattern [oops: error parsing regexp: missing closing ]: `[oops`\n",
+			golden:    "Error: invalid --namespaces-regex pattern '[oops': error parsing regexp: missing closing ]: `[oops`\n",
 		},
 		{
 			wantError: true,
 			name:      "snapshot K8S fails if --exclude-namespaces-regex is an invalid regex, even beside a literal name",
 			cmd:       fmt.Sprintf(`snapshot k8s %s --exclude-namespaces default --exclude-namespaces-regex "[oops" %s`, suite.envName, suite.defaultKosliArguments),
-			golden:    "Error: invalid exclude name regex pattern [oops: error parsing regexp: missing closing ]: `[oops`\n",
+			golden:    "Error: invalid --exclude-namespaces-regex pattern '[oops': error parsing regexp: missing closing ]: `[oops`\n",
 		},
 		{
 			wantError: true,

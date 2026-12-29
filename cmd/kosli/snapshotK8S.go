@@ -175,23 +175,8 @@ func newSnapshotK8SCmd(out io.Writer) *cobra.Command {
 						return fmt.Errorf("cannot use '--config-file' together with '--%s'", flagName)
 					}
 				}
-				return nil
 			}
-
-			// Include vs exclude namespace flags mutual exclusion (all combinations)
-			if err := MuXRequiredFlags(cmd, []string{"namespaces", "exclude-namespaces"}, false); err != nil {
-				return err
-			}
-			if err := MuXRequiredFlags(cmd, []string{"namespaces", "exclude-namespaces-regex"}, false); err != nil {
-				return err
-			}
-			if err := MuXRequiredFlags(cmd, []string{"namespaces-regex", "exclude-namespaces"}, false); err != nil {
-				return err
-			}
-			if err := MuXRequiredFlags(cmd, []string{"namespaces-regex", "exclude-namespaces-regex"}, false); err != nil {
-				return err
-			}
-			return o.filter.Validate()
+			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if o.configFilePath != "" {
@@ -205,10 +190,12 @@ func newSnapshotK8SCmd(out io.Writer) *cobra.Command {
 	// Shadows the global --config-file persistent flag intentionally.
 	// The global Kosli config can still be set via KOSLI_CONFIG_FILE env var.
 	cmd.Flags().StringVar(&o.configFilePath, "config-file", "", k8sConfigFileFlag)
-	cmd.Flags().StringSliceVarP(&o.filter.IncludeNames, "namespaces", "n", []string{}, namespacesFlag)
-	cmd.Flags().StringSliceVar(&o.filter.IncludeNamesRegex, "namespaces-regex", []string{}, namespacesRegexFlag)
-	cmd.Flags().StringSliceVarP(&o.filter.ExcludeNames, "exclude-namespaces", "x", []string{}, excludeNamespacesFlag)
-	cmd.Flags().StringSliceVar(&o.filter.ExcludeNamesRegex, "exclude-namespaces-regex", []string{}, excludeNamespacesRegexFlag)
+	addResourceFilterFlags(cmd, o.filter, resourceFilterFlags{
+		include:      filterFlag{name: "namespaces", shorthand: "n", usage: namespacesFlag},
+		includeRegex: filterFlag{name: "namespaces-regex", usage: namespacesRegexFlag},
+		exclude:      filterFlag{name: "exclude-namespaces", shorthand: "x", usage: excludeNamespacesFlag},
+		excludeRegex: filterFlag{name: "exclude-namespaces-regex", usage: excludeNamespacesRegexFlag},
+	})
 	addDryRunFlag(cmd)
 	addGenericFlag(cmd, &o.generic)
 	return cmd

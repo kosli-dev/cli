@@ -139,20 +139,6 @@ func newSnapshotAzureAppsCmd(out io.Writer) *cobra.Command {
 				return errorBeforePrintingUsageUnlessLogin(cmd, err)
 			}
 
-			for _, pair := range [][]string{
-				{"include", "exclude"},
-				{"include", "exclude-regex"},
-				{"include-regex", "exclude"},
-				{"include-regex", "exclude-regex"},
-			} {
-				if err := MuXRequiredFlags(cmd, pair, false); err != nil {
-					return err
-				}
-			}
-			if err := o.appsFilter.Validate(); err != nil {
-				return err
-			}
-
 			if o.azureStaticCredentials.DigestsSource != "acr" && o.azureStaticCredentials.DigestsSource != "logs" {
 				return fmt.Errorf("invalid value for --digests-source flag. Valid values are 'acr' and 'logs'")
 			}
@@ -178,10 +164,12 @@ func newSnapshotAzureAppsCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringVar(&o.azureStaticCredentials.Cloud, "azure-cloud", "public", azureCloudFlag)
 	cmd.Flags().StringVar(&o.azureStaticCredentials.AuthorityHost, "azure-authority-host", "", azureAuthorityHostFlag)
 	cmd.Flags().StringVar(&o.azureStaticCredentials.ResourceManagerURL, "azure-resource-manager-url", "", azureResourceManagerURLFlag)
-	cmd.Flags().StringSliceVar(&o.appsFilter.IncludeNames, "include", []string{}, azureIncludeFlag)
-	cmd.Flags().StringSliceVar(&o.appsFilter.IncludeNamesRegex, "include-regex", []string{}, azureIncludeRegexFlag)
-	cmd.Flags().StringSliceVar(&o.appsFilter.ExcludeNames, "exclude", []string{}, azureExcludeFlag)
-	cmd.Flags().StringSliceVar(&o.appsFilter.ExcludeNamesRegex, "exclude-regex", []string{}, azureExcludeRegexFlag)
+	addResourceFilterFlags(cmd, o.appsFilter, resourceFilterFlags{
+		include:      filterFlag{name: "include", usage: azureIncludeFlag},
+		includeRegex: filterFlag{name: "include-regex", usage: azureIncludeRegexFlag},
+		exclude:      filterFlag{name: "exclude", usage: azureExcludeFlag},
+		excludeRegex: filterFlag{name: "exclude-regex", usage: azureExcludeRegexFlag},
+	})
 	addGenericFlag(cmd, &o.generic)
 	addDryRunFlag(cmd)
 
