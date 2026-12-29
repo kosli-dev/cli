@@ -280,6 +280,20 @@ func TestARequestWithoutCredentialsRefusedOnAnotherOriginKeepsTheAnswer(t *testi
 	require.Equal(t, "Invalid token", apiErr.Message)
 }
 
+func TestARequestWithoutCredentialsRedirectedToAnAddressWithAUserNameKeepsTheAnswer(t *testing.T) {
+	elsewhere := newAcceptingOnly(t, "a-token-never-given")
+	withUser, err := url.Parse(elsewhere.URL + "/api/v2/flows/acme")
+	require.NoError(t, err)
+	withUser.User = url.UserPassword("someone", "something")
+	host, _ := redirecting(t, withUser.String(), http.StatusFound)
+
+	_, err = newTestClient(t).Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: host.URL + "/api/v2/flows/acme"})
+
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, "Invalid token", apiErr.Message)
+}
+
 func TestAnAnswerOtherThan401OnAnotherOriginAfterARedirectIsKept(t *testing.T) {
 	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
