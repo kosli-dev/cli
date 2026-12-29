@@ -73,6 +73,16 @@ func TestAssertPRAzureReadsTheFullEvidence(t *testing.T) {
 			cmd:       command(newPRProvider(t, replies, "/pullRequests/22/commits")),
 			golden:    "Error: draining commits for pull request 22: commits are not readable\n",
 		},
+		{
+			wantError: true,
+			name:      "fails when the commit has no pull request",
+			cmd: command(newPRProvider(t, map[string]string{
+				"/_apis":            azureLocations,
+				"/ResourceAreas":    `{"count": 0, "value": []}`,
+				"/pullRequestQuery": `{"results": [{}]}`,
+			}, "")),
+			golden: "Error: assert failed: found no pull request(s) in Azure DevOps for commit: " + assertedCommit + "\n",
+		},
 	})
 }
 
@@ -91,17 +101,21 @@ func TestAssertPRBitbucketReadsTheFullEvidence(t *testing.T) {
 		"/pullrequests/7":         `{"id": 7, "state": "MERGED"}`,
 		"/pullrequests/7/commits": `{"values": [{"hash": "` + assertedCommit + `", "date": "2026-03-01T11:00:00+00:00"}]}`,
 	}
+	keepKosliClient(t)
 	for _, tt := range []struct {
+		replies map[string]string
 		refused string
 		test    cmdTestCase
 	}{
 		{
+			replies: replies,
 			test: cmdTestCase{
 				name:   "passes when the pull request and its commits can be read",
 				golden: "found [1] pull request(s) in Bitbucket for commit: " + assertedCommit + "\n",
 			},
 		},
 		{
+			replies: replies,
 			refused: "/pullrequests/7/commits",
 			test: cmdTestCase{
 				wantError: true,
@@ -109,10 +123,17 @@ func TestAssertPRBitbucketReadsTheFullEvidence(t *testing.T) {
 				golden:    "Error: commits are not readable\n",
 			},
 		},
+		{
+			replies: map[string]string{"/commit/" + assertedCommit + "/pullrequests": `{"values": []}`},
+			test: cmdTestCase{
+				wantError: true,
+				name:      "fails when the commit has no pull request",
+				golden:    "Error: assert failed: found no pull request(s) in Bitbucket for commit: " + assertedCommit + "\n",
+			},
+		},
 	} {
-		server, err := url.Parse(newPRProvider(t, replies, tt.refused).URL)
+		server, err := url.Parse(newPRProvider(t, tt.replies, tt.refused).URL)
 		require.NoError(t, err)
-		keepKosliClient(t)
 		kosliClient = &requests.Client{HttpClient: &http.Client{Transport: toServer{server}}, Logger: logger}
 		tt.test.cmd = "assert pullrequest bitbucket --bitbucket-access-token test-token --bitbucket-workspace acme --repository widgets" + assertPRFlags
 		runTestCmd(t, []cmdTestCase{tt.test})
