@@ -108,11 +108,6 @@ func newAttestOverrideCmd(out io.Writer) *cobra.Command {
 				return err
 			}
 
-			err = ValidateSliceValues(o.redactedCommitInfo, allowedCommitRedactionValues)
-			if err != nil {
-				return fmt.Errorf("%s for --redact-commit-info", err.Error())
-			}
-
 			err = ValidateAttestationArtifactArg(args, o.fingerprintOptions.artifactType, o.payload.ArtifactFingerprint)
 			if err != nil {
 				return ErrorBeforePrintingUsage(cmd, err.Error())

@@ -84,6 +84,14 @@ type CommonAttestationOptions struct {
 	commitRequiredFor string
 }
 
+// checkFlags refuses values of the shared flags that no attestation accepts.
+func (o *CommonAttestationOptions) checkFlags() error {
+	if err := ValidateSliceValues(o.redactedCommitInfo, allowedCommitRedactionValues); err != nil {
+		return fmt.Errorf("%w for --redact-commit-info", err)
+	}
+	return nil
+}
+
 func (o *CommonAttestationOptions) run(ctx context.Context, args []string, payload *CommonAttestationPayload) error {
 	var err error
 
