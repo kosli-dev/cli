@@ -84,7 +84,7 @@ func newAssertPullRequestBitbucketCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *assertPullRequestBitbucketOptions) run(ctx context.Context, args []string) error {
-	pullRequestsEvidence, err := o.bbConfig.PREvidenceForCommitV1(ctx, o.commit)
+	pullRequestsEvidence, err := o.bbConfig.PREvidenceForCommit(ctx, o.commit)
 	if err != nil {
 		return err
 	}
