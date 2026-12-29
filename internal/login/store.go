@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/kosli-dev/cli/internal/requests"
 	"github.com/kosli-dev/cli/internal/security"
 	keyring "github.com/zalando/go-keyring"
 )
@@ -47,10 +48,10 @@ func HostKey(host string) string {
 	trimmed := strings.TrimRight(strings.TrimSpace(host), "/")
 	parsed, err := url.Parse(trimmed)
 	if err != nil || parsed.Host == "" {
-		return strings.ToLower(trimmed)
+		return requests.LowerHost(trimmed)
 	}
 	parsed.Scheme = strings.ToLower(parsed.Scheme)
-	parsed.Host = strings.ToLower(parsed.Host)
+	parsed.Host = requests.LowerHost(parsed.Host)
 	return parsed.String()
 }
 

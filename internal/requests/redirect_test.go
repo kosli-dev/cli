@@ -20,6 +20,7 @@ func TestOriginIsTheSchemeHostAndPortInOneForm(t *testing.T) {
 		"HTTPS://App.Kosli.com:443/oauth": "https://app.kosli.com:443",
 		"http://localhost":                "http://localhost:80",
 		"http://127.0.0.1:8001/x?y=z":     "http://127.0.0.1:8001",
+		"https://App.Kosl\u0130.com":      "https://app.kosl\u0130.com:443",
 	} {
 		parsed, err := url.Parse(address)
 		require.NoError(t, err)
@@ -38,6 +39,7 @@ func TestCheckSameOriginRedirect(t *testing.T) {
 		{name: "a subdomain", from: "https://app.kosli.com/a", to: "https://eu.app.kosli.com/a", refused: true},
 		{name: "another port", from: "https://app.kosli.com/a", to: "https://app.kosli.com:8443/a", refused: true},
 		{name: "plain http on the same host", from: "https://app.kosli.com/a", to: "http://app.kosli.com/a", refused: true},
+		{name: "a host with a look-alike capital letter", from: "https://app.kosli.com/a", to: "https://app.kosl\u0130.com/a", refused: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			first, err := http.NewRequest(http.MethodPost, tt.from, nil)

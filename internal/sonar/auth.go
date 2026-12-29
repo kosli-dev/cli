@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kosli-dev/cli/internal/requests"
 )
 
 // authScheme selects how the SonarQube API token is presented to the server.
@@ -26,7 +28,7 @@ const (
 // accepts Bearer and must never be sent a Basic request (organization/analysis
 // tokens stopped accepting Basic auth in May 2026), so we never fall back for it.
 func isSonarCloudHost(host string) bool {
-	host = strings.ToLower(host)
+	host = requests.LowerHost(host)
 	if i := strings.IndexByte(host, ':'); i >= 0 {
 		host = host[:i]
 	}
@@ -180,7 +182,7 @@ func sonarRedirectPolicy(req *http.Request, via []*http.Request) error {
 // canonicalHost lowercases the hostname and drops the scheme's default port, so an
 // explicit :443 in a Location header is still the same host.
 func canonicalHost(u *url.URL) string {
-	host := strings.ToLower(u.Hostname())
+	host := requests.LowerHost(u.Hostname())
 	port := u.Port()
 	if port == "" || (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
 		return host

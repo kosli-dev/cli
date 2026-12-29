@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -39,25 +40,59 @@ func (e *CrossOriginRedirectError) Error() string {
 // Origin is the scheme, host name and port of address, in one form however
 // they were written: lower case, and with the scheme's port when none is given.
 func Origin(address *url.URL) string {
-	return strings.ToLower(address.Scheme) + "://" + strings.ToLower(address.Hostname()) + ":" + effectivePort(address)
+	return strings.ToLower(address.Scheme) + "://" + LowerHost(address.Hostname()) + ":" + effectivePort(address)
+}
+
+// LowerHost lowercases the ASCII letters of host and nothing else. Unicode
+// lowercasing turns a capital dotted I into i, and so would call two hosts the
+// same that Go connects to apart.
+func LowerHost(host string) string {
+	lower := []byte(host)
+	for i, b := range lower {
+		if 'A' <= b && b <= 'Z' {
+			lower[i] = b + ('a' - 'A')
+		}
+	}
+	return string(lower)
 }
 
 // CheckSameOriginRedirect is an http.Client CheckRedirect that follows a
 // redirect only to the origin of the first request.
 func CheckSameOriginRedirect(req *http.Request, via []*http.Request) error {
 	if from, to := via[0].URL, req.URL; Origin(from) != Origin(to) {
-		return &CrossOriginRedirectError{From: from.Scheme + "://" + from.Host, To: to.Scheme + "://" + to.Host}
+		return crossOrigin(from, to)
 	}
 	return checkRedirectCount(via)
 }
 
+func crossOrigin(from, to *url.URL) error {
+	return &CrossOriginRedirectError{From: from.Scheme + "://" + from.Host, To: to.Scheme + "://" + to.Host}
+}
+
 // checkMarkedRedirect holds a request marked by SameOriginRedirects to its
-// origin, and leaves every other request to the limit it had before.
+// origin. Any other request is never followed from https onto plain http, and
+// carries no Authorization header from the first hop that leaves its origin on.
 func checkMarkedRedirect(req *http.Request, via []*http.Request) error {
 	if marked, _ := req.Context().Value(sameOriginRedirectsKey{}).(bool); marked {
 		return CheckSameOriginRedirect(req, via)
 	}
+	if leftOrigin(req, via) {
+		if from, to := via[0].URL, req.URL; strings.EqualFold(from.Scheme, "https") && !strings.EqualFold(to.Scheme, "https") {
+			return crossOrigin(from, to)
+		}
+		req.Header.Del("Authorization")
+	}
 	return checkRedirectCount(via)
+}
+
+// leftOrigin reports whether this hop, or any before it, is on another origin
+// than the first request. Go copies the first request's headers onto every
+// hop, so a hop that leads back to the origin must still be told apart.
+func leftOrigin(req *http.Request, via []*http.Request) bool {
+	origin := Origin(via[0].URL)
+	return Origin(req.URL) != origin || slices.ContainsFunc(via[1:], func(hop *http.Request) bool {
+		return Origin(hop.URL) != origin
+	})
 }
 
 func checkRedirectCount(via []*http.Request) error {

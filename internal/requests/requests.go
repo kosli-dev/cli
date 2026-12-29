@@ -186,7 +186,7 @@ func (t *usageHeaderTransport) RoundTrip(req *http.Request) (*http.Response, err
 }
 
 func sameHost(a, b *url.URL) bool {
-	return strings.EqualFold(a.Hostname(), b.Hostname()) && effectivePort(a) == effectivePort(b)
+	return LowerHost(a.Hostname()) == LowerHost(b.Hostname()) && effectivePort(a) == effectivePort(b)
 }
 
 func effectivePort(u *url.URL) string {

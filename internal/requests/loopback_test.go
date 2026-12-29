@@ -18,6 +18,7 @@ func TestIsLoopbackHost(t *testing.T) {
 		"127.0.0.2":             true,
 		"::1":                   true,
 		"::ffff:127.0.0.1":      true,
+		"localho\u017ft":        false,
 		"localhost.example.com": false,
 		"10.0.0.5":              false,
 		"app.kosli.com":         false,

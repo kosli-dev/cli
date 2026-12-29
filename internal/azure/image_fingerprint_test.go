@@ -178,6 +178,7 @@ func TestIsACRLoginServer(t *testing.T) {
 		{host: "azurecr.io.attacker.example", want: false},
 		{host: "myregistry.azurecr.io.attacker.example", want: false},
 		{host: "notazurecr.io", want: false},
+		{host: "myregistry.azurecr.\u0130o", want: false},
 		{host: "ghcr.io", want: false},
 		{host: "registry-1.docker.io", want: false},
 		{host: "mcr.microsoft.com", want: false},

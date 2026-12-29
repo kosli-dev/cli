@@ -474,11 +474,12 @@ func TestStartNeverAsksAnotherHostForACode(t *testing.T) {
 	for name, tc := range map[string]struct {
 		endpoint, elsewhere string
 	}{
-		"another host":  {endpoint: "https://other.example/oauth/device_authorization", elsewhere: "https://other.example"},
-		"plain http":    {endpoint: "http://kosli.example/oauth/device_authorization", elsewhere: "http://kosli.example"},
-		"another port":  {endpoint: "https://kosli.example:8443/oauth/device_authorization", elsewhere: "https://kosli.example:8443"},
-		"a user's host": {endpoint: "https://kosli.example@other.example/oauth/device_authorization", elsewhere: "https://other.example"},
-		"a longer host": {endpoint: "https://kosli.example.other.example/oauth/device_authorization", elsewhere: "https://kosli.example.other.example"},
+		"another host":      {endpoint: "https://other.example/oauth/device_authorization", elsewhere: "https://other.example"},
+		"plain http":        {endpoint: "http://kosli.example/oauth/device_authorization", elsewhere: "http://kosli.example"},
+		"another port":      {endpoint: "https://kosli.example:8443/oauth/device_authorization", elsewhere: "https://kosli.example:8443"},
+		"a user's host":     {endpoint: "https://kosli.example@other.example/oauth/device_authorization", elsewhere: "https://other.example"},
+		"a look-alike host": {endpoint: "https://kosl\u0130.example/oauth/device_authorization", elsewhere: "https://kosl\u0130.example"},
+		"a longer host":     {endpoint: "https://kosli.example.other.example/oauth/device_authorization", elsewhere: "https://kosli.example.other.example"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := &logintest.Server{Metadata: deviceMetadata(tc.endpoint), Device: logintest.DeviceAuthorization}

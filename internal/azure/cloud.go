@@ -5,13 +5,13 @@ import (
 	"maps"
 	"net/url"
 	"regexp"
-	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/cloud"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/containers/azcontainerregistry"
+	"github.com/kosli-dev/cli/internal/requests"
 )
 
 var azureClouds = map[string]cloud.Configuration{
@@ -85,10 +85,10 @@ var appServiceDomains = map[string]string{
 // unique default hostname form "<app>-<hash>.scm.<region>.<domain>".
 func checkKuduHost(cloudName, appName, host string) error {
 	domain := regexp.QuoteMeta(appServiceDomains[cloudName])
-	app := regexp.QuoteMeta(strings.ToLower(appName))
+	app := regexp.QuoteMeta(requests.LowerHost(appName))
 	classic := regexp.MustCompile(`^` + app + `\.scm\.` + domain + `$`)
 	unique := regexp.MustCompile(`^` + app + `-[a-z0-9]+\.scm\.[a-z0-9-]+\.` + domain + `$`)
-	h := strings.ToLower(host)
+	h := requests.LowerHost(host)
 	if domain != "" && (classic.MatchString(h) || unique.MatchString(h)) {
 		return nil
 	}

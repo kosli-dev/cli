@@ -31,6 +31,7 @@ import (
 	"github.com/kosli-dev/cli/internal/digest"
 	"github.com/kosli-dev/cli/internal/filters"
 	"github.com/kosli-dev/cli/internal/logger"
+	"github.com/kosli-dev/cli/internal/requests"
 	"github.com/kosli-dev/cli/internal/server"
 	"github.com/kosli-dev/cli/internal/utils"
 )
@@ -62,7 +63,8 @@ type AzureClient struct {
 	credential       azcore.TokenCredential
 	cloud            cloud.Configuration
 	// transport carries the Kudu download as well as the SDK's requests; nil
-	// means http.DefaultClient.
+	// means the SDK's own default client, and kuduClient's client for the
+	// download.
 	transport policy.Transporter
 }
 
@@ -271,6 +273,22 @@ func (azureClient *AzureClient) trustedKuduHost(app *armappservice.Site) (string
 	return host, nil
 }
 
+// kuduClient sends the Kudu download through transport, and follows a redirect
+// only on the Kudu host's origin, since the download carries the bearer token.
+// A transport that is not an *http.Client is a test's, and is used as it is.
+func kuduClient(transport policy.Transporter) policy.Transporter {
+	client, ok := transport.(*http.Client)
+	if !ok && transport != nil {
+		return transport
+	}
+	var held http.Client
+	if ok {
+		held = *client
+	}
+	held.CheckRedirect = requests.CheckSameOriginRedirect
+	return &held
+}
+
 // downloadAppPackage downloads the zip package of a non-docker web app
 func (azureClient *AzureClient) downloadAppPackage(ctx context.Context, appName, host, bearerToken, destination string) error {
 	kuduZipURL := (&url.URL{Scheme: "https", Host: host, Path: "/api/zip/site/wwwroot/"}).String()
@@ -280,11 +298,7 @@ func (azureClient *AzureClient) downloadAppPackage(ctx context.Context, appName,
 	}
 	req.Header.Set("Authorization", "Bearer "+bearerToken)
 
-	var client policy.Transporter = http.DefaultClient
-	if azureClient.transport != nil {
-		client = azureClient.transport
-	}
-	resp, err := client.Do(req)
+	resp, err := kuduClient(azureClient.transport).Do(req)
 	if err != nil {
 		return err
 	}
@@ -564,7 +578,7 @@ var acrLoginServerSuffixes = []string{".azurecr.io", ".azurecr.cn", ".azurecr.us
 // isACRLoginServer reports whether domain is an Azure Container Registry login
 // server, matching on a whole label so that "azurecr.io.example.com" is not one.
 func isACRLoginServer(domain string) bool {
-	h := strings.ToLower(domain)
+	h := requests.LowerHost(domain)
 	if hostWithoutPort, _, err := net.SplitHostPort(h); err == nil {
 		h = hostWithoutPort
 	}
