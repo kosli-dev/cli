@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kosli-dev/cli/internal/requests"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
@@ -418,6 +419,11 @@ func TestAttestArtifactFailOnAttestErrorByStatus(t *testing.T) {
 		},
 	}
 	runTestCmd(t, tests)
+}
+
+func TestIsSetupErrorCountsARefusedRedirect(t *testing.T) {
+	refused := fmt.Errorf("attesting: %w", &requests.CrossOriginRedirectError{From: "https://app.kosli.com", To: "http://app.kosli.com"})
+	require.True(t, isSetupError(refused), "a redirect from https onto plain http is refused every time, so it must not be softened to a warning")
 }
 
 // fakeKosliHost records what each attestation request carried.
