@@ -162,13 +162,13 @@ func (suite *SnapshotCloudRunTestSuite) TestSnapshotCloudRunCmd() {
 			wantError:   true,
 			name:        "10 snapshot cloud-run fails if --include-regex is an invalid regex",
 			cmd:         fmt.Sprintf(`snapshot cloud-run %s --project p --region r --include-regex "[invalid" --dry-run %s`, suite.envName, suite.defaultKosliArguments),
-			goldenRegex: `invalid include name regex pattern \[invalid: error parsing regexp: missing closing \]`,
+			goldenRegex: `invalid --include-regex pattern '\[invalid': error parsing regexp: missing closing \]`,
 		},
 		{
 			wantError:   true,
 			name:        "11 snapshot cloud-run fails if --exclude-regex is an invalid regex",
 			cmd:         fmt.Sprintf(`snapshot cloud-run %s --project p --region r --exclude-regex "[invalid" --dry-run %s`, suite.envName, suite.defaultKosliArguments),
-			goldenRegex: `invalid exclude name regex pattern \[invalid: error parsing regexp: missing closing \]`,
+			goldenRegex: `invalid --exclude-regex pattern '\[invalid': error parsing regexp: missing closing \]`,
 		},
 	}
 
@@ -220,7 +220,7 @@ func (suite *SnapshotCloudRunTestSuite) TestSnapshotCloudRunFilter_InvalidRegexF
 		wantError: true,
 		name:      "snapshot cloud-run fails on an invalid --exclude-regex that no name reaches",
 		cmd:       fmt.Sprintf(`snapshot cloud-run %s --project p --region r --dry-run --exclude alpha,beta --exclude-regex "[invalid" %s`, suite.envName, suite.defaultKosliArguments),
-		golden:    "Error: invalid exclude name regex pattern [invalid: error parsing regexp: missing closing ]: `[invalid`\n",
+		golden:    "Error: invalid --exclude-regex pattern '[invalid': error parsing regexp: missing closing ]: `[invalid`\n",
 	}})
 }
 

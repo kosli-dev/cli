@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"regexp"
 
 	"github.com/kosli-dev/cli/internal/gke"
 	"github.com/kosli-dev/cli/internal/kube"
@@ -98,17 +97,7 @@ func newSnapshotGKECmd(out io.Writer) *cobra.Command {
 			if err := MuXRequiredFlags(cmd, []string{"project", "folder", "organization"}, true); err != nil {
 				return err
 			}
-			for _, pair := range [][]string{
-				{"namespaces", "exclude-namespaces"},
-				{"namespaces", "exclude-namespaces-regex"},
-				{"namespaces-regex", "exclude-namespaces"},
-				{"namespaces-regex", "exclude-namespaces-regex"},
-			} {
-				if err := MuXRequiredFlags(cmd, pair, false); err != nil {
-					return err
-				}
-			}
-			return o.validateRegexFlags()
+			return validateRegexFlag("clusters-regex", o.filter.Clusters.IncludeNamesRegex)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.run(cmd.Context(), args)
@@ -121,32 +110,15 @@ func newSnapshotGKECmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringSliceVar(&o.filter.Clusters.IncludeNames, "clusters", []string{}, gkeClustersFlag)
 	cmd.Flags().StringSliceVar(&o.filter.Clusters.IncludeNamesRegex, "clusters-regex", []string{}, gkeClustersRegexFlag)
 	cmd.Flags().StringSliceVar(&o.filter.Locations, "locations", []string{}, gkeLocationsFlag)
-	cmd.Flags().StringSliceVarP(&o.filter.Namespaces.IncludeNames, "namespaces", "n", []string{}, namespacesFlag)
-	cmd.Flags().StringSliceVar(&o.filter.Namespaces.IncludeNamesRegex, "namespaces-regex", []string{}, gkeNamespacesRegexFlag)
-	cmd.Flags().StringSliceVarP(&o.filter.Namespaces.ExcludeNames, "exclude-namespaces", "x", []string{}, gkeExcludeNamespacesFlag)
-	cmd.Flags().StringSliceVar(&o.filter.Namespaces.ExcludeNamesRegex, "exclude-namespaces-regex", []string{}, gkeExcludeNamespacesRegexFlag)
+	addResourceFilterFlags(cmd, &o.filter.Namespaces, resourceFilterFlags{
+		include:      filterFlag{name: "namespaces", shorthand: "n", usage: namespacesFlag},
+		includeRegex: filterFlag{name: "namespaces-regex", usage: gkeNamespacesRegexFlag},
+		exclude:      filterFlag{name: "exclude-namespaces", shorthand: "x", usage: gkeExcludeNamespacesFlag},
+		excludeRegex: filterFlag{name: "exclude-namespaces-regex", usage: gkeExcludeNamespacesRegexFlag},
+	})
 	addGenericFlag(cmd, &o.generic)
 	addDryRunFlag(cmd)
 	return cmd
-}
-
-// validateRegexFlags rejects invalid patterns up front, since Select reports only those a pod reaches.
-func (o *snapshotGKEOptions) validateRegexFlags() error {
-	for _, f := range []struct {
-		name     string
-		patterns []string
-	}{
-		{"clusters-regex", o.filter.Clusters.IncludeNamesRegex},
-		{"namespaces-regex", o.filter.Namespaces.IncludeNamesRegex},
-		{"exclude-namespaces-regex", o.filter.Namespaces.ExcludeNamesRegex},
-	} {
-		for _, pattern := range f.patterns {
-			if _, err := regexp.Compile(pattern); err != nil {
-				return fmt.Errorf("invalid --%s pattern '%s': %v", f.name, pattern, err)
-			}
-		}
-	}
-	return nil
 }
 
 func (o *snapshotGKEOptions) parent() string {
