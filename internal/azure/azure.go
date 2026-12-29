@@ -79,8 +79,7 @@ func (c *AzureConfig) ProviderAndLabel() (string, string) {
 	return "azure", "pull request"
 }
 
-// This is the old implementation, it will be removed after the PR payload is enhanced for Azure
-func (c *AzureConfig) PREvidenceForCommitV1(ctx context.Context, commit string) ([]*types.PREvidence, error) {
+func (c *AzureConfig) PREvidenceForCommit(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
 	prs, err := c.PullRequestsForCommit(ctx, commit)
 	if err != nil {
@@ -96,42 +95,8 @@ func (c *AzureConfig) PREvidenceForCommitV1(ctx context.Context, commit string) 
 	return pullRequestsEvidence, nil
 }
 
-func (c *AzureConfig) PREvidenceForCommit(ctx context.Context, commit string) ([]*types.PREvidence, error) {
-	pullRequestsEvidence := []*types.PREvidence{}
-	prs, err := c.PullRequestsForCommit(ctx, commit)
-	if err != nil {
-		return pullRequestsEvidence, err
-	}
-	for _, pr := range prs {
-		evidence, err := c.newPRAzureEvidenceV2(ctx, pr)
-		if err != nil {
-			return pullRequestsEvidence, err
-		}
-		pullRequestsEvidence = append(pullRequestsEvidence, evidence)
-	}
-	return pullRequestsEvidence, nil
-}
-
+// newPRAzureEvidence creates a new PREvidence for a given pull request
 func (c *AzureConfig) newPRAzureEvidence(ctx context.Context, pr git.GitPullRequest) (*types.PREvidence, error) {
-	prID := strconv.Itoa(value(pr.PullRequestId))
-	url, err := url.JoinPath(c.OrgURL, c.Project, "_git", c.Repository, "pullrequest", prID)
-	if err != nil {
-		return nil, err
-	}
-	evidence := &types.PREvidence{
-		URL:         url,
-		MergeCommit: value(value(pr.LastMergeCommit).CommitId),
-		State:       string(value(pr.Status)),
-	}
-	evidence.Approvers, err = c.GetPullRequestApprovers(ctx, value(pr.PullRequestId), 1)
-	if err != nil {
-		return evidence, err
-	}
-	return evidence, nil
-}
-
-// newPRAzureEvidenceV2 creates a new PREvidence for a given pull request in V2 format
-func (c *AzureConfig) newPRAzureEvidenceV2(ctx context.Context, pr git.GitPullRequest) (*types.PREvidence, error) {
 	prID := strconv.Itoa(value(pr.PullRequestId))
 	prURL, err := url.JoinPath(c.OrgURL, c.Project, "_git", c.Repository, "pullrequest", prID)
 	if err != nil {
@@ -253,15 +218,6 @@ func (c *AzureConfig) PullRequestsForCommit(ctx context.Context, commit string) 
 	return prs, nil
 }
 
-// GetPullRequestApprovers returns a list of approvers for a given pull request
-func (c *AzureConfig) GetPullRequestApprovers(ctx context.Context, prNumber, version int) ([]any, error) {
-	reviewers, err := c.pullRequestReviewers(ctx, prNumber)
-	if err != nil {
-		return nil, err
-	}
-	return azureApprovers(reviewers, version), nil
-}
-
 // GetPullRequestReviews returns a PR's approvers and its reviews: each
 // reviewer's current vote, since Azure keeps no history of them.
 func (c *AzureConfig) GetPullRequestReviews(ctx context.Context, prNumber int) ([]any, []types.PRApprovals, error) {
@@ -269,7 +225,7 @@ func (c *AzureConfig) GetPullRequestReviews(ctx context.Context, prNumber int) (
 	if err != nil {
 		return nil, nil, err
 	}
-	return azureApprovers(reviewers, 2), azureReviews(reviewers), nil
+	return azureApprovers(reviewers), azureReviews(reviewers), nil
 }
 
 func (c *AzureConfig) pullRequestReviewers(ctx context.Context, prNumber int) ([]git.IdentityRefWithVote, error) {
@@ -305,18 +261,14 @@ func azureIdentity(format string, name, qualifier *string) string {
 	return fmt.Sprintf(format, value(name), value(qualifier))
 }
 
-func azureApprovers(reviewers []git.IdentityRefWithVote, version int) []any {
+func azureApprovers(reviewers []git.IdentityRefWithVote) []any {
 	var approvers []any
 	for _, r := range reviewers {
 		if approverName := azureIdentity("%s (%s)", r.DisplayName, r.UniqueName); value(r.Vote) == 10 && approverName != "" {
-			if version == 1 {
-				approvers = append(approvers, approverName)
-			} else {
-				approvers = append(approvers, types.PRApprovals{
-					Username: approverName,
-					State:    "APPROVED",
-				})
-			}
+			approvers = append(approvers, types.PRApprovals{
+				Username: approverName,
+				State:    "APPROVED",
+			})
 		}
 	}
 	return approvers

@@ -131,7 +131,7 @@ func TestGetMergeRequestReviews_ReadsApprovalsAndReviewers(t *testing.T) {
 	}, reviews)
 }
 
-func TestNewPRGitlabEvidenceV2_RecordsReviews(t *testing.T) {
+func TestNewPRGitlabEvidence_RecordsReviews(t *testing.T) {
 	ts := approvalsServer(t,
 		`{"approved_by":[]}`,
 		`[{"user":{"name":"Bob","username":"bob"},"state":"requested_changes","created_at":"2026-03-01T12:00:00Z"}]`,
@@ -139,7 +139,7 @@ func TestNewPRGitlabEvidenceV2_RecordsReviews(t *testing.T) {
 	now := time.Now()
 	mr := &gitlab.BasicMergeRequest{IID: 3, Author: &gitlab.BasicUser{}, CreatedAt: &now, MergedAt: &now}
 
-	evidence, err := newPaginationConfig(ts.URL).newPRGitlabEvidenceV2(context.Background(), mr)
+	evidence, err := newPaginationConfig(ts.URL).newPRGitlabEvidence(context.Background(), mr)
 	require.NoError(t, err)
 	require.Equal(t, []types.PRApprovals{{Username: "Bob (@bob)", State: types.ReviewChangesRequested}}, evidence.Reviews)
 }

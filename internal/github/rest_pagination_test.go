@@ -63,32 +63,6 @@ func TestPullRequestsForCommit_FollowsLinkHeader(t *testing.T) {
 	require.Contains(t, ts.queries[1], "page=2")
 }
 
-func TestGetPullRequestApprovers_FindsApproverOnSecondPage(t *testing.T) {
-	// The APPROVED filter runs after fetching, so an approval on page 2 was
-	// dropped entirely before pagination (#1082).
-	ts := newRestTestServer(t, "/api/v3/repos/test-org/test-repo/pulls/5/reviews",
-		`[{"state":"COMMENTED","user":{"login":"bob"}}]`,
-		`[{"state":"APPROVED","user":{"login":"ada"}}]`,
-	)
-
-	approvers, err := newRestConfig(ts.URL).GetPullRequestApprovers(context.Background(), 5)
-	require.NoError(t, err)
-	require.Equal(t, []string{"ada"}, approvers)
-	require.Contains(t, ts.queries[0], "per_page=100")
-}
-
-func TestGetPullRequestApprovers_DeletedAccountIsNotCounted(t *testing.T) {
-	// REST sends a deleted reviewer as user null, and "ghost" elsewhere.
-	ts := newRestTestServer(t, "/api/v3/repos/test-org/test-repo/pulls/5/reviews",
-		`[{"state":"APPROVED","user":null}]`,
-		`[{"state":"APPROVED","user":{"login":"ghost"}},{"state":"APPROVED","user":{"login":"ada"}}]`,
-	)
-
-	approvers, err := newRestConfig(ts.URL).GetPullRequestApprovers(context.Background(), 5)
-	require.NoError(t, err)
-	require.Equal(t, []string{"ada"}, approvers)
-}
-
 func TestPullRequestsForCommit_ReturnsErrorFromSecondPage(t *testing.T) {
 	calls := 0
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -105,36 +79,6 @@ func TestPullRequestsForCommit_ReturnsErrorFromSecondPage(t *testing.T) {
 
 	_, err := newRestConfig(ts.URL).PullRequestsForCommit(context.Background(), "abc123")
 	require.Error(t, err)
-}
-
-func TestGetPullRequestApprovers_DeduplicatesRepeatApprovals(t *testing.T) {
-	// A reviewer can approve, request changes, then approve again. These
-	// entries carry no timestamp, so the repeat is noise.
-	ts := newRestTestServer(t, "/api/v3/repos/test-org/test-repo/pulls/5/reviews",
-		`[{"state":"APPROVED","user":{"login":"ada"}},{"state":"CHANGES_REQUESTED","user":{"login":"ada"}}]`,
-		`[{"state":"APPROVED","user":{"login":"ada"}},{"state":"APPROVED","user":{"login":"grace"}}]`,
-	)
-
-	approvers, err := newRestConfig(ts.URL).GetPullRequestApprovers(context.Background(), 5)
-	require.NoError(t, err)
-	require.Equal(t, []string{"ada", "grace"}, approvers)
-}
-
-func TestGetPullRequestApprovers_ErrorsWhenNextPageDoesNotAdvance(t *testing.T) {
-	// Without the guard a server pinning NextPage re-reads the same page until
-	// the cap fires, accumulating duplicate work rather than failing.
-	calls := 0
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		w.Header().Set("Link", `<https://example.invalid/x?page=1>; rel="next"`)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprint(w, `[{"state":"APPROVED","user":{"login":"ada"}}]`)
-	}))
-	defer ts.Close()
-
-	_, err := newRestConfig(ts.URL).GetPullRequestApprovers(context.Background(), 5)
-	require.ErrorContains(t, err, "did not advance")
-	require.Equal(t, 1, calls)
 }
 
 // alwaysMorePages advertises a next page forever, so only the cap stops it.
@@ -163,20 +107,8 @@ func TestListPullRequestsForCommit_ErrorsPastMaxPages(t *testing.T) {
 	require.Equal(t, 2, *calls)
 }
 
-func TestListApprovers_ErrorsPastMaxPages(t *testing.T) {
-	ts, calls := alwaysMorePages(t, `[{"state":"APPROVED","user":{"login":"ada"}}]`)
-	config := newRestConfig(ts.URL)
-	client, err := NewGithubClientFromToken(context.Background(), config.Token, config.BaseURL, false)
-	require.NoError(t, err)
-
-	got, err := config.listApprovers(context.Background(), client, 5, 2)
-	require.ErrorContains(t, err, "2 pages")
-	require.Nil(t, got, "no partial result on an error path")
-	require.Equal(t, 2, *calls)
-}
-
-// Mirror of TestGetPullRequestApprovers_ErrorsWhenNextPageDoesNotAdvance for
-// the identical guard in the PRs-for-commit loop.
+// Without the guard a server pinning NextPage re-reads the same page until the
+// cap fires, accumulating duplicate work rather than failing.
 func TestPullRequestsForCommit_ErrorsWhenNextPageDoesNotAdvance(t *testing.T) {
 	calls := 0
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

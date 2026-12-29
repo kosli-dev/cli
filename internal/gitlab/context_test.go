@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kosli-dev/cli/internal/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -26,11 +25,9 @@ func TestGitlabCallsWithACancelledContextSendNothing(t *testing.T) {
 
 	for name, call := range map[string]func() error{
 		"merge requests for a commit": func() error { _, err := config.MergeRequestsForCommit(cancelled, "abc123"); return err },
-		"merge request approvers":     func() error { _, err := config.GetMergeRequestApprovers(cancelled, 3, 1); return err },
 		"merge request reviews":       func() error { _, _, err := config.GetMergeRequestReviews(cancelled, 3); return err },
 		"merge request commits":       func() error { _, err := config.GetMergeRequestCommits(cancelled, mrWithIID(3)); return err },
-		"evidence, old payload":       func() error { _, err := config.PREvidenceForCommitV1(cancelled, "abc123"); return err },
-		"evidence, new payload":       func() error { _, err := config.PREvidenceForCommit(cancelled, "abc123"); return err },
+		"merge request evidence":      func() error { _, err := config.PREvidenceForCommit(cancelled, "abc123"); return err },
 	} {
 		t.Run(name, func(t *testing.T) {
 			requests.Store(0)
@@ -75,33 +72,22 @@ func newHoldingGitlab(t *testing.T, hold int, cancel context.CancelFunc) *holdin
 }
 
 func TestGitlabLookupCancelledDuringAnyRequestEndsThere(t *testing.T) {
-	for name, lookup := range map[string]func(context.Context, *GitlabConfig) ([]*types.PREvidence, error){
-		"old payload": func(ctx context.Context, c *GitlabConfig) ([]*types.PREvidence, error) {
-			return c.PREvidenceForCommitV1(ctx, oddCommit)
-		},
-		"new payload": func(ctx context.Context, c *GitlabConfig) ([]*types.PREvidence, error) {
-			return c.PREvidenceForCommit(ctx, oddCommit)
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			whole := newHoldingGitlab(t, holdsNothing, func() {})
-			_, err := lookup(context.Background(), newPaginationConfig(whole.URL))
-			require.NoError(t, err)
-			total := int(whole.requests.Load())
-			require.Positive(t, total)
+	whole := newHoldingGitlab(t, holdsNothing, func() {})
+	_, err := newPaginationConfig(whole.URL).PREvidenceForCommit(context.Background(), oddCommit)
+	require.NoError(t, err)
+	total := int(whole.requests.Load())
+	require.Positive(t, total)
 
-			for hold := range total {
-				t.Run(fmt.Sprintf("request %d of %d", hold+1, total), func(t *testing.T) {
-					ctx, cancel := context.WithCancel(context.Background())
-					defer cancel()
-					gitlab := newHoldingGitlab(t, hold, cancel)
+	for hold := range total {
+		t.Run(fmt.Sprintf("request %d of %d", hold+1, total), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			gitlab := newHoldingGitlab(t, hold, cancel)
 
-					_, err := lookup(ctx, newPaginationConfig(gitlab.URL))
+			_, err := newPaginationConfig(gitlab.URL).PREvidenceForCommit(ctx, oddCommit)
 
-					require.ErrorIs(t, err, context.Canceled)
-					require.EqualValues(t, hold+1, gitlab.requests.Load())
-				})
-			}
+			require.ErrorIs(t, err, context.Canceled)
+			require.EqualValues(t, hold+1, gitlab.requests.Load())
 		})
 	}
 }

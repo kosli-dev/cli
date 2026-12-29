@@ -140,7 +140,6 @@ func TestAzureDevOpsCallsWithACancelledContextSendNothing(t *testing.T) {
 	for name, call := range map[string]func() error{
 		"pull requests for a commit": func() error { _, err := config.PullRequestsForCommit(cancelled, "abc123"); return err },
 		"pull request evidence":      func() error { _, err := config.PREvidenceForCommit(cancelled, "abc123"); return err },
-		"pull request approvers":     func() error { _, err := config.GetPullRequestApprovers(cancelled, prID, 2); return err },
 		"pull request reviews":       func() error { _, _, err := config.GetPullRequestReviews(cancelled, prID); return err },
 		"pull request commits": func() error {
 			_, err := config.GetPullRequestCommits(cancelled, git.GitPullRequest{PullRequestId: &prID})

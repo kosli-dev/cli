@@ -82,16 +82,7 @@ func (c *Config) ProviderAndLabel() (string, string) {
 	return "bitbucket", "pull request"
 }
 
-// This is the old implementation, it will be removed after the PR payload is enhanced for Bitbucket
-func (c *Config) PREvidenceForCommitV1(ctx context.Context, commit string) ([]*types.PREvidence, error) {
-	return c.getPullRequestsFromBitbucketApi(ctx, commit, 1)
-}
-
 func (c *Config) PREvidenceForCommit(ctx context.Context, commit string) ([]*types.PREvidence, error) {
-	return c.getPullRequestsFromBitbucketApi(ctx, commit, 2)
-}
-
-func (c *Config) getPullRequestsFromBitbucketApi(ctx context.Context, commit string, version int) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
 
 	url, err := url.JoinPath("https://api.bitbucket.org/2.0/repositories", c.Workspace, c.Repository, "commit", commit, "pullrequests")
@@ -114,7 +105,7 @@ func (c *Config) getPullRequestsFromBitbucketApi(ctx context.Context, commit str
 	}
 	switch response.Resp.StatusCode {
 	case 200:
-		pullRequestsEvidence, err = c.parseBitbucketResponse(ctx, commit, response, version)
+		pullRequestsEvidence, err = c.parseBitbucketResponse(ctx, commit, response)
 		if err != nil {
 			return pullRequestsEvidence, err
 		}
@@ -130,7 +121,7 @@ func (c *Config) getPullRequestsFromBitbucketApi(ctx context.Context, commit str
 }
 
 // parseBitbucketResponse parses the response from the Bitbucket API and returns the pull requests evidence
-func (c *Config) parseBitbucketResponse(ctx context.Context, commit string, response *requests.HTTPResponse, version int) ([]*types.PREvidence, error) {
+func (c *Config) parseBitbucketResponse(ctx context.Context, commit string, response *requests.HTTPResponse) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
 	var responseData map[string]any
 	err := json.Unmarshal([]byte(response.Body), &responseData)
@@ -147,7 +138,7 @@ func (c *Config) parseBitbucketResponse(ctx context.Context, commit string, resp
 		if apiURL == "" {
 			return pullRequestsEvidence, fmt.Errorf("a pull request in the Bitbucket reply has no links.self.href")
 		}
-		evidence, err := c.getPullRequestDetailsFromBitbucket(ctx, apiURL, str(obj(links, "html"), "href"), commit, version)
+		evidence, err := c.getPullRequestDetailsFromBitbucket(ctx, apiURL, str(obj(links, "html"), "href"), commit)
 		if err != nil {
 			return pullRequestsEvidence, err
 		}
@@ -158,7 +149,7 @@ func (c *Config) parseBitbucketResponse(ctx context.Context, commit string, resp
 }
 
 // getPullRequestDetailsFromBitbucket gets the details of a pull request from the Bitbucket API
-func (c *Config) getPullRequestDetailsFromBitbucket(ctx context.Context, prApiUrl, prHtmlLink, commit string, version int) (*types.PREvidence, error) {
+func (c *Config) getPullRequestDetailsFromBitbucket(ctx context.Context, prApiUrl, prHtmlLink, commit string) (*types.PREvidence, error) {
 	c.Logger.Debug("getting pull request details for %s", prApiUrl)
 	evidence := &types.PREvidence{}
 
@@ -193,55 +184,49 @@ func (c *Config) getPullRequestDetailsFromBitbucket(ctx context.Context, prApiUr
 		if len(participants) > 0 {
 			for _, p := range participants {
 				if username := approvedBy(p); username != "" {
-					if version == 1 {
-						approvers = append(approvers, username)
-					} else {
-						approvalTimestamp, err := parseRFC3339NanoTimestamp(str(p, "participated_on"), "participated_on")
-						if err != nil {
-							return evidence, err
-						}
-						approvers = append(approvers, types.PRApprovals{
-							Username:  username,
-							State:     str(p, "state"),
-							Timestamp: approvalTimestamp,
-						})
+					approvalTimestamp, err := parseRFC3339NanoTimestamp(str(p, "participated_on"), "participated_on")
+					if err != nil {
+						return evidence, err
 					}
+					approvers = append(approvers, types.PRApprovals{
+						Username:  username,
+						State:     str(p, "state"),
+						Timestamp: approvalTimestamp,
+					})
 				}
 			}
 			evidence.Approvers = approvers
 		} else {
 			c.Logger.Debug("no approvers found")
 		}
-		if version == 2 {
-			evidence.Author = str(obj(responseData, "author"), "display_name")
-			createdAt, err := parseRFC3339NanoTimestamp(str(responseData, "created_on"), "created_on")
-			if err != nil {
-				return evidence, err
-			}
-			evidence.CreatedAt = createdAt
-			mergedAt, err := parseRFC3339NanoTimestamp(str(responseData, "updated_on"), "updated_on")
-			if err != nil {
-				return evidence, err
-			}
-			evidence.MergedAt = mergedAt
-			evidence.Title = str(responseData, "title")
-			evidence.HeadRef = bitbucketBranchName(responseData, "source")
-			evidence.BaseRef = bitbucketBranchName(responseData, "destination")
+		evidence.Author = str(obj(responseData, "author"), "display_name")
+		createdAt, err := parseRFC3339NanoTimestamp(str(responseData, "created_on"), "created_on")
+		if err != nil {
+			return evidence, err
+		}
+		evidence.CreatedAt = createdAt
+		mergedAt, err := parseRFC3339NanoTimestamp(str(responseData, "updated_on"), "updated_on")
+		if err != nil {
+			return evidence, err
+		}
+		evidence.MergedAt = mergedAt
+		evidence.Title = str(responseData, "title")
+		evidence.HeadRef = bitbucketBranchName(responseData, "source")
+		evidence.BaseRef = bitbucketBranchName(responseData, "destination")
 
-			prID, ok := responseData["id"].(float64)
-			if !ok {
-				return evidence, fmt.Errorf("the pull request at %s has no id", prApiUrl)
-			}
-			prCommits, err := c.getPullRequestCommitsFromBitbucket(ctx, int(prID))
-			if err != nil {
-				return evidence, err
-			}
-			evidence.Commits = prCommits
+		prID, ok := responseData["id"].(float64)
+		if !ok {
+			return evidence, fmt.Errorf("the pull request at %s has no id", prApiUrl)
+		}
+		prCommits, err := c.getPullRequestCommitsFromBitbucket(ctx, int(prID))
+		if err != nil {
+			return evidence, err
+		}
+		evidence.Commits = prCommits
 
-			evidence.Reviews, err = bitbucketReviews(participants)
-			if err != nil {
-				return evidence, err
-			}
+		evidence.Reviews, err = bitbucketReviews(participants)
+		if err != nil {
+			return evidence, err
 		}
 	} else {
 		return evidence, fmt.Errorf("failed to get PR details, got %s instead of HTTP 200 OK", requests.HTTPStatus(response.Resp.StatusCode))

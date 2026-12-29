@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -185,7 +186,7 @@ var oddAllowedSkips = map[string]string{
 }
 
 // TestPREvidenceOddReplies nulls each value (and empties each list) of each
-// Azure DevOps reply in turn, through V1 and V2, and checks the evidence code
+// Azure DevOps reply in turn and checks the evidence code
 // never panics, fails only on a null list item or an allowed value, and
 // otherwise loses only what that value fed.
 func TestPREvidenceOddReplies(t *testing.T) {
@@ -194,43 +195,26 @@ func TestPREvidenceOddReplies(t *testing.T) {
 	t.Cleanup(server.Close)
 	config := NewAzureConfig("pat", server.URL+"/fabrikam", "Fabrikam-Fiber-Git", "Fabrikam-Fiber-Git")
 
-	entryPoints := []struct {
-		name    string
-		fetch   func(context.Context, string) ([]*types.PREvidence, error)
-		replies []string
-	}{
-		{"V1", config.PREvidenceForCommitV1, []string{"pullRequestQuery", "reviewers"}},
-		{"V2", config.PREvidenceForCommit, []string{"pullRequestQuery", "commits", "reviewers"}},
-	}
-	for _, entry := range entryPoints {
-		fake.set(oddBaselineReplies)
-		baseline, err := entry.fetch(context.Background(), oddMergeCommit)
+	fake.set(oddBaselineReplies)
+	baseline, err := config.PREvidenceForCommit(context.Background(), oddMergeCommit)
+	require.NoError(t, err)
+	require.Len(t, baseline, 1)
+	requireFullAzureEvidence(t, baseline[0])
+
+	for reply, body := range oddBaselineReplies {
+		variants, err := testHelpers.NullVariants([]byte(body))
 		require.NoError(t, err)
-		require.Len(t, baseline, 1)
-		if entry.name == "V2" {
-			requireFullAzureEvidence(t, baseline[0])
-		} else {
-			require.Equal(t, []any{"Normal Paulk (fabrikamfiber16@hotmail.com)"}, baseline[0].Approvers)
-		}
+		for _, v := range variants {
+			t.Run(reply+"/"+v.Path, func(t *testing.T) {
+				replies := maps.Clone(oddBaselineReplies)
+				replies[reply] = string(v.Body)
+				fake.set(replies)
 
-		for _, reply := range entry.replies {
-			variants, err := testHelpers.NullVariants([]byte(oddBaselineReplies[reply]))
-			require.NoError(t, err)
-			for _, v := range variants {
-				t.Run(entry.name+"/"+reply+"/"+v.Path, func(t *testing.T) {
-					replies := map[string]string{}
-					for k, body := range oddBaselineReplies {
-						replies[k] = body
-					}
-					replies[reply] = string(v.Body)
-					fake.set(replies)
-
-					outcome := testHelpers.EvidenceOutcome(baseline, func() ([]*types.PREvidence, error) {
-						return entry.fetch(context.Background(), oddMergeCommit)
-					})
-					requireOddRule(t, reply, v.Path, outcome)
+				outcome := testHelpers.EvidenceOutcome(baseline, func() ([]*types.PREvidence, error) {
+					return config.PREvidenceForCommit(context.Background(), oddMergeCommit)
 				})
-			}
+				requireOddRule(t, reply, v.Path, outcome)
+			})
 		}
 	}
 }
@@ -342,19 +326,15 @@ func TestPREvidenceReviewerWithNoIdentity(t *testing.T) {
 ]}`, tc.vote)
 			fake.set(replies)
 
-			v1, err := config.PREvidenceForCommitV1(context.Background(), oddMergeCommit)
+			evidence, err := config.PREvidenceForCommit(context.Background(), oddMergeCommit)
 			require.NoError(t, err)
-			require.Equal(t, []any{known}, v1[0].Approvers)
-
-			v2, err := config.PREvidenceForCommit(context.Background(), oddMergeCommit)
-			require.NoError(t, err)
-			require.Equal(t, []any{types.PRApprovals{Username: known, State: "APPROVED"}}, v2[0].Approvers)
+			require.Equal(t, []any{types.PRApprovals{Username: known, State: "APPROVED"}}, evidence[0].Approvers)
 			wantReviews := []types.PRApprovals{}
 			if tc.state != "" {
 				wantReviews = append(wantReviews, types.PRApprovals{Username: "", State: tc.state})
 			}
 			wantReviews = append(wantReviews, types.PRApprovals{Username: known, State: types.ReviewApproved})
-			require.Equal(t, wantReviews, v2[0].Reviews)
+			require.Equal(t, wantReviews, evidence[0].Reviews)
 		})
 	}
 }
@@ -378,9 +358,9 @@ func TestPREvidenceReviewerWithOneName(t *testing.T) {
 			replies["reviewers"] = fmt.Sprintf(`{"count": 1, "value": [{"vote": 10, %q: "Normal Paulk", "id": "d6245f20-2af8-44f4-9451-8107cb2767db"}]}`, field)
 			fake.set(replies)
 
-			v1, err := config.PREvidenceForCommitV1(context.Background(), oddMergeCommit)
+			evidence, err := config.PREvidenceForCommit(context.Background(), oddMergeCommit)
 			require.NoError(t, err)
-			require.Equal(t, []any{want}, v1[0].Approvers)
+			require.Equal(t, []any{types.PRApprovals{Username: want, State: "APPROVED"}}, evidence[0].Approvers)
 		})
 	}
 }
@@ -402,9 +382,7 @@ func TestPREvidenceReviewerWithNoIDFails(t *testing.T) {
 ]}`
 	fake.set(replies)
 
-	_, err := config.PREvidenceForCommitV1(context.Background(), oddMergeCommit)
-	require.ErrorContains(t, err, "reviewer 0 of pull request 22 has no id")
-	_, err = config.PREvidenceForCommit(context.Background(), oddMergeCommit)
+	_, err := config.PREvidenceForCommit(context.Background(), oddMergeCommit)
 	require.ErrorContains(t, err, "reviewer 0 of pull request 22 has no id")
 }
 
