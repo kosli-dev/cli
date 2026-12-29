@@ -63,12 +63,6 @@ func (suite *ConfigCommandTestSuite) TestConfigCmd() {
 
 	tests := []cmdTestCase{
 		{
-			wantError: true,
-			name:      "cannot use --config-file with config command",
-			cmd:       "config --config-file xyz",
-			golden:    "Error: cannot use --config-file with config command\n",
-		},
-		{
 			name:   "can configure org",
 			cmd:    "config --org foo",
 			golden: fmt.Sprintf("default config file [%s] updated successfully.\n", defaultConfigFilePathFunc()),
@@ -261,6 +255,97 @@ func (suite *ConfigCommandTestSuite) TestConfigRefusesAnEmptyTokenGivenWithSet()
 
 	require.Error(suite.T(), err)
 	require.Equal(suite.T(), "Error: --set api-token was given an empty value: use --unset api-token to remove the token\n", output)
+}
+
+func (suite *ConfigCommandTestSuite) TestConfigWritesACustomConfigFile() {
+	suite.useTmpConfigFile()
+	home := []byte("org: home-org\n")
+	require.NoError(suite.T(), os.WriteFile(suite.tmpConfigFilePath, home, 0600))
+	custom := filepath.Join(suite.T().TempDir(), "kosli.yml")
+
+	_, output, _, _, err := executeCommandC("config --org foo --api-token top-secret --config-file " + custom)
+	require.NoError(suite.T(), err, output)
+	require.Equal(suite.T(), fmt.Sprintf("config file [%s] updated successfully.\n", custom), output)
+
+	stored, err := os.ReadFile(custom)
+	require.NoError(suite.T(), err)
+	require.Contains(suite.T(), string(stored), "org: foo")
+	require.NotContains(suite.T(), string(stored), "top-secret")
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(custom)
+		require.NoError(suite.T(), err)
+		require.Equal(suite.T(), os.FileMode(0600), info.Mode().Perm())
+	}
+
+	homeAfter, err := os.ReadFile(suite.tmpConfigFilePath)
+	require.NoError(suite.T(), err)
+	require.Equal(suite.T(), string(home), string(homeAfter))
+
+	suite.T().Setenv("KOSLI_CONFIG_FILE", custom)
+	require.Equal(suite.T(), "Bearer top-secret", suite.tokenSent())
+}
+
+func (suite *ConfigCommandTestSuite) TestConfigUpdatesACustomConfigFile() {
+	suite.useTmpConfigFile()
+	custom := filepath.Join(suite.T().TempDir(), "kosli.yaml")
+	require.NoError(suite.T(), os.WriteFile(custom, []byte("org: foo\nflow: old\n"), 0600))
+
+	_, output, _, _, err := executeCommandC("config --set flow=new --config-file " + custom)
+	require.NoError(suite.T(), err, output)
+
+	stored, err := os.ReadFile(custom)
+	require.NoError(suite.T(), err)
+	require.Contains(suite.T(), string(stored), "org: foo")
+	require.Contains(suite.T(), string(stored), "flow: new")
+}
+
+func (suite *ConfigCommandTestSuite) TestConfigWritesTheFileNamedByTheEnvironment() {
+	suite.useTmpConfigFile()
+	custom := filepath.Join(suite.T().TempDir(), "kosli.yml")
+	suite.T().Setenv("KOSLI_CONFIG_FILE", custom)
+
+	_, output, _, _, err := executeCommandC("config --org foo")
+	require.NoError(suite.T(), err, output)
+
+	require.FileExists(suite.T(), custom)
+	require.NoFileExists(suite.T(), suite.tmpConfigFilePath)
+}
+
+func (suite *ConfigCommandTestSuite) TestConfigWritesACustomConfigFileWithoutHomeDirectory() {
+	suite.tmpConfigFilePath = ""
+	suite.useTmpConfigFile()
+	suite.T().Chdir(suite.T().TempDir())
+
+	_, output, _, _, err := executeCommandC("config --org foo --config-file kosli.yml")
+	require.NoError(suite.T(), err, output)
+
+	require.FileExists(suite.T(), "kosli.yml")
+}
+
+func (suite *ConfigCommandTestSuite) TestConfigRefusesACustomConfigFileThatIsNotNamedAsYAML() {
+	suite.useTmpConfigFile()
+	for _, name := range []string{"kosli", "kosli.conf", "kosli.json"} {
+		suite.Run(name, func() {
+			custom := filepath.Join(suite.T().TempDir(), name)
+
+			_, output, _, _, err := executeCommandC("config --org foo --config-file " + custom)
+
+			require.Error(suite.T(), err)
+			require.Equal(suite.T(), fmt.Sprintf("Error: config file [%s] must have a .yml or .yaml extension\n", custom), output)
+			require.NoFileExists(suite.T(), custom)
+		})
+	}
+}
+
+func (suite *ConfigCommandTestSuite) TestConfigRefusesACustomConfigFileInAMissingDirectory() {
+	suite.useTmpConfigFile()
+	dir := filepath.Join(suite.T().TempDir(), "missing")
+
+	_, output, _, _, err := executeCommandC("config --org foo --config-file " + filepath.Join(dir, "kosli.yml"))
+
+	require.Error(suite.T(), err)
+	require.Equal(suite.T(), fmt.Sprintf("Error: setting config failed. Directory [%s] does not exist\n", dir), output)
+	require.NoDirExists(suite.T(), dir)
 }
 
 func (suite *ConfigCommandTestSuite) TestConfigHelpSaysHowValuesAreStored() {

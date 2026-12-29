@@ -19,7 +19,7 @@ type configOptions struct {
 	unSetKeys []string
 }
 
-const configShortDesc = `Config global Kosli flags values and store them in $HOME/.kosli.yml .  `
+const configShortDesc = `Config global Kosli flags values and store them in a config file, $HOME/.kosli.yml by default.  `
 
 const configLongDesc = configShortDesc + `
 
@@ -42,6 +42,9 @@ Other Kosli flags can be configured using the --set flag which takes a comma-sep
 Keys correspond to the specific flag name, capitalized. For instance: --flow would be set using --set FLOW=value
 Any other value given with --set is stored as given, in plain text.
 
+Use --config-file or KOSLI_CONFIG_FILE to create or update a custom config file instead of the default
+one. Its name must end in .yml or .yaml, and its directory must exist.
+
 The config file is made readable by your user only each time this command writes it.
 `
 
@@ -59,6 +62,11 @@ kosli config --set FLOW=yourFlowName
 
 # remove a key from the default config file
 kosli config --unset FLOW
+
+# create or update a custom config file
+kosli config --config-file=/path/to/kosli.yml \
+	--org=yourOrg \
+	--api-token=yourAPIToken
 `
 
 func newConfigCmd(out io.Writer) *cobra.Command {
@@ -69,12 +77,6 @@ func newConfigCmd(out io.Writer) *cobra.Command {
 		Long:    configLongDesc,
 		Example: configExample,
 		Args:    cobra.NoArgs,
-		PreRunE: func(cmd *cobra.Command, args []string) error {
-			if cmd.Flags().Changed("config-file") {
-				return fmt.Errorf("cannot use --config-file with config command")
-			}
-			return nil
-		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.run()
 		},
@@ -107,66 +109,71 @@ func (o *configOptions) run() error {
 	if err := o.checkSetAPIToken(); err != nil {
 		return err
 	}
-	path := defaultConfigFilePathFunc()
+	path := global.ConfigFile
 	// An empty path means no home directory could be resolved. Continuing would
 	// write the config into the current working directory, which is never where
 	// the default config file belongs.
 	if path == "" {
-		return errors.New("setting default config failed. Could not determine your home directory. Set HOME, or pass --config-file to the commands you run")
+		return errors.New("setting config failed. Could not determine your home directory. Set HOME, or name a config file with --config-file")
 	}
-	home := filepath.Dir(path)
-	configFileName := filepath.Base(path)
+	description := "default config file"
+	if path != defaultConfigFilePathFunc() {
+		description = "config file"
+		if err := checkCustomConfigFilePath(path); err != nil {
+			return err
+		}
+	}
 	permissions := os.FileMode(0600)
 
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, permissions)
 		if err != nil {
-			return fmt.Errorf("setting default config failed. Error creating file: %s", err)
+			return fmt.Errorf("setting config failed. Error creating file: %s", err)
 		}
 		if err := file.Close(); err != nil {
 			logger.Warn("failed to close config file %s: %v", path, err)
 		}
-		logger.Debug("default config file created successfully with permissions: %s", permissions)
+		logger.Debug("%s created successfully with permissions: %s", description, permissions)
 	} else if err != nil {
-		return fmt.Errorf("setting default config failed. Error checking file status: %s", err)
+		return fmt.Errorf("setting config failed. Error checking file status: %s", err)
 	}
 
 	// A file made by hand or by another tool keeps the mode it was made with,
 	// and viper writes into it without changing that mode.
 	if err := os.Chmod(path, permissions); err != nil {
-		return fmt.Errorf("setting default config failed. Error setting file permissions: %s", err)
+		return fmt.Errorf("setting config failed. Error setting file permissions: %s", err)
 	}
 
-	viper.SetConfigName(configFileName)
-	viper.AddConfigPath(home)
-	viper.SetConfigType("yaml")
+	v := viper.New()
+	v.SetConfigFile(path)
+	v.SetConfigType("yaml")
 
-	if err := viper.ReadInConfig(); err != nil {
-		return fmt.Errorf("setting default config failed. Error reading config file: %s", err)
+	if err := v.ReadInConfig(); err != nil {
+		return fmt.Errorf("setting config failed. Error reading config file: %s", err)
 	}
 
 	if global.Org != "" {
-		viper.Set("org", global.Org)
+		v.Set("org", global.Org)
 	}
 	if global.Host != defaultHost {
-		viper.Set("host", global.Host)
+		v.Set("host", global.Host)
 	}
 	if global.MaxAPIRetries != defaultMaxAPIRetries {
-		viper.Set("max-api-retries", global.MaxAPIRetries)
+		v.Set("max-api-retries", global.MaxAPIRetries)
 	}
 	if global.HttpProxy != "" {
-		viper.Set("http-proxy", global.HttpProxy)
+		v.Set("http-proxy", global.HttpProxy)
 	}
 
-	viper.Set("debug", global.Debug)
-	viper.Set("dry-run", global.DryRun)
+	v.Set("debug", global.Debug)
+	v.Set("dry-run", global.DryRun)
 
 	if global.ApiToken != "" {
 		encrypted, err := encryptedAPIToken(global.ApiToken)
 		if err != nil {
 			return err
 		}
-		viper.Set("api-token", encrypted)
+		v.Set("api-token", encrypted)
 	}
 
 	for key, value := range o.setKeys {
@@ -177,18 +184,32 @@ func (o *configOptions) run() error {
 			}
 			value = encrypted
 		}
-		viper.Set(key, value)
+		v.Set(key, value)
 	}
 
 	for _, key := range o.unSetKeys {
-		viper.Set(key, nil)
+		v.Set(key, nil)
 	}
 
-	if err := viper.WriteConfig(); err != nil {
-		return fmt.Errorf("setting default config failed. Error writing config file: %s", err)
+	if err := v.WriteConfig(); err != nil {
+		return fmt.Errorf("setting config failed. Error writing config file: %s", err)
 	}
 
-	logger.Info("default config file [%s] updated successfully.", path)
+	logger.Info("%s [%s] updated successfully.", description, path)
+	return nil
+}
+
+// checkCustomConfigFilePath refuses a path that could not be written, or that
+// other commands would not load: they look a config file up by its base name and
+// the extensions viper knows, and this command writes YAML.
+func checkCustomConfigFilePath(path string) error {
+	if ext := filepath.Ext(path); ext != ".yml" && ext != ".yaml" {
+		return fmt.Errorf("config file [%s] must have a .yml or .yaml extension", path)
+	}
+	dir := filepath.Dir(path)
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		return fmt.Errorf("setting config failed. Directory [%s] does not exist", dir)
+	}
 	return nil
 }
 
