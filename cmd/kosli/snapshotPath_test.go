@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/kosli-dev/cli/internal/server"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -66,14 +67,18 @@ func (suite *SnapshotPathTestSuite) TestSnapshotPathCmd() {
 
 // The generic report of the path a typed report has just recorded, with the same
 // excludes, has the same fingerprint, so the server records no second snapshot.
-func (suite *SnapshotPathTestSuite) TestSnapshotPathGenericCmdAfterTypedAddsNoSnapshot() {
-	envName := "snapshot-path-generic-after-typed-env"
+// --generic never falls back, so its success shows that the server takes the generic route.
+func (suite *SnapshotPathTestSuite) TestSnapshotPathCmdAfterTypedAddsNoSnapshot() {
+	envName := "snapshot-path-after-typed-env"
 	CreateEnv(global.Org, envName, "server", suite.T())
 	pathArgs := `--path testdata/server --name foo --exclude app.app,"**/logs.txt"`
+	reportTypedPaths(suite.T(), envName, &server.PathsSpec{Version: 1, Artifacts: map[string]server.ArtifactPathSpec{
+		"foo": {Path: "testdata/server", Exclude: []string{"app.app", "**/logs.txt"}},
+	}})
 
 	tests := []cmdTestCase{
 		{
-			name:   "snapshot path records the path",
+			name:   "snapshot path reports the same path",
 			cmd:    fmt.Sprintf(`snapshot path %s %s %s`, pathArgs, envName, suite.defaultKosliArguments),
 			golden: "[1] artifacts were reported to environment " + envName + "\n",
 		},

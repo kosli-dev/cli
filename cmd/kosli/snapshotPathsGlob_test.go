@@ -49,13 +49,8 @@ func reportedOnce(t *testing.T, generic bool, content string) ([]string, error) 
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
 	require.Len(t, fake.recorded, 1)
-	key := "artifacts"
-	if generic {
-		key = "claims"
-	}
-	items, _ := fake.recorded[0].body[key].([]any)
 	reported := []string{}
-	for _, item := range items {
+	for _, item := range fake.recorded[0].reported() {
 		encoded, err := json.Marshal(item)
 		require.NoError(t, err)
 		reported = append(reported, string(encoded))

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -22,6 +23,17 @@ type recordedSnapshotRequest struct {
 	method string
 	path   string
 	body   map[string]any
+}
+
+// reported is what the request says is running: the claims of a report to the
+// generic route, or the artifacts of one to a typed route.
+func (r recordedSnapshotRequest) reported() []any {
+	key := "artifacts"
+	if strings.HasSuffix(r.path, "/report") {
+		key = "claims"
+	}
+	items, _ := r.body[key].([]any)
+	return items
 }
 
 type fakeSnapshotServer struct {

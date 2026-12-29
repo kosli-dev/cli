@@ -2,6 +2,8 @@ package server
 
 import (
 	"encoding/json"
+	"os"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -70,6 +72,35 @@ func TestPathsWorkloads(t *testing.T) {
 		}]`, actual)
 	})
 
+	t.Run("a relative path is left out when the current directory is not known", func(t *testing.T) {
+		spec := &PathsSpec{Version: 1, Artifacts: map[string]ArtifactPathSpec{"ledger-config": {Path: "config/ledger"}}}
+		data := []*ServerData{{Digests: map[string]string{"ledger-config": ledgerConfigSha}, CreationTimestamp: ledgerModified}}
+
+		workloads := PathsWorkloads(spec, data, onLedger01, inDeletedDirectory)
+
+		require.Len(t, workloads, 1)
+		require.Equal(t, map[string]any{"kosli.path.exclude": []string{}}, workloads[0].Metadata)
+	})
+
+	t.Run("a workload has no id when the hostname is not known", func(t *testing.T) {
+		spec := &PathsSpec{Version: 1, Artifacts: map[string]ArtifactPathSpec{"ledger-config": {Path: "/etc/acme/ledger"}}}
+		data := []*ServerData{{Digests: map[string]string{"ledger-config": ledgerConfigSha}, CreationTimestamp: ledgerModified}}
+
+		actual, err := json.Marshal(PathsWorkloads(spec, data, onUnnamedHost, inSrvAcme))
+
+		require.NoError(t, err)
+		require.JSONEq(t, `[{
+			"name": "ledger-config",
+			"kind": "path",
+			"metadata": {"file.path": "/etc/acme/ledger", "kosli.path.exclude": []},
+			"components": [{
+				"name": "ledger-config",
+				"artifact": {"name": "ledger-config", "fingerprint": "`+ledgerConfigSha+`"}
+			}],
+			"instances": [{"started_at": "2025-11-24T16:00:00Z"}]
+		}]`, string(actual))
+	})
+
 	t.Run("two names for one path are two workloads with their own ids", func(t *testing.T) {
 		spec := &PathsSpec{Version: 1, Artifacts: map[string]ArtifactPathSpec{
 			"ledger-config":         {Path: "/etc/acme/ledger"},
@@ -80,7 +111,7 @@ func TestPathsWorkloads(t *testing.T) {
 			{Digests: map[string]string{"ledger-config-no-logs": ledgerBinarySha}, CreationTimestamp: ledgerModified},
 		}
 
-		workloads := PathsWorkloads(spec, data, "ledger-01", "/srv/acme")
+		workloads := PathsWorkloads(spec, data, onLedger01, inSrvAcme)
 
 		ids := []string{}
 		for _, workload := range workloads {
@@ -132,7 +163,23 @@ func pathsWorkloadsJSON(t *testing.T, name string, pathSpec ArtifactPathSpec, sh
 	t.Helper()
 	spec := &PathsSpec{Version: 1, Artifacts: map[string]ArtifactPathSpec{name: pathSpec}}
 	data := []*ServerData{{Digests: map[string]string{name: sha}, CreationTimestamp: ledgerModified}}
-	actual, err := json.Marshal(PathsWorkloads(spec, data, "ledger-01", "/srv/acme"))
+	actual, err := json.Marshal(PathsWorkloads(spec, data, onLedger01, inSrvAcme))
 	require.NoError(t, err)
 	return string(actual)
+}
+
+// onLedger01 is os.Hostname on host ledger-01.
+func onLedger01() (string, error) { return "ledger-01", nil }
+
+// onUnnamedHost is os.Hostname on a host whose name cannot be read.
+func onUnnamedHost() (string, error) {
+	return "", &os.PathError{Op: "open", Path: "/proc/sys/kernel/hostname", Err: syscall.EACCES}
+}
+
+// inSrvAcme is os.Getwd for a command run from /srv/acme.
+func inSrvAcme() (string, error) { return "/srv/acme", nil }
+
+// inDeletedDirectory is os.Getwd for a command whose directory was deleted.
+func inDeletedDirectory() (string, error) {
+	return "", os.NewSyscallError("getwd", syscall.ENOENT)
 }
