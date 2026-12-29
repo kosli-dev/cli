@@ -289,7 +289,9 @@ func requireNamelessHandled(t *testing.T, want, got *types.PREvidence, who strin
 	t.Helper()
 	var wantApprovers []any
 	for _, a := range want.Approvers {
-		if a.(types.PRApprovals).Username != who {
+		approval, ok := a.(types.PRApprovals)
+		require.True(t, ok, "approver %v is a %T, not types.PRApprovals", a, a)
+		if approval.Username != who {
 			wantApprovers = append(wantApprovers, a)
 		}
 	}
