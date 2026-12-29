@@ -12,7 +12,7 @@ import (
 
 // Runs the real commands, because a PreRunE assigned after the filter flags are
 // added would drop their checks without an error.
-func TestSnapshotCommandsRefuseConflictingFilters(t *testing.T) {
+func TestSnapshotCommandsCheckTheirFilters(t *testing.T) {
 	tests := []struct {
 		command      string
 		args         string
@@ -33,13 +33,23 @@ func TestSnapshotCommandsRefuseConflictingFilters(t *testing.T) {
 	cases := []cmdTestCase{}
 	for _, tc := range tests {
 		covered = append(covered, tc.command+" --"+tc.excludeRegex)
+		run := func(flags string) string {
+			return fmt.Sprintf("snapshot %s env %s %s --org acme --api-token test-token", tc.command, tc.args, flags)
+		}
 		cases = append(cases, cmdTestCase{
 			wantError: true,
 			name:      fmt.Sprintf("snapshot %s refuses --%s with --%s", tc.command, tc.includeRegex, tc.excludeRegex),
-			cmd: fmt.Sprintf("snapshot %s env %s --%s a --%s b --org acme --api-token test-token",
-				tc.command, tc.args, tc.includeRegex, tc.excludeRegex),
-			golden: fmt.Sprintf("Error: only one of --%s, --%s is allowed\n", tc.includeRegex, tc.excludeRegex),
+			cmd:       run(fmt.Sprintf("--%s a --%s b", tc.includeRegex, tc.excludeRegex)),
+			golden:    fmt.Sprintf("Error: only one of --%s, --%s is allowed\n", tc.includeRegex, tc.excludeRegex),
 		})
+		for _, flag := range []string{tc.includeRegex, tc.excludeRegex} {
+			cases = append(cases, cmdTestCase{
+				wantError: true,
+				name:      fmt.Sprintf("snapshot %s names --%s when its pattern is invalid", tc.command, flag),
+				cmd:       run(fmt.Sprintf("--%s oops[", flag)),
+				golden:    fmt.Sprintf("Error: invalid --%s pattern 'oops[': error parsing regexp: missing closing ]: `[`\n", flag),
+			})
+		}
 	}
 	require.ElementsMatch(t, snapshotExcludeRegexFlags(t), covered, "every snapshot command with a filter needs a case")
 

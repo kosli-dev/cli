@@ -127,7 +127,7 @@ func newSnapshotCloudRunCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringVar(&o.project, "project", "", "[required] GCP project ID.")
 	cmd.Flags().StringVar(&o.region, "region", "", "[required] GCP region (e.g. europe-west1).")
 	cmd.Flags().BoolVar(&o.resolveNames, "resolve-names", false, cloudRunResolveNamesFlag)
-	addResourceFilterFlags(cmd, o.resourceFilter, resourceFilterFlags{
+	addResourceFilterFlags(cmd, o.resourceFilter, filterFlags{
 		include:      filterFlag{name: "include", usage: cloudRunIncludeFlag},
 		includeRegex: filterFlag{name: "include-regex", usage: cloudRunIncludeRegexFlag},
 		exclude:      filterFlag{name: "exclude", usage: cloudRunExcludeFlag},

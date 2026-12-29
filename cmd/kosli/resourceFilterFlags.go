@@ -14,8 +14,16 @@ type filterFlag struct {
 	usage     string
 }
 
-// resourceFilterFlags names the four flags that fill a ResourceFilterOptions.
-type resourceFilterFlags struct {
+// filterValues holds where the four filter flags put their values.
+type filterValues struct {
+	include      *[]string
+	includeRegex *[]string
+	exclude      *[]string
+	excludeRegex *[]string
+}
+
+// filterFlags names the flags that include and exclude, by value and by pattern.
+type filterFlags struct {
 	include      filterFlag
 	oldInclude   filterFlag // optional: an older flag that fills the same names
 	includeRegex filterFlag
@@ -23,20 +31,30 @@ type resourceFilterFlags struct {
 	excludeRegex filterFlag
 }
 
-// addResourceFilterFlags adds the flags that fill o, and has cmd check them after
+// addResourceFilterFlags adds the flags that fill o. See addFilterFlags.
+func addResourceFilterFlags(cmd *cobra.Command, o *filters.ResourceFilterOptions, flags filterFlags) {
+	addFilterFlags(cmd, filterValues{
+		include:      &o.IncludeNames,
+		includeRegex: &o.IncludeNamesRegex,
+		exclude:      &o.ExcludeNames,
+		excludeRegex: &o.ExcludeNamesRegex,
+	}, flags)
+}
+
+// addFilterFlags adds the flags that fill values, and has cmd check them after
 // its own PreRunE. Set cmd.PreRunE before the call: assigning it afterwards drops
 // the filter checks.
-func addResourceFilterFlags(cmd *cobra.Command, o *filters.ResourceFilterOptions, flags resourceFilterFlags) {
+func addFilterFlags(cmd *cobra.Command, values filterValues, flags filterFlags) {
 	add := func(target *[]string, flag filterFlag) {
 		cmd.Flags().StringSliceVarP(target, flag.name, flag.shorthand, []string{}, flag.usage)
 	}
 	if flags.oldInclude.name != "" {
-		add(&o.IncludeNames, flags.oldInclude)
+		add(values.include, flags.oldInclude)
 	}
-	add(&o.IncludeNames, flags.include)
-	add(&o.IncludeNamesRegex, flags.includeRegex)
-	add(&o.ExcludeNames, flags.exclude)
-	add(&o.ExcludeNamesRegex, flags.excludeRegex)
+	add(values.include, flags.include)
+	add(values.includeRegex, flags.includeRegex)
+	add(values.exclude, flags.exclude)
+	add(values.excludeRegex, flags.excludeRegex)
 
 	ownChecks := cmd.PreRunE
 	cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
@@ -45,7 +63,7 @@ func addResourceFilterFlags(cmd *cobra.Command, o *filters.ResourceFilterOptions
 				return err
 			}
 		}
-		return flags.check(cmd, o)
+		return flags.check(cmd, values)
 	}
 }
 
@@ -53,7 +71,7 @@ func addResourceFilterFlags(cmd *cobra.Command, o *filters.ResourceFilterOptions
 // and invalid patterns.
 // Patterns are checked up front because a filter reports an invalid one only when
 // a listed name reaches it.
-func (flags resourceFilterFlags) check(cmd *cobra.Command, o *filters.ResourceFilterOptions) error {
+func (flags filterFlags) check(cmd *cobra.Command, values filterValues) error {
 	includes := []string{flags.include.name, flags.includeRegex.name}
 	if flags.oldInclude.name != "" {
 		if err := MuXRequiredFlags(cmd, []string{flags.oldInclude.name, flags.include.name}, false); err != nil {
@@ -68,10 +86,10 @@ func (flags resourceFilterFlags) check(cmd *cobra.Command, o *filters.ResourceFi
 			}
 		}
 	}
-	if err := validateRegexFlag(flags.includeRegex.name, o.IncludeNamesRegex); err != nil {
+	if err := validateRegexFlag(flags.includeRegex.name, *values.includeRegex); err != nil {
 		return err
 	}
-	return validateRegexFlag(flags.excludeRegex.name, o.ExcludeNamesRegex)
+	return validateRegexFlag(flags.excludeRegex.name, *values.excludeRegex)
 }
 
 func validateRegexFlag(name string, patterns []string) error {

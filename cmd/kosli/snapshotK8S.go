@@ -190,7 +190,7 @@ func newSnapshotK8SCmd(out io.Writer) *cobra.Command {
 	// Shadows the global --config-file persistent flag intentionally.
 	// The global Kosli config can still be set via KOSLI_CONFIG_FILE env var.
 	cmd.Flags().StringVar(&o.configFilePath, "config-file", "", k8sConfigFileFlag)
-	addResourceFilterFlags(cmd, o.filter, resourceFilterFlags{
+	addResourceFilterFlags(cmd, o.filter, filterFlags{
 		include:      filterFlag{name: "namespaces", shorthand: "n", usage: namespacesFlag},
 		includeRegex: filterFlag{name: "namespaces-regex", usage: namespacesRegexFlag},
 		exclude:      filterFlag{name: "exclude-namespaces", shorthand: "x", usage: excludeNamespacesFlag},

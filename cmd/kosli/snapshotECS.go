@@ -129,14 +129,14 @@ func newSnapshotECSCmd(out io.Writer) *cobra.Command {
 		},
 	}
 
-	addResourceFilterFlags(cmd, o.clustersFilter, resourceFilterFlags{
+	addResourceFilterFlags(cmd, o.clustersFilter, filterFlags{
 		include:      filterFlag{name: "clusters", usage: ecsClustersFlag},
 		oldInclude:   filterFlag{name: "cluster", shorthand: "C", usage: ecsClusterFlag},
 		includeRegex: filterFlag{name: "clusters-regex", usage: ecsClustersRegexFlag},
 		exclude:      filterFlag{name: "exclude", usage: ecsExcludeClustersFlag},
 		excludeRegex: filterFlag{name: "exclude-regex", usage: ecsExcludeClustersRegexFlag},
 	})
-	addResourceFilterFlags(cmd, o.serviceFilter, resourceFilterFlags{
+	addResourceFilterFlags(cmd, o.serviceFilter, filterFlags{
 		include:      filterFlag{name: "services", usage: ecsServicesFlag},
 		includeRegex: filterFlag{name: "services-regex", usage: ecsServicesRegexFlag},
 		exclude:      filterFlag{name: "exclude-services", usage: ecsExcludeServicesFlag},

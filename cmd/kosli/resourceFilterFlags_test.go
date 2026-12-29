@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var probeFilterFlags = resourceFilterFlags{
+var probeFilterFlags = filterFlags{
 	include:      filterFlag{name: "things", shorthand: "n", usage: "things to report"},
 	includeRegex: filterFlag{name: "things-regex", usage: "patterns to report"},
 	exclude:      filterFlag{name: "exclude-things", shorthand: "x", usage: "things to leave out"},
@@ -155,7 +155,7 @@ func preRunFiltered(t *testing.T, cmd *cobra.Command, filter *filters.ResourceFi
 	return preRunFilteredBy(t, probeFilterFlags, cmd, filter, args)
 }
 
-func preRunFilteredBy(t *testing.T, flags resourceFilterFlags, cmd *cobra.Command, filter *filters.ResourceFilterOptions, args []string) error {
+func preRunFilteredBy(t *testing.T, flags filterFlags, cmd *cobra.Command, filter *filters.ResourceFilterOptions, args []string) error {
 	t.Helper()
 	addResourceFilterFlags(cmd, filter, flags)
 	require.NoError(t, cmd.ParseFlags(args))

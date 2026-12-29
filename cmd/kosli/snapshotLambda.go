@@ -106,7 +106,7 @@ func newSnapshotLambdaCmd(out io.Writer) *cobra.Command {
 		},
 	}
 
-	addResourceFilterFlags(cmd, o.filter, resourceFilterFlags{
+	addResourceFilterFlags(cmd, o.filter, filterFlags{
 		include:      filterFlag{name: "function-names", usage: functionNamesFlag},
 		oldInclude:   filterFlag{name: "function-name", usage: functionNameFlag},
 		includeRegex: filterFlag{name: "function-names-regex", usage: functionNamesRegexFlag},
