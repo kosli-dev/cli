@@ -279,7 +279,7 @@ Paths the list already matches stay excluded whatever is later added there, so k
 	ecsClustersRegexFlag            = "[optional] The comma-separated list of ECS cluster name regex patterns to snapshot. Can't be used together with --exclude or --exclude-regex."
 	ecsExcludeClustersFlag          = "[optional] The comma-separated list of ECS cluster names to exclude. Can't be used together with --clusters or --clusters-regex."
 	ecsExcludeClustersRegexFlag     = "[optional] The comma-separated list of ECS cluster name regex patterns to exclude. Can't be used together with --clusters or --clusters-regex."
-	ecsServiceFlag                  = "[deprecated] The name of the ECS service. Use --services instead."
+	ecsServiceFlag                  = "[no longer supported] The name of the ECS service. Use --services instead."
 	ecsServicesFlag                 = "[optional] The comma-separated list of ECS service names to snapshot. Can't be used together with --exclude-services or --exclude-services-regex."
 	ecsServicesRegexFlag            = "[optional] The comma-separated list of ECS service name regex patterns to snapshot. Can't be used together with --exclude-services or --exclude-services-regex."
 	ecsExcludeServicesFlag          = "[optional] The comma-separated list of ECS service names to exclude. Can't be used together with --services or --services-regex."
