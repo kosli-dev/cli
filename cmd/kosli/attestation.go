@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/kosli-dev/cli/internal/gitview"
+	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
 
@@ -84,12 +85,24 @@ type CommonAttestationOptions struct {
 	commitRequiredFor string
 }
 
-// checkFlags refuses values of the shared flags that no attestation accepts.
-func (o *CommonAttestationOptions) checkFlags() error {
+// checkFlags refuses arguments and shared flags that no attestation accepts.
+func (o *CommonAttestationOptions) checkFlags(cmd *cobra.Command, args []string, fingerprint string) error {
+	if err := CustomMaximumNArgs(1, args); err != nil {
+		return err
+	}
+	if err := RequireGlobalFlags(global, []string{"Org", "ApiToken"}); err != nil {
+		return errorBeforePrintingUsageUnlessLogin(cmd, err)
+	}
+	if err := MuXRequiredFlags(cmd, []string{"fingerprint", "artifact-type"}, false); err != nil {
+		return err
+	}
 	if err := ValidateSliceValues(o.redactedCommitInfo, allowedCommitRedactionValues); err != nil {
 		return fmt.Errorf("%w for --redact-commit-info", err)
 	}
-	return nil
+	if err := ValidateAttestationArtifactArg(args, o.fingerprintOptions.artifactType, fingerprint); err != nil {
+		return ErrorBeforePrintingUsage(cmd, err.Error())
+	}
+	return ValidateRegistryFlags(cmd, o.fingerprintOptions)
 }
 
 func (o *CommonAttestationOptions) run(ctx context.Context, args []string, payload *CommonAttestationPayload) error {
