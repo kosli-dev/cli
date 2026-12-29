@@ -110,13 +110,9 @@ type CommitFinder interface {
 }
 
 type PRRetriever interface {
-	PREvidenceForCommitV2(ctx context.Context, commit string) ([]*PREvidence, error)
-	PREvidenceForCommitV1(ctx context.Context, commit string) ([]*PREvidence, error)
-	// PREvidenceForCommitHybrid tries V2 (GraphQL by commit SHA) first. If it
-	// returns no results it falls back to V1 REST discovery + per-PR GraphQL so
-	// that GitHub's eventual consistency on associatedPullRequests never causes
-	// a false "no PR found".
-	PREvidenceForCommitHybrid(ctx context.Context, commit string) ([]*PREvidence, error)
+	// PREvidenceForCommit returns the pull requests commit belongs to, each
+	// with its full evidence. The list is empty, never nil, when there are none.
+	PREvidenceForCommit(ctx context.Context, commit string) ([]*PREvidence, error)
 	// ProviderAndLabel returns the provider name (e.g. "github") and the label
 	// for a pull request (e.g. "pull request", or "merge request" for GitLab).
 	ProviderAndLabel() (string, string)

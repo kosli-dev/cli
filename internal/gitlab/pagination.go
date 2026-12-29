@@ -60,7 +60,7 @@ func withPage(page, perPage int64) gitlab.RequestOptionFunc {
 
 // listMergeRequestsForCommit returns every MR associated with a commit. Sending
 // no pagination params left this at GitLab's default of 20, the same truncation
-// as listMergeRequestCommits above and in the same PREvidenceForCommitV2 path
+// as listMergeRequestCommits above and in the same PREvidenceForCommit path
 // (#1082).
 func (c *GitlabConfig) listMergeRequestsForCommit(ctx context.Context, client *gitlab.Client, commit string, maxPages int) ([]*gitlab.BasicMergeRequest, error) {
 	all := []*gitlab.BasicMergeRequest{}

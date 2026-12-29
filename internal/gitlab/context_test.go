@@ -30,7 +30,7 @@ func TestGitlabCallsWithACancelledContextSendNothing(t *testing.T) {
 		"merge request reviews":       func() error { _, _, err := config.GetMergeRequestReviews(cancelled, 3); return err },
 		"merge request commits":       func() error { _, err := config.GetMergeRequestCommits(cancelled, mrWithIID(3)); return err },
 		"evidence, old payload":       func() error { _, err := config.PREvidenceForCommitV1(cancelled, "abc123"); return err },
-		"evidence, new payload":       func() error { _, err := config.PREvidenceForCommitV2(cancelled, "abc123"); return err },
+		"evidence, new payload":       func() error { _, err := config.PREvidenceForCommit(cancelled, "abc123"); return err },
 	} {
 		t.Run(name, func(t *testing.T) {
 			requests.Store(0)
@@ -80,7 +80,7 @@ func TestGitlabLookupCancelledDuringAnyRequestEndsThere(t *testing.T) {
 			return c.PREvidenceForCommitV1(ctx, oddCommit)
 		},
 		"new payload": func(ctx context.Context, c *GitlabConfig) ([]*types.PREvidence, error) {
-			return c.PREvidenceForCommitV2(ctx, oddCommit)
+			return c.PREvidenceForCommit(ctx, oddCommit)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

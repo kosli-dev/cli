@@ -80,12 +80,7 @@ func (c *GitlabConfig) PREvidenceForCommitV1(ctx context.Context, commit string)
 	return pullRequestsEvidence, nil
 }
 
-func (c *GitlabConfig) PREvidenceForCommitHybrid(ctx context.Context, commit string) ([]*types.PREvidence, error) {
-	return c.PREvidenceForCommitV2(ctx, commit)
-}
-
-// This is the new implementation, it will be used for all VCS providers
-func (c *GitlabConfig) PREvidenceForCommitV2(ctx context.Context, commit string) ([]*types.PREvidence, error) {
+func (c *GitlabConfig) PREvidenceForCommit(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
 	mrs, err := c.MergeRequestsForCommit(ctx, commit)
 	if err != nil {

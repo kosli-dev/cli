@@ -12,50 +12,15 @@ import (
 
 // runGitHubContractTests exercises the types.PRRetriever contract against any
 // implementation. commitWithPR must be a commit SHA that has at least one
-// associated pull request. commitUnknown must be a validly-formatted SHA that
-// does not exist in the repository.
-//
-// V1 and V2 have different contracts for unknown commits:
-//   - V2 (GraphQL) returns empty with no error — the GraphQL API returns null
-//     for objects that don't exist.
-//   - V1 (REST) returns an error — the REST API returns 422 for unknown commits.
+// associated pull request.
 //
 // Any implementation that passes this suite is a valid stand-in for the real
 // GitHub API as far as this codebase is concerned.
-func runGitHubContractTests(t *testing.T, provider types.PRRetriever, commitWithPR, commitUnknown string) {
+func runGitHubContractTests(t *testing.T, provider types.PRRetriever, commitWithPR string) {
 	t.Helper()
 
-	t.Run("V2 returns PRs for commit with PRs", func(t *testing.T) {
-		prs, err := provider.PREvidenceForCommitV2(context.Background(), commitWithPR)
-		require.NoError(t, err)
-		require.NotEmpty(t, prs)
-		require.NotEmpty(t, prs[0].URL, "URL should be present")
-		require.NotEmpty(t, prs[0].State, "State should be present")
-		require.Equal(t, commitWithPR, prs[0].MergeCommit, "V2 sets MergeCommit to the queried commit SHA")
-	})
-
-	t.Run("V2 returns empty with no error for unknown commit", func(t *testing.T) {
-		prs, err := provider.PREvidenceForCommitV2(context.Background(), commitUnknown)
-		require.NoError(t, err)
-		require.Empty(t, prs)
-	})
-
-	t.Run("V1 returns PRs for commit with PRs", func(t *testing.T) {
-		prs, err := provider.PREvidenceForCommitV1(context.Background(), commitWithPR)
-		require.NoError(t, err)
-		require.NotEmpty(t, prs)
-		require.NotEmpty(t, prs[0].URL, "URL should be present")
-		require.NotEmpty(t, prs[0].State, "State should be present")
-		require.NotEmpty(t, prs[0].MergeCommit, "MergeCommit should be present")
-	})
-
-	t.Run("V1 returns error for unknown commit", func(t *testing.T) {
-		_, err := provider.PREvidenceForCommitV1(context.Background(), commitUnknown)
-		require.Error(t, err)
-	})
-
-	t.Run("Hybrid returns PRs for commit with PRs", func(t *testing.T) {
-		prs, err := provider.PREvidenceForCommitHybrid(context.Background(), commitWithPR)
+	t.Run("returns PRs for commit with PRs", func(t *testing.T) {
+		prs, err := provider.PREvidenceForCommit(context.Background(), commitWithPR)
 		require.NoError(t, err)
 		require.NotEmpty(t, prs)
 		require.NotEmpty(t, prs[0].URL, "URL should be present")
@@ -97,7 +62,6 @@ func runPRByNumberContractTests(t *testing.T, provider prByNumberRetriever, know
 
 func TestGitHubContract_Fake(t *testing.T) {
 	commitWithPR := "abc123"
-	commitUnknown := "0000000000000000000000000000000000000000"
 
 	pr := &types.PREvidence{
 		URL:         "https://github.com/kosli-dev/cli/pull/1",
@@ -111,26 +75,18 @@ func TestGitHubContract_Fake(t *testing.T) {
 		},
 	}
 
-	runGitHubContractTests(t, client, commitWithPR, commitUnknown)
+	runGitHubContractTests(t, client, commitWithPR)
 
 	// Error injection is a fake-specific mechanism with no real-API equivalent.
 	// These tests verify the fake itself, not the contract.
-	t.Run("V2 returns error when Err is injected", func(t *testing.T) {
+	t.Run("returns error when Err is injected", func(t *testing.T) {
 		client.Err = errInjected
 		defer func() { client.Err = nil }()
-		_, err := client.PREvidenceForCommitV2(context.Background(), commitWithPR)
+		_, err := client.PREvidenceForCommit(context.Background(), commitWithPR)
 		require.Error(t, err)
 	})
 
-	t.Run("V1 returns error when Err is injected", func(t *testing.T) {
-		client.Err = errInjected
-		defer func() { client.Err = nil }()
-		_, err := client.PREvidenceForCommitV1(context.Background(), commitWithPR)
-		require.Error(t, err)
-	})
-
-	// Hybrid fallback path: V2 returns empty (PRsByCommit not seeded for this
-	// commit), so the fake falls back through PRNumbersByCommit + PRsByNumber.
+	// PRsByCommit is not seeded for this commit, so the fake falls back through PRNumbersByCommit + PRsByNumber.
 	commitFallback := "fallback-commit"
 	prNumber := testHelpers.GithubPRNumber()
 	fallbackPR := &types.PREvidence{
@@ -147,24 +103,17 @@ func TestGitHubContract_Fake(t *testing.T) {
 		},
 	}
 
-	t.Run("Hybrid returns PRs via fallback path when V2 returns empty", func(t *testing.T) {
-		prs, err := fallbackClient.PREvidenceForCommitHybrid(context.Background(), commitFallback)
+	t.Run("returns PRs via the fallback when PRsByCommit has none", func(t *testing.T) {
+		prs, err := fallbackClient.PREvidenceForCommit(context.Background(), commitFallback)
 		require.NoError(t, err)
 		require.NotEmpty(t, prs)
 		require.Equal(t, fallbackPR.URL, prs[0].URL)
 	})
 
-	t.Run("Hybrid returns empty when commit has no PRs in either path", func(t *testing.T) {
-		prs, err := fallbackClient.PREvidenceForCommitHybrid(context.Background(), "commit-with-no-prs")
+	t.Run("returns empty when commit has no PRs in either path", func(t *testing.T) {
+		prs, err := fallbackClient.PREvidenceForCommit(context.Background(), "commit-with-no-prs")
 		require.NoError(t, err)
 		require.Empty(t, prs)
-	})
-
-	t.Run("Hybrid returns error when Err is injected", func(t *testing.T) {
-		client.Err = errInjected
-		defer func() { client.Err = nil }()
-		_, err := client.PREvidenceForCommitHybrid(context.Background(), commitWithPR)
-		require.Error(t, err)
 	})
 }
 
@@ -179,9 +128,53 @@ func TestGitHubContract_RealGitHub(t *testing.T) {
 		false,
 	)
 
-	// commitUnknown is a validly-formatted SHA that does not exist in kosli-dev/cli.
+	runGitHubContractTests(t, config, testHelpers.GithubCommitWithPR())
+}
+
+// The GraphQL and REST lookups behind PREvidenceForCommit treat an unknown
+// commit differently: GraphQL answers null, REST answers 422.
+func TestGitHubContract_RealGitHub_Lookups(t *testing.T) {
+	testHelpers.SkipIfEnvVarUnset(t, []string{"KOSLI_GITHUB_TOKEN"})
+
+	config := NewGithubConfig(
+		os.Getenv("KOSLI_GITHUB_TOKEN"),
+		"",
+		"kosli-dev",
+		"cli",
+		false,
+	)
+	commitWithPR := testHelpers.GithubCommitWithPR()
+	// A validly-formatted SHA that does not exist in kosli-dev/cli.
 	commitUnknown := "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
-	runGitHubContractTests(t, config, testHelpers.GithubCommitWithPR(), commitUnknown)
+
+	t.Run("GraphQL returns PRs for commit with PRs", func(t *testing.T) {
+		prs, err := config.evidenceFromGraphQL(context.Background(), commitWithPR)
+		require.NoError(t, err)
+		require.NotEmpty(t, prs)
+		require.NotEmpty(t, prs[0].URL, "URL should be present")
+		require.NotEmpty(t, prs[0].State, "State should be present")
+		require.Equal(t, commitWithPR, prs[0].MergeCommit, "MergeCommit is the queried commit SHA")
+	})
+
+	t.Run("GraphQL returns empty with no error for unknown commit", func(t *testing.T) {
+		prs, err := config.evidenceFromGraphQL(context.Background(), commitUnknown)
+		require.NoError(t, err)
+		require.Empty(t, prs)
+	})
+
+	t.Run("V1 returns PRs for commit with PRs", func(t *testing.T) {
+		prs, err := config.PREvidenceForCommitV1(context.Background(), commitWithPR)
+		require.NoError(t, err)
+		require.NotEmpty(t, prs)
+		require.NotEmpty(t, prs[0].URL, "URL should be present")
+		require.NotEmpty(t, prs[0].State, "State should be present")
+		require.NotEmpty(t, prs[0].MergeCommit, "MergeCommit should be present")
+	})
+
+	t.Run("V1 returns error for unknown commit", func(t *testing.T) {
+		_, err := config.PREvidenceForCommitV1(context.Background(), commitUnknown)
+		require.Error(t, err)
+	})
 }
 
 func TestGitHubContract_Fake_PRByNumber(t *testing.T) {

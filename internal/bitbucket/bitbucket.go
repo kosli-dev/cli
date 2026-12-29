@@ -76,6 +76,8 @@ func objects(m map[string]any, key, owner string) ([]map[string]any, error) {
 	return out, nil
 }
 
+var _ types.PRRetriever = (*Config)(nil)
+
 func (c *Config) ProviderAndLabel() (string, string) {
 	return "bitbucket", "pull request"
 }
@@ -85,12 +87,7 @@ func (c *Config) PREvidenceForCommitV1(ctx context.Context, commit string) ([]*t
 	return c.getPullRequestsFromBitbucketApi(ctx, commit, 1)
 }
 
-func (c *Config) PREvidenceForCommitHybrid(ctx context.Context, commit string) ([]*types.PREvidence, error) {
-	return c.PREvidenceForCommitV2(ctx, commit)
-}
-
-// This is the new implementation, it will be used for Bitbucket
-func (c *Config) PREvidenceForCommitV2(ctx context.Context, commit string) ([]*types.PREvidence, error) {
+func (c *Config) PREvidenceForCommit(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	return c.getPullRequestsFromBitbucketApi(ctx, commit, 2)
 }
 

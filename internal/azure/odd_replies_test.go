@@ -118,7 +118,7 @@ const oddPRReviewersReply = `{
 }`
 
 // oddLocations answers the SDK's OPTIONS /_apis discovery call with the
-// routes PREvidenceForCommitV2 uses: resource areas (asked first, answered
+// routes PREvidenceForCommit uses: resource areas (asked first, answered
 // empty as on-prem servers do, so the org URL itself is used), PR query, PR
 // commits and PR reviewers. Ids and templates are the SDK's own.
 const oddLocations = `{"count": 4, "value": [
@@ -200,7 +200,7 @@ func TestPREvidenceOddReplies(t *testing.T) {
 		replies []string
 	}{
 		{"V1", config.PREvidenceForCommitV1, []string{"pullRequestQuery", "reviewers"}},
-		{"V2", config.PREvidenceForCommitV2, []string{"pullRequestQuery", "commits", "reviewers"}},
+		{"V2", config.PREvidenceForCommit, []string{"pullRequestQuery", "commits", "reviewers"}},
 	}
 	for _, entry := range entryPoints {
 		fake.set(oddBaselineReplies)
@@ -346,7 +346,7 @@ func TestPREvidenceReviewerWithNoIdentity(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, []any{known}, v1[0].Approvers)
 
-			v2, err := config.PREvidenceForCommitV2(context.Background(), oddMergeCommit)
+			v2, err := config.PREvidenceForCommit(context.Background(), oddMergeCommit)
 			require.NoError(t, err)
 			require.Equal(t, []any{types.PRApprovals{Username: known, State: "APPROVED"}}, v2[0].Approvers)
 			wantReviews := []types.PRApprovals{}
@@ -404,7 +404,7 @@ func TestPREvidenceReviewerWithNoIDFails(t *testing.T) {
 
 	_, err := config.PREvidenceForCommitV1(context.Background(), oddMergeCommit)
 	require.ErrorContains(t, err, "reviewer 0 of pull request 22 has no id")
-	_, err = config.PREvidenceForCommitV2(context.Background(), oddMergeCommit)
+	_, err = config.PREvidenceForCommit(context.Background(), oddMergeCommit)
 	require.ErrorContains(t, err, "reviewer 0 of pull request 22 has no id")
 }
 
@@ -427,7 +427,7 @@ func TestPREvidenceMissingAuthorIsEmpty(t *testing.T) {
 	replies["commits"] = strings.Replace(replies["commits"], firstAuthor, `"author": null`, 1)
 	fake.set(replies)
 
-	evidence, err := config.PREvidenceForCommitV2(context.Background(), oddMergeCommit)
+	evidence, err := config.PREvidenceForCommit(context.Background(), oddMergeCommit)
 	require.NoError(t, err)
 	require.Equal(t, "", evidence[0].Author)
 	require.Equal(t, "", evidence[0].Commits[0].Author)

@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Baseline replies for every call PREvidenceForCommitV2 makes. Shapes follow
+// Baseline replies for every call PREvidenceForCommit makes. Shapes follow
 // https://api.bitbucket.org/swagger.json: paginated_pullrequests (GET
 // /repositories/{workspace}/{repo_slug}/commit/{commit}/pullrequests),
 // pullrequest and participant (GET .../pullrequests/{pull_request_id}) and
@@ -159,7 +159,7 @@ func (rt redirectTransport) RoundTrip(req *http.Request) (*http.Response, error)
 }
 
 // runOddReplies serves replies and collects evidence for oddCommit through
-// the given entry point: 1 for PREvidenceForCommitV1, 2 for V2.
+// the given entry point: 1 for PREvidenceForCommitV1, 2 for PREvidenceForCommit.
 func runOddReplies(t *testing.T, version int, replies map[string]string) ([]*types.PREvidence, error) {
 	t.Helper()
 	return runOddRepliesWithStatus(t, version, replies, nil)
@@ -200,7 +200,7 @@ func runOddRepliesWithStatus(t *testing.T, version int, replies map[string]strin
 	if version == 1 {
 		return c.PREvidenceForCommitV1(context.Background(), oddCommit)
 	}
-	return c.PREvidenceForCommitV2(context.Background(), oddCommit)
+	return c.PREvidenceForCommit(context.Background(), oddCommit)
 }
 
 func TestOddReplies_BaselineGivesFullEvidenceV1(t *testing.T) {

@@ -232,11 +232,12 @@ func ResetGithubRetrieverFunc() {
 	NewGithubRetrieverFunc = defaultNewGithubRetriever
 }
 
-// PREvidenceForCommitHybrid tries PREvidenceForCommitV2 first. If it returns
-// no results it falls back to V1 REST discovery (immediately consistent) +
-// PREvidenceByPRNumber for each PR found, preserving all rich V2 fields.
-func (c *GithubConfig) PREvidenceForCommitHybrid(ctx context.Context, commit string) ([]*types.PREvidence, error) {
-	prs, err := c.PREvidenceForCommitV2(ctx, commit)
+// PREvidenceForCommit asks GraphQL first. GraphQL can return no pull requests
+// for a commit merged seconds ago, so an empty answer is checked against REST,
+// which is immediately consistent, and each pull request REST finds is then
+// fetched by number.
+func (c *GithubConfig) PREvidenceForCommit(ctx context.Context, commit string) ([]*types.PREvidence, error) {
+	prs, err := c.evidenceFromGraphQL(ctx, commit)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +245,6 @@ func (c *GithubConfig) PREvidenceForCommitHybrid(ctx context.Context, commit str
 		return prs, nil
 	}
 
-	// V2 returned nothing — fall back to REST discovery.
 	restPRs, err := c.PullRequestsForCommit(ctx, commit)
 	if err != nil {
 		return nil, err
@@ -262,7 +262,7 @@ func (c *GithubConfig) PREvidenceForCommitHybrid(ctx context.Context, commit str
 }
 
 // graphqlCommitNode is the shared GraphQL node type for commits on a PR,
-// used in both PREvidenceByPRNumber and PREvidenceForCommitV2.
+// used in both PREvidenceByPRNumber and evidenceFromGraphQL.
 type graphqlCommitNode struct {
 	Commit struct {
 		ID              graphql.String
@@ -593,7 +593,9 @@ func (c *GithubConfig) PREvidenceByPRNumber(ctx context.Context, prNumber int) (
 	)
 }
 
-func (c *GithubConfig) PREvidenceForCommitV2(ctx context.Context, commit string) ([]*types.PREvidence, error) {
+// evidenceFromGraphQL returns no pull requests and no error for a commit GitHub
+// does not know.
+func (c *GithubConfig) evidenceFromGraphQL(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
 
 	client, err := c.newGraphQLClient(ctx)
@@ -697,7 +699,7 @@ func (c *GithubConfig) PREvidenceForCommitV2(ctx context.Context, commit string)
 		if err != nil {
 			return pullRequestsEvidence, err
 		}
-		// MergeCommit is set to the queried commit SHA — V2 queries by commit SHA
+		// MergeCommit is set to the queried commit SHA — the query is by commit SHA
 		// so the commit is by definition the merge commit.
 		evidence, err := buildPREvidence(
 			string(pr.URL), commit, string(pr.State), string(pr.Author.Login),

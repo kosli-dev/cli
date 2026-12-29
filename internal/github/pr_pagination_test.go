@@ -214,7 +214,7 @@ func forCommitResponse(prNodes ...string) string {
 		strings.Join(prNodes, ","))
 }
 
-func TestPREvidenceForCommitV2_FollowsCommitPagesPerPR(t *testing.T) {
+func TestPREvidenceForCommit_FollowsCommitPagesPerPR(t *testing.T) {
 	ts := newGraphQLTestServer(t,
 		forCommitResponse(
 			v2PRNodeJSON(7,
@@ -228,7 +228,7 @@ func TestPREvidenceForCommitV2_FollowsCommitPagesPerPR(t *testing.T) {
 		commitsPageResponse([]string{commitNodeJSON("sha4")}, ""),
 	)
 
-	prs, err := newPaginationConfig(ts).PREvidenceForCommitV2(context.Background(), "merge-sha")
+	prs, err := newPaginationConfig(ts).PREvidenceForCommit(context.Background(), "merge-sha")
 	require.NoError(t, err)
 	require.Len(t, prs, 2)
 	require.Equal(t, []string{"sha1", "sha2"}, shasIn(prs[0]))
@@ -238,7 +238,7 @@ func TestPREvidenceForCommitV2_FollowsCommitPagesPerPR(t *testing.T) {
 	require.Contains(t, ts.bodies[2], `"prNumber":9`)
 }
 
-func TestPREvidenceForCommitV2_RetriesFollowUpPage(t *testing.T) {
+func TestPREvidenceForCommit_RetriesFollowUpPage(t *testing.T) {
 	ts := newGraphQLTestServer(t,
 		forCommitResponse(v2PRNodeJSON(7,
 			connectionJSON([]string{commitNodeJSON("sha1")}, "c1"),
@@ -247,18 +247,18 @@ func TestPREvidenceForCommitV2_RetriesFollowUpPage(t *testing.T) {
 		commitsPageResponse([]string{commitNodeJSON("sha2")}, ""),
 	)
 
-	prs, err := newPaginationConfig(ts).PREvidenceForCommitV2(context.Background(), "merge-sha")
+	prs, err := newPaginationConfig(ts).PREvidenceForCommit(context.Background(), "merge-sha")
 	require.NoError(t, err)
 	require.Equal(t, []string{"sha1", "sha2"}, shasIn(prs[0]))
 	require.Len(t, ts.bodies, 3)
 }
 
-// The initial V2 query keeps its existing fail-fast behaviour; only the
+// The initial query by commit keeps its existing fail-fast behaviour; only the
 // follow-up pages this change introduces are retried.
-func TestPREvidenceForCommitV2_DoesNotRetryInitialQuery(t *testing.T) {
+func TestPREvidenceForCommit_DoesNotRetryInitialQuery(t *testing.T) {
 	ts := newGraphQLTestServer(t, "500")
 
-	_, err := newPaginationConfig(ts).PREvidenceForCommitV2(context.Background(), "merge-sha")
+	_, err := newPaginationConfig(ts).PREvidenceForCommit(context.Background(), "merge-sha")
 	require.Error(t, err)
 	require.Len(t, ts.bodies, 1)
 }
@@ -275,7 +275,7 @@ func shasIn(evidence *types.PREvidence) []string {
 // The follow-up page query resolves pullRequest(number:) in a separate request,
 // so it must target the repo the node came from — otherwise it silently reads a
 // different PR's commits, or none.
-func TestPREvidenceForCommitV2_FollowUpTargetsTheNodesOwnRepo(t *testing.T) {
+func TestPREvidenceForCommit_FollowUpTargetsTheNodesOwnRepo(t *testing.T) {
 	ts := newGraphQLTestServer(t,
 		forCommitResponse(v2PRNodeInRepoJSON("upstream-org", "upstream-repo", 7,
 			connectionJSON([]string{commitNodeJSON("sha1")}, "c1"),
@@ -283,7 +283,7 @@ func TestPREvidenceForCommitV2_FollowUpTargetsTheNodesOwnRepo(t *testing.T) {
 		commitsPageResponse([]string{commitNodeJSON("sha2")}, ""),
 	)
 
-	prs, err := newPaginationConfig(ts).PREvidenceForCommitV2(context.Background(), "merge-sha")
+	prs, err := newPaginationConfig(ts).PREvidenceForCommit(context.Background(), "merge-sha")
 	require.NoError(t, err)
 	require.Equal(t, []string{"sha1", "sha2"}, shasIn(prs[0]))
 	require.Contains(t, ts.bodies[1], `"owner":"upstream-org"`)
@@ -308,7 +308,7 @@ func TestPREvidenceByPRNumber_FollowUpUsesConfiguredRepo(t *testing.T) {
 
 // A node's PR can live in a repo the token cannot read. That query fails
 // permanently, so retrying it only delays the failure by the full ladder.
-func TestPREvidenceForCommitV2_DoesNotRetryCrossRepoFollowUp(t *testing.T) {
+func TestPREvidenceForCommit_DoesNotRetryCrossRepoFollowUp(t *testing.T) {
 	ts := newGraphQLTestServer(t,
 		forCommitResponse(v2PRNodeInRepoJSON("upstream-org", "upstream-repo", 7,
 			connectionJSON([]string{commitNodeJSON("sha1")}, "c1"),
@@ -316,14 +316,14 @@ func TestPREvidenceForCommitV2_DoesNotRetryCrossRepoFollowUp(t *testing.T) {
 		"500",
 	)
 
-	_, err := newPaginationConfig(ts).PREvidenceForCommitV2(context.Background(), "merge-sha")
+	_, err := newPaginationConfig(ts).PREvidenceForCommit(context.Background(), "merge-sha")
 	require.Error(t, err)
 	require.Len(t, ts.bodies, 2, "a cross-repo follow-up must not be retried")
 }
 
 // A stuck cursor is a hard failure now, so the message is the whole
 // user-facing surface of the change — it has to say which PR gave up.
-func TestPREvidenceForCommitV2_DrainErrorNamesThePullRequest(t *testing.T) {
+func TestPREvidenceForCommit_DrainErrorNamesThePullRequest(t *testing.T) {
 	ts := newGraphQLTestServer(t,
 		forCommitResponse(v2PRNodeInRepoJSON("upstream-org", "upstream-repo", 42,
 			connectionJSON([]string{commitNodeJSON("sha1")}, "stuck"),
@@ -331,7 +331,7 @@ func TestPREvidenceForCommitV2_DrainErrorNamesThePullRequest(t *testing.T) {
 		commitsPageResponse([]string{commitNodeJSON("sha2")}, "stuck"),
 	)
 
-	_, err := newPaginationConfig(ts).PREvidenceForCommitV2(context.Background(), "merge-sha")
+	_, err := newPaginationConfig(ts).PREvidenceForCommit(context.Background(), "merge-sha")
 	require.ErrorContains(t, err, "upstream-org/upstream-repo#42")
 	require.ErrorContains(t, err, "commits")
 	// Unwrap, not ErrorContains: the message survives %v too, so only the chain
@@ -366,11 +366,11 @@ func TestPREvidenceByPRNumber_RecordsHeadSHA(t *testing.T) {
 	require.Equal(t, "head-sha", evidence.HeadSHA)
 }
 
-func TestPREvidenceForCommitV2_RecordsHeadSHA(t *testing.T) {
+func TestPREvidenceForCommit_RecordsHeadSHA(t *testing.T) {
 	ts := newGraphQLTestServer(t, forCommitResponse(withHeadSHA(
 		v2PRNodeJSON(7, connectionJSON([]string{commitNodeJSON("sha1")}, ""), connectionJSON(nil, "")))))
 
-	prs, err := newPaginationConfig(ts).PREvidenceForCommitV2(context.Background(), "merge-sha")
+	prs, err := newPaginationConfig(ts).PREvidenceForCommit(context.Background(), "merge-sha")
 	require.NoError(t, err)
 	require.Len(t, prs, 1)
 	require.Equal(t, "head-sha", prs[0].HeadSHA)
@@ -395,7 +395,7 @@ func TestReviewQueriesAskForEveryStateButPending(t *testing.T) {
 			connectionJSON([]string{reviewNodeJSON("ada")}, "r1"))),
 		reviewsPageResponse([]string{reviewNodeJSON("grace")}, ""),
 	)
-	_, err = newPaginationConfig(forCommit).PREvidenceForCommitV2(context.Background(), "merge-sha")
+	_, err = newPaginationConfig(forCommit).PREvidenceForCommit(context.Background(), "merge-sha")
 	require.NoError(t, err)
 
 	bodies := append(byNumber.bodies, forCommit.bodies...)
@@ -472,7 +472,7 @@ func TestPREvidenceByPRNumber_RecordsWhoSignedEachCommit(t *testing.T) {
 
 // GitHub can sign an App's commit with its own key and still fail to resolve
 // the signer, so the commit must keep signed_by_platform.
-func TestPREvidenceForCommitV2_RecordsACommitSignedByAnApp(t *testing.T) {
+func TestPREvidenceForCommit_RecordsACommitSignedByAnApp(t *testing.T) {
 	commit := strings.Replace(signedCommitNodeJSON("sha1"),
 		`"wasSignedByGitHub":false`, `"wasSignedByGitHub":true`, 1)
 	ts := newGraphQLTestServer(t,
@@ -480,7 +480,7 @@ func TestPREvidenceForCommitV2_RecordsACommitSignedByAnApp(t *testing.T) {
 		signersResponse(signedBy{sha: "sha1"}),
 	)
 
-	prs, err := newPaginationConfig(ts).PREvidenceForCommitV2(context.Background(), "merge-sha")
+	prs, err := newPaginationConfig(ts).PREvidenceForCommit(context.Background(), "merge-sha")
 	require.NoError(t, err)
 	require.Len(t, prs, 1)
 	require.Len(t, prs[0].Commits, 1)
@@ -610,8 +610,8 @@ func TestPREvidence_KeepsGitHubsReasonForAMissingRepository(t *testing.T) {
 			_, err := c.PREvidenceByPRNumber(context.Background(), 1)
 			return err
 		},
-		"PREvidenceForCommitV2": func(c *GithubConfig) error {
-			_, err := c.PREvidenceForCommitV2(context.Background(), "merge-sha")
+		"PREvidenceForCommit": func(c *GithubConfig) error {
+			_, err := c.PREvidenceForCommit(context.Background(), "merge-sha")
 			return err
 		},
 	} {

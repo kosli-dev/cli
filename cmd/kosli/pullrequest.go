@@ -35,7 +35,7 @@ func (o *attestPROptions) run(ctx context.Context, args []string) error {
 	o.payload.GitProvider, label = o.getRetriever().ProviderAndLabel()
 
 	var pullRequestsEvidence []*types.PREvidence
-	pullRequestsEvidence, err = o.getRetriever().PREvidenceForCommitHybrid(ctx, o.payload.Commit.Sha1)
+	pullRequestsEvidence, err = o.getRetriever().PREvidenceForCommit(ctx, o.payload.Commit.Sha1)
 	if err != nil {
 		return err
 	}

@@ -208,10 +208,10 @@ var oddEntryPoints = []oddEntryPoint{
 		},
 	},
 	{
-		name:    "PREvidenceForCommitV2",
+		name:    "evidenceFromGraphQL",
 		replies: []string{replyForCommit, replyCommitPage, replyReviewPage, replySigners},
 		run: func(c *GithubConfig) (*types.PREvidence, error) {
-			prs, err := c.PREvidenceForCommitV2(context.Background(), "merge-sha")
+			prs, err := c.evidenceFromGraphQL(context.Background(), "merge-sha")
 			if len(prs) == 0 {
 				return nil, err
 			}
@@ -275,7 +275,7 @@ var oddAllowedErrors = map[string]string{
 	"data.repository.pullRequest": "the pull request asked for by number; null means it is missing or unreadable",
 }
 
-// oddWholePRLost are the V2 fields whose null means the commit has no pull
+// oddWholePRLost are the evidenceFromGraphQL fields whose null means the commit has no pull
 // requests, which is a valid answer.
 var oddWholePRLost = map[string]bool{
 	"data.repository.object":                              true,

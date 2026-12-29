@@ -98,7 +98,7 @@ const oddSignature = `{
 
 const oddCommit = "c2a6f2b1e0d94e3f8a7b6c5d4e3f2a1b0c9d8e7f"
 
-// oddReplyNames are the replies in the order PREvidenceForCommitV2 asks.
+// oddReplyNames are the replies in the order PREvidenceForCommit asks.
 var oddReplyNames = []string{"mrs_for_commit", "approvals", "reviewers", "mr_commits", "signature"}
 
 func oddBaseline() map[string]string {
@@ -151,7 +151,7 @@ func oddRepliesServer(t *testing.T, replies map[string]string) *httptest.Server 
 
 func oddEvidence(t *testing.T, replies map[string]string) ([]*types.PREvidence, error) {
 	ts := oddRepliesServer(t, replies)
-	return newPaginationConfig(ts.URL).PREvidenceForCommitV2(context.Background(), oddCommit)
+	return newPaginationConfig(ts.URL).PREvidenceForCommit(context.Background(), oddCommit)
 }
 
 func TestOddReplies_BaselineGivesFullEvidence(t *testing.T) {
@@ -196,57 +196,46 @@ var oddRuleExceptions = map[string]struct{ why, names string }{
 
 var listItemPath = regexp.MustCompile(`([A-Za-z_]*\[\d+\])$`)
 
-// TestOddReplies feeds every entry point that commands use each reply with one
+// TestOddReplies feeds the lookup that commands use each reply with one
 // value made null, or one list emptied. None may panic. A null field or an
 // emptied list gives no error; a null list item gives an error naming it.
 func TestOddReplies(t *testing.T) {
-	// `kosli assert pullrequest gitlab` calls V2 and `attest` calls Hybrid.
-	entryPoints := map[string]func(*GitlabConfig) func(context.Context, string) ([]*types.PREvidence, error){
-		"V2": func(c *GitlabConfig) func(context.Context, string) ([]*types.PREvidence, error) {
-			return c.PREvidenceForCommitV2
-		},
-		"Hybrid": func(c *GitlabConfig) func(context.Context, string) ([]*types.PREvidence, error) {
-			return c.PREvidenceForCommitHybrid
-		},
-	}
-	for entry, fetchFor := range entryPoints {
-		for _, name := range oddReplyNames {
-			variants, err := testHelpers.NullVariants([]byte(oddBaseline()[name]))
-			require.NoError(t, err)
-			for _, v := range variants {
-				key := name + " " + v.Path
-				t.Run(entry+"/"+key, func(t *testing.T) {
-					replies := oddBaseline()
-					replies[name] = string(v.Body)
-					ts := oddRepliesServer(t, replies)
-					var fetchErr error
-					outcome := testHelpers.Outcome(func() error {
-						_, fetchErr = fetchFor(newPaginationConfig(ts.URL))(context.Background(), oddCommit)
-						return fetchErr
-					})
-					require.NotContains(t, outcome, "panic")
-
-					item := listItemPath.FindString(v.Path)
-					want := "ok"
-					if item != "" {
-						want = "error"
-					}
-					if ex, ok := oddRuleExceptions[key]; ok {
-						want = map[string]string{"ok": "error", "error": "ok"}[want]
-						item = ex.names
-						t.Log(ex.why)
-					}
-					require.Equal(t, want, outcome)
-					if item != "" && want == "error" {
-						require.ErrorContains(t, fetchErr, item)
-						owner := "for merge request !101 "
-						if name == "mrs_for_commit" {
-							owner = "for commit " + oddCommit + " "
-						}
-						require.ErrorContains(t, fetchErr, owner, "the error must say what the list belongs to")
-					}
+	for _, name := range oddReplyNames {
+		variants, err := testHelpers.NullVariants([]byte(oddBaseline()[name]))
+		require.NoError(t, err)
+		for _, v := range variants {
+			key := name + " " + v.Path
+			t.Run(key, func(t *testing.T) {
+				replies := oddBaseline()
+				replies[name] = string(v.Body)
+				ts := oddRepliesServer(t, replies)
+				var fetchErr error
+				outcome := testHelpers.Outcome(func() error {
+					_, fetchErr = newPaginationConfig(ts.URL).PREvidenceForCommit(context.Background(), oddCommit)
+					return fetchErr
 				})
-			}
+				require.NotContains(t, outcome, "panic")
+
+				item := listItemPath.FindString(v.Path)
+				want := "ok"
+				if item != "" {
+					want = "error"
+				}
+				if ex, ok := oddRuleExceptions[key]; ok {
+					want = map[string]string{"ok": "error", "error": "ok"}[want]
+					item = ex.names
+					t.Log(ex.why)
+				}
+				require.Equal(t, want, outcome)
+				if item != "" && want == "error" {
+					require.ErrorContains(t, fetchErr, item)
+					owner := "for merge request !101 "
+					if name == "mrs_for_commit" {
+						owner = "for commit " + oddCommit + " "
+					}
+					require.ErrorContains(t, fetchErr, owner, "the error must say what the list belongs to")
+				}
+			})
 		}
 	}
 }

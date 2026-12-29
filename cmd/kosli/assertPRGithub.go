@@ -61,7 +61,7 @@ func newAssertPullRequestGithubCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *assertPullRequestGithubOptions) run(ctx context.Context, args []string) error {
-	pullRequestsEvidence, err := o.retriever.PREvidenceForCommitHybrid(ctx, o.commit)
+	pullRequestsEvidence, err := o.retriever.PREvidenceForCommit(ctx, o.commit)
 	if err != nil {
 		return err
 	}
