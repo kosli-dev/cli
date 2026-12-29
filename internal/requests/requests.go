@@ -530,6 +530,9 @@ func (c *Client) do(p *RequestParams, sourced bool) (*HTTPResponse, error) {
 		c.Logger.Debug("request made to %s and got status %d", req.URL, resp.StatusCode)
 
 		if !isSuccess(resp.StatusCode) {
+			if err := refusedElsewhere(req, resp); err != nil {
+				return nil, err
+			}
 			var respBody any
 			err := json.Unmarshal([]byte(body), &respBody)
 			if err != nil {

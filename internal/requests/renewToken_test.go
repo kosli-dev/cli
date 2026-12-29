@@ -150,3 +150,67 @@ func TestTheTokenRenewedIsTheOneTheLastAttemptWasSentWith(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"refreshed-token"}, rejected, "a retry carried the source's newer token, and that is the one Kosli rejected")
 }
+
+func TestATokenRefusedOnAnotherOriginAfterARedirectIsNotRenewed(t *testing.T) {
+	elsewhere := newAcceptingOnly(t, "a-token-never-given")
+	host, _ := redirecting(t, elsewhere.URL, http.StatusFound)
+	client := newTestClient(t)
+	client.UseTokenSource("first-token", givingOnly("first-token"))
+	client.RenewSourcedToken(func(context.Context, string) (string, error) {
+		t.Fatal("the token never reached the address that refused it, so renewing it cannot help")
+		return "", nil
+	})
+
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: host.URL + "/api/v2/flows/acme", Token: "first-token"})
+
+	require.EqualError(t, err, "redirect from "+host.URL+" to "+elsewhere.URL+" was followed without your credentials, as it is another address, and was refused there with HTTP 401 Unauthorized")
+	require.Equal(t, []string{""}, elsewhere.authorized)
+}
+
+func TestATokenRefusedAfterARedirectOnItsOwnOriginIsRenewed(t *testing.T) {
+	server := newAcceptingOnly(t, "renewed-token")
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/start" {
+			http.Redirect(w, r, "/landed", http.StatusFound)
+			return
+		}
+		server.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(host.Close)
+	client := newTestClient(t)
+	client.UseTokenSource("first-token", givingOnly("first-token"))
+	client.RenewSourcedToken(func(context.Context, string) (string, error) { return "renewed-token", nil })
+
+	resp, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: host.URL + "/start", Token: "first-token"})
+
+	require.NoError(t, err)
+	require.Equal(t, `{"ok":true}`, resp.Body)
+	require.Equal(t, []string{"Bearer first-token", "Bearer renewed-token"}, server.authorized)
+}
+
+func TestARequestWithoutCredentialsRefusedOnAnotherOriginKeepsTheAnswer(t *testing.T) {
+	elsewhere := newAcceptingOnly(t, "a-token-never-given")
+	host, _ := redirecting(t, elsewhere.URL, http.StatusFound)
+
+	_, err := newTestClient(t).Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: host.URL + "/api/v2/flows/acme"})
+
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, "Invalid token", apiErr.Message)
+}
+
+func TestAnAnswerOtherThan401OnAnotherOriginAfterARedirectIsKept(t *testing.T) {
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"Request has expired"}`))
+	}))
+	t.Cleanup(elsewhere.Close)
+	host, _ := redirecting(t, elsewhere.URL, http.StatusFound)
+
+	_, err := newTestClient(t).Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: host.URL + "/download", Token: "first-token"})
+
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, "Request has expired", apiErr.Message)
+}

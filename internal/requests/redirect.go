@@ -73,6 +73,18 @@ func schemeAndHost(address *url.URL) string {
 	return address.Scheme + "://" + address.Host
 }
 
+// refusedElsewhere is the error of a request sent with credentials that a
+// redirect took to another origin, where it arrived without them and was
+// answered 401, or nil. Renewing the credentials would not reach that origin
+// either.
+func refusedElsewhere(sent *http.Request, resp *http.Response) error {
+	if resp.StatusCode != http.StatusUnauthorized || sent.Header.Get("Authorization") == "" || resp.Request == nil || Origin(resp.Request.URL) == Origin(sent.URL) {
+		return nil
+	}
+	return fmt.Errorf("redirect from %s to %s was followed without your credentials, as it is another address, and was refused there with %s",
+		schemeAndHost(sent.URL), schemeAndHost(resp.Request.URL), HTTPStatus(resp.StatusCode))
+}
+
 // checkMarkedRedirect holds a request marked by SameOriginRedirects to its
 // origin. Any other request is never followed from https onto plain http, and
 // carries no Authorization header from the first hop that leaves its origin on.
