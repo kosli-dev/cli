@@ -60,7 +60,7 @@ func newAssertPullRequestGitlabCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *assertPullRequestGitlabOptions) run(ctx context.Context, args []string) error {
-	pullRequestsEvidence, err := o.gitlabConfig.PREvidenceForCommitV2(ctx, o.commit)
+	pullRequestsEvidence, err := o.gitlabConfig.PREvidenceForCommit(ctx, o.commit)
 	if err != nil {
 		return err
 	}

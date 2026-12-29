@@ -20,21 +20,12 @@ func TestFakeGitlabClientReturnsEmptyNotNilForUnknownCommit(t *testing.T) {
 		},
 	}
 
-	for _, retrieve := range []struct {
-		name string
-		call func(context.Context, string) ([]*types.PREvidence, error)
-	}{
-		{"V2", client.PREvidenceForCommitV2},
-		{"V1", client.PREvidenceForCommitV1},
-		{"Hybrid", client.PREvidenceForCommitHybrid},
-	} {
-		for _, commit := range []string{"unknown", "seeded-nil"} {
-			t.Run(retrieve.name+"/"+commit, func(t *testing.T) {
-				mrs, err := retrieve.call(context.Background(), commit)
-				require.NoError(t, err)
-				require.NotNil(t, mrs, "must be an empty slice, not nil")
-				require.Empty(t, mrs)
-			})
-		}
+	for _, commit := range []string{"unknown", "seeded-nil"} {
+		t.Run(commit, func(t *testing.T) {
+			mrs, err := client.PREvidenceForCommit(context.Background(), commit)
+			require.NoError(t, err)
+			require.NotNil(t, mrs, "must be an empty slice, not nil")
+			require.Empty(t, mrs)
+		})
 	}
 }

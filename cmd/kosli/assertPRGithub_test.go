@@ -39,6 +39,7 @@ func (suite *AssertPRGithubCommandTestSuite) SetupTest() {
 						Branch:    "test-branch",
 					}},
 				}},
+				suite.commitWithNoPR: {},
 			},
 		}
 	}
@@ -75,7 +76,7 @@ func (suite *AssertPRGithubCommandTestSuite) TestAssertPRGithubCmd() {
 			name:      "assert Github PR evidence fails when commit does not exist",
 			cmd: `assert pullrequest github --github-org kosli-dev --repository cli
 			--commit 0000000000000000000000000000000000000000` + suite.defaultKosliArguments,
-			golden: "Error: assert failed: found no pull request(s) in Github for commit: 0000000000000000000000000000000000000000\n",
+			golden: "Error: commit not found: 0000000000000000000000000000000000000000\n",
 		},
 	}
 

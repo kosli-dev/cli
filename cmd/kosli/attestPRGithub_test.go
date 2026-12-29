@@ -52,6 +52,7 @@ func (suite *AttestGithubPRCommandTestSuite) SetupTest() {
 						Branch:    "test-branch",
 					}},
 				}},
+				suite.commitWithNoPR: {},
 			},
 		}
 	}

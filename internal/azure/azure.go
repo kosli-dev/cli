@@ -73,6 +73,8 @@ func NewAzureClientFromToken(ctx context.Context, azToken, orgURL string) (git.C
 	return gitClient, nil
 }
 
+var _ types.PRRetriever = (*AzureConfig)(nil)
+
 func (c *AzureConfig) ProviderAndLabel() (string, string) {
 	return "azure", "pull request"
 }
@@ -94,12 +96,7 @@ func (c *AzureConfig) PREvidenceForCommitV1(ctx context.Context, commit string) 
 	return pullRequestsEvidence, nil
 }
 
-func (c *AzureConfig) PREvidenceForCommitHybrid(ctx context.Context, commit string) ([]*types.PREvidence, error) {
-	return c.PREvidenceForCommitV2(ctx, commit)
-}
-
-// This is the new implementation, it will be used for Azure
-func (c *AzureConfig) PREvidenceForCommitV2(ctx context.Context, commit string) ([]*types.PREvidence, error) {
+func (c *AzureConfig) PREvidenceForCommit(ctx context.Context, commit string) ([]*types.PREvidence, error) {
 	pullRequestsEvidence := []*types.PREvidence{}
 	prs, err := c.PullRequestsForCommit(ctx, commit)
 	if err != nil {

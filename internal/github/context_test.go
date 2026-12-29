@@ -84,13 +84,13 @@ func (g *cancellingGitHub) through(t *testing.T) context.Context {
 	return context.WithValue(ctx, oauth2.HTTPClient, &http.Client{Transport: g})
 }
 
-func TestHybridLookupCancelledAfterItsFirstAnswerDoesNotFallBack(t *testing.T) {
+func TestLookupCancelledAfterItsFirstAnswerDoesNotFallBack(t *testing.T) {
 	github := &cancellingGitHub{
 		status: http.StatusOK,
 		answer: `{"data":{"repository":{"object":{"associatedPullRequests":{"nodes":[]}}}}}`,
 	}
 
-	_, err := newRestConfig("http://github.invalid").PREvidenceForCommitHybrid(github.through(t), "abc123")
+	_, err := newRestConfig("http://github.invalid").PREvidenceForCommit(github.through(t), "abc123")
 
 	require.ErrorIs(t, err, context.Canceled)
 	require.Equal(t, 1, github.graphQL)
