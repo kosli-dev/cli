@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync"
 	"testing"
 
@@ -196,6 +197,55 @@ func TestATokenRefusedOnItsOwnOriginAfterARedirectAwayAndBackIsNotRenewed(t *tes
 	require.ErrorAs(t, err, &redirected)
 	require.EqualError(t, err, "redirect from "+host.URL+" to "+elsewhere.URL+" was followed without your credentials, as it is another address, and was refused with HTTP 401 Unauthorized")
 	require.Equal(t, []string{""}, server.authorized)
+}
+
+func TestATokenDroppedOnARedirectToAnAddressWithAUserNameIsNotRenewed(t *testing.T) {
+	refused := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(refused.Close)
+	withUser, err := url.Parse(refused.URL + "/away")
+	require.NoError(t, err)
+	withUser.User = url.UserPassword("someone", "something")
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, withUser.String(), http.StatusFound)
+	}))
+	t.Cleanup(host.Close)
+	client := newTestClient(t)
+	client.UseTokenSource("first-token", givingOnly("first-token"))
+	client.RenewSourcedToken(func(context.Context, string) (string, error) {
+		t.Fatal("the token was not sent on the request refused, so renewing it cannot help")
+		return "", nil
+	})
+
+	_, err = client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: host.URL + "/start", Token: "first-token"})
+
+	var redirected *RedirectedWithoutCredentialsError
+	require.ErrorAs(t, err, &redirected)
+	require.Equal(t, refused.URL, redirected.To)
+}
+
+func TestARedirectRefusedAfterTwoOtherAddressesNamesTheFirst(t *testing.T) {
+	last := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(last.Close)
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, last.URL+"/away", http.StatusFound)
+	}))
+	t.Cleanup(first.Close)
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, first.URL+"/away", http.StatusFound)
+	}))
+	t.Cleanup(host.Close)
+	client := newTestClient(t)
+	client.UseTokenSource("first-token", givingOnly("first-token"))
+
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: host.URL + "/start", Token: "first-token"})
+
+	var redirected *RedirectedWithoutCredentialsError
+	require.ErrorAs(t, err, &redirected)
+	require.Equal(t, first.URL, redirected.To)
 }
 
 func TestATokenRefusedAfterARedirectOnItsOwnOriginIsRenewed(t *testing.T) {

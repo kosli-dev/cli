@@ -91,7 +91,7 @@ func (e *RedirectedWithoutCredentialsError) Error() string {
 // refusedElsewhere is the error of a 401 to a request sent with
 // credentials whose last hop no longer carried them, or nil.
 func refusedElsewhere(sent *http.Request, resp *http.Response) error {
-	if resp.StatusCode != http.StatusUnauthorized || sent.Header.Get("Authorization") == "" || resp.Request == nil || resp.Request.Header.Get("Authorization") != "" {
+	if resp.StatusCode != http.StatusUnauthorized || sent.Header.Get("Authorization") == "" || resp.Request == nil || resp.Request.Header.Get("Authorization") == sent.Header.Get("Authorization") {
 		return nil
 	}
 	to := resp.Request.URL
