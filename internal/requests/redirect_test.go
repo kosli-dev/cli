@@ -161,3 +161,53 @@ func TestAnyOtherRequestFollowsARedirectElsewhere(t *testing.T) {
 	_ = response.Body.Close()
 	require.Equal(t, []string{"POST /artifact refresh_token=SECRET"}, *sent)
 }
+
+func TestCheckCredentialRedirect(t *testing.T) {
+	for _, tt := range []struct {
+		name, from, to string
+		refused        bool
+	}{
+		{name: "another path of the same origin", from: "https://jira.example/a", to: "https://jira.example/b"},
+		{name: "https on the same host", from: "http://jira.example/a", to: "https://jira.example/a"},
+		{name: "another host", from: "https://jira.example/a", to: "https://elsewhere.example/a", refused: true},
+		{name: "https on another host", from: "http://jira.example/a", to: "https://elsewhere.example/a", refused: true},
+		{name: "a host that only looks the same", from: "https://jira.example/a", to: "https://jİra.example/a", refused: true},
+		{name: "https on a host that only looks the same", from: "http://jira.example/a", to: "https://jİra.example/a", refused: true},
+		{name: "a subdomain", from: "https://jira.example/a", to: "https://sso.jira.example/a", refused: true},
+		{name: "another port", from: "https://jira.example/a", to: "https://jira.example:8443/a", refused: true},
+		{name: "https on another port", from: "http://jira.example/a", to: "https://jira.example:8443/a", refused: true},
+		{name: "https from a port of its own", from: "http://jira.example:8080/a", to: "https://jira.example/a", refused: true},
+		{name: "plain http on the same host", from: "https://jira.example/a", to: "http://jira.example/a", refused: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			first, err := http.NewRequest(http.MethodGet, tt.from, nil)
+			require.NoError(t, err)
+			next, err := http.NewRequest(http.MethodGet, tt.to, nil)
+			require.NoError(t, err)
+
+			err = CheckCredentialRedirect(next, []*http.Request{first})
+
+			if !tt.refused {
+				require.NoError(t, err)
+				return
+			}
+			var elsewhere *CrossOriginRedirectError
+			require.ErrorAs(t, err, &elsewhere)
+		})
+	}
+}
+
+func TestCheckCredentialRedirectStopsAfterTenRedirects(t *testing.T) {
+	for _, to := range []string{"http://jira.example/a", "https://jira.example/a"} {
+		first, err := http.NewRequest(http.MethodGet, "http://jira.example/a", nil)
+		require.NoError(t, err)
+		next, err := http.NewRequest(http.MethodGet, to, nil)
+		require.NoError(t, err)
+		via := make([]*http.Request, maxRedirects)
+		for i := range via {
+			via[i] = first
+		}
+
+		require.ErrorContains(t, CheckCredentialRedirect(next, via), "stopped after 10 redirects")
+	}
+}

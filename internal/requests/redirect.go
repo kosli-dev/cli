@@ -103,6 +103,27 @@ func refusedElsewhere(sent *http.Request, resp *http.Response) error {
 	return &RedirectedWithoutCredentialsError{From: schemeAndHost(sent.URL), To: schemeAndHost(to)}
 }
 
+// CheckCredentialRedirect is an http.Client CheckRedirect for a client that
+// sends a third party's credentials. net/http drops only the credential
+// headers it knows, and only those set on the request, so one its transport
+// adds, or one of a vendor's own, would follow a redirect to any host.
+//
+// A host asked over plain http may still redirect to https on itself, as many
+// do, since that exposes the credentials no further.
+func CheckCredentialRedirect(req *http.Request, via []*http.Request) error {
+	if isHTTPSUpgrade(via[0].URL, req.URL) {
+		return checkRedirectCount(via)
+	}
+	return CheckSameOriginRedirect(req, via)
+}
+
+// isHTTPSUpgrade reports whether to is the host of from, moved from http to
+// https with both on their scheme's own port.
+func isHTTPSUpgrade(from, to *url.URL) bool {
+	host := LowerHost(from.Hostname())
+	return Origin(from) == "http://"+host+":80" && Origin(to) == "https://"+host+":443"
+}
+
 // checkMarkedRedirect holds a request marked by SameOriginRedirects to its
 // origin. Any other request is never followed from https onto plain http, and
 // carries no Authorization header from the first hop that leaves its origin on.
@@ -137,7 +158,9 @@ func checkRedirectCount(via []*http.Request) error {
 	return nil
 }
 
-func isCrossOriginRedirectError(err error) bool {
+// IsCrossOriginRedirectError reports whether err is a redirect refused for
+// leading to another origin, which a retry would only meet again.
+func IsCrossOriginRedirectError(err error) bool {
 	var refused *CrossOriginRedirectError
 	return errors.As(err, &refused)
 }

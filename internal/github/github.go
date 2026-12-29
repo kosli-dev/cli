@@ -13,6 +13,7 @@ import (
 	"time"
 
 	gh "github.com/google/go-github/v93/github"
+	"github.com/kosli-dev/cli/internal/requests"
 	"github.com/kosli-dev/cli/internal/types"
 	"github.com/shurcooL/graphql"
 
@@ -72,6 +73,7 @@ func NewGithubClientFromToken(ctx context.Context, ghToken string, baseURL strin
 		&oauth2.Token{AccessToken: ghToken},
 	)
 	tc := oauth2.NewClient(ctx, ts)
+	tc.CheckRedirect = requests.CheckCredentialRedirect
 	if debug {
 		t := tc.Transport.(*oauth2.Transport)
 		base := t.Base
