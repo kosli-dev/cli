@@ -8,9 +8,9 @@ import (
 )
 
 // PathsWorkloads re-shapes the typed paths report into workloads, one per named
-// path, so the generic route is sent what the same fingerprinting found. The typed
-// report needs neither lookup, so one that fails only leaves out what it is for: the
-// workloads' ids for getHostname, and a relative path's absolute one for getwd.
+// path, so the generic route is sent what the same fingerprinting found. If getHostname
+// fails the workloads have no id, and if getwd fails a relative path has no file.path:
+// the typed report needs neither, so neither may fail the command.
 func PathsWorkloads(spec *PathsSpec, data []*ServerData, getHostname, getwd func() (string, error)) []envreport.Workload {
 	hostname, hostnameErr := getHostname()
 	workloads := []envreport.Workload{}
