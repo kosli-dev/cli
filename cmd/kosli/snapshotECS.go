@@ -98,7 +98,6 @@ kosli snapshot ecs my-env --exclude-services backend-app,frontend-app ...
 type snapshotECSOptions struct {
 	clustersFilter *filters.ResourceFilterOptions
 	serviceFilter  *filters.ResourceFilterOptions
-	serviceName    string
 	awsStaticCreds *aws.AWSStaticCreds
 	generic        bool
 }
@@ -120,10 +119,8 @@ func newSnapshotECSCmd(out io.Writer) *cobra.Command {
 				return errorBeforePrintingUsageUnlessLogin(cmd, err)
 			}
 
-			for _, name := range []string{"services", "services-regex", "exclude-services", "exclude-services-regex"} {
-				if err := MuXRequiredFlags(cmd, []string{"service-name", name}, false); err != nil {
-					return err
-				}
+			if cmd.Flags().Changed("service-name") {
+				return fmt.Errorf("--service-name is no longer supported, use --services instead")
 			}
 			return nil
 		},
@@ -145,17 +142,19 @@ func newSnapshotECSCmd(out io.Writer) *cobra.Command {
 		exclude:      filterFlag{name: "exclude-services", usage: ecsExcludeServicesFlag},
 		excludeRegex: filterFlag{name: "exclude-services-regex", usage: ecsExcludeServicesRegexFlag},
 	})
-	cmd.Flags().StringVarP(&o.serviceName, "service-name", "s", "", ecsServiceFlag)
+	cmd.Flags().StringP("service-name", "s", "", ecsServiceFlag)
 	addAWSAuthFlags(cmd, o.awsStaticCreds)
 	addDryRunFlag(cmd)
 	addGenericFlag(cmd, &o.generic)
 
 	err := DeprecateFlags(cmd, map[string]string{
-		"cluster":      "use --clusters instead",
-		"service-name": "it will be removed in a future release",
+		"cluster": "use --clusters instead",
 	})
 	if err != nil {
 		logger.Error("failed to configure deprecated flags: %v", err)
+	}
+	if err := cmd.Flags().MarkHidden("service-name"); err != nil {
+		logger.Error("failed to hide the --service-name flag: %v", err)
 	}
 
 	return cmd
