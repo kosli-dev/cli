@@ -17,16 +17,14 @@ func reportArtifactsGeneric(ctx context.Context, reporter *snapshotReporter, ps 
 		if err != nil {
 			return nil, "", err
 		}
-		hostname, err := os.Hostname()
-		if err != nil {
-			return nil, "", err
-		}
-		cwd, err := os.Getwd()
-		if err != nil {
-			return nil, "", err
-		}
-		workloads := server.PathsWorkloads(ps, artifacts, hostname, cwd)
+		workloads := pathsWorkloads(ps, artifacts)
 		reported := fmt.Sprintf("[%d] workloads were reported to environment %s", len(workloads), envName)
 		return envreport.FullReport(workloads), reported, nil
 	})
+}
+
+// pathsWorkloads is the workloads of the spec's fingerprinted paths, as found
+// on this host from the current directory.
+func pathsWorkloads(ps *server.PathsSpec, artifacts []*server.ServerData) []envreport.Workload {
+	return server.PathsWorkloads(ps, artifacts, os.Hostname, os.Getwd)
 }

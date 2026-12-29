@@ -19,7 +19,6 @@ const reloadDebounce = 200 * time.Millisecond
 type pathsFileWatch struct {
 	t        *testing.T
 	fake     *fakeSnapshotServer
-	generic  bool
 	specFile string
 	// ctx is the watch's context, and stop cancels it.
 	ctx  context.Context
@@ -52,7 +51,7 @@ func startWatchOnPathsFile(t *testing.T, generic bool, specFile string) *pathsFi
 	srv, fake := newFakeSnapshotServer(t)
 	reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
 	w := &pathsFileWatch{
-		t: t, fake: fake, generic: generic,
+		t: t, fake: fake,
 		specFile: specFile,
 		done:     make(chan error, 1),
 	}
@@ -90,12 +89,7 @@ func (w *pathsFileWatch) stopAndWait() {
 func (w *pathsFileWatch) lastReportedArtifacts() int {
 	w.fake.mu.Lock()
 	defer w.fake.mu.Unlock()
-	key := "artifacts"
-	if w.generic {
-		key = "claims"
-	}
-	artifacts, _ := w.fake.recorded[len(w.fake.recorded)-1].body[key].([]any)
-	return len(artifacts)
+	return len(w.fake.recorded[len(w.fake.recorded)-1].reported())
 }
 
 // eventually runs change every few quiet windows until reached holds.

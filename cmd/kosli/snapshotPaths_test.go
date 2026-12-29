@@ -100,14 +100,19 @@ func (suite *SnapshotPathsTestSuite) TestSnapshotPathsGenericCmd() {
 }
 
 // The generic report of the named path a typed report has just recorded has the same
-// fingerprint, so the server records no second snapshot.
-func (suite *SnapshotPathsTestSuite) TestSnapshotPathsGenericCmdAfterTypedAddsNoSnapshot() {
-	envName := "snapshot-paths-generic-after-typed-env"
+// fingerprint, so the server records no second snapshot. --generic never falls back, so
+// its success shows that the server takes the generic route.
+func (suite *SnapshotPathsTestSuite) TestSnapshotPathsCmdAfterTypedAddsNoSnapshot() {
+	envName := "snapshot-paths-after-typed-env"
 	CreateEnv(global.Org, envName, "server", suite.T())
+	specFile := "testdata/paths-files/valid-pathsfile.yml"
+	paths, err := loadPaths(specFile, failOnUnmatched(specFile))
+	suite.Require().NoError(err)
+	reportTypedPaths(suite.T(), envName, paths.spec)
 
 	tests := []cmdTestCase{
 		{
-			name:   "snapshot paths records the named path",
+			name:   "snapshot paths reports the same named path",
 			cmd:    fmt.Sprintf(`snapshot paths --paths-file testdata/paths-files/valid-pathsfile.yml %s %s`, envName, suite.defaultKosliArguments),
 			golden: "[1] artifacts were reported to environment " + envName + "\n",
 		},

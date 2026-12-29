@@ -6,6 +6,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/kosli-dev/cli/internal/envreport"
 	"github.com/kosli-dev/cli/internal/server"
 	"github.com/spf13/cobra"
 )
@@ -154,7 +155,7 @@ func (o *snapshotPathOptions) runWith(ctx context.Context, reporter *snapshotRep
 }
 
 // pathsReport is a report of a spec's named paths to envName: a version 1
-// report when generic, otherwise a server environment report.
+// report when generic, otherwise one that can fall back to the typed route.
 func pathsReport(ctx context.Context, reporter *snapshotReporter, envName string, generic bool) func(*server.PathsSpec) error {
 	if generic {
 		return func(ps *server.PathsSpec) error { return reportArtifactsGeneric(ctx, reporter, ps, envName) }
@@ -162,13 +163,18 @@ func pathsReport(ctx context.Context, reporter *snapshotReporter, envName string
 	return func(ps *server.PathsSpec) error { return reportArtifacts(ctx, reporter, ps, envName) }
 }
 
+// reportArtifacts reports the spec's named paths, fingerprinted once, to the
+// generic route, or to the typed one if Kosli answers that with an error.
 func reportArtifacts(ctx context.Context, reporter *snapshotReporter, ps *server.PathsSpec, envName string) error {
-	return reporter.report(ctx, envName, "server", func() (any, string, error) {
+	return reporter.reportGenericOrTyped(ctx, envName, "server", func() (snapshotReports, error) {
 		artifacts, err := server.CreatePathsArtifactsData(ps, logger)
 		if err != nil {
-			return nil, "", err
+			return snapshotReports{}, err
 		}
-		reported := fmt.Sprintf("[%d] artifacts were reported to environment %s", len(artifacts), envName)
-		return &server.ServerEnvRequest{Artifacts: artifacts}, reported, nil
+		return snapshotReports{
+			generic:  envreport.FullReport(pathsWorkloads(ps, artifacts)),
+			typed:    &server.ServerEnvRequest{Artifacts: artifacts},
+			reported: fmt.Sprintf("[%d] artifacts were reported to environment %s", len(artifacts), envName),
+		}, nil
 	})
 }

@@ -19,7 +19,7 @@ func startPathWatch(t *testing.T, generic bool, path string) *pathsFileWatch {
 	t.Helper()
 	srv, fake := newFakeSnapshotServer(t)
 	reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
-	w := &pathsFileWatch{t: t, fake: fake, generic: generic, done: make(chan error, 1)}
+	w := &pathsFileWatch{t: t, fake: fake, done: make(chan error, 1)}
 	w.ctx, w.stop = context.WithCancel(context.Background())
 	o := &snapshotPathOptions{path: path, artifactName: "app", watch: true, generic: generic, watchDebounce: reloadDebounce}
 	go func() {

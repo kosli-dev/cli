@@ -35,8 +35,7 @@ func TestSnapshotPathWatchReportsUntilStopped(t *testing.T) {
 
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
-	require.Equal(t, "/api/v2/environments/acme/prod/report/server", fake.recorded[0].path)
-	require.Len(t, fake.recorded[0].body["artifacts"], 1)
+	require.Len(t, fake.recorded[0].reported(), 1)
 }
 
 // --watch reports every named path once, then on each change, until stopped,
@@ -58,8 +57,7 @@ func TestSnapshotPathsWatchReportsUntilStopped(t *testing.T) {
 
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
-	require.Equal(t, "/api/v2/environments/acme/prod/report/server", fake.recorded[0].path)
-	require.Len(t, fake.recorded[0].body["artifacts"], 2)
+	require.Len(t, fake.recorded[0].reported(), 2)
 }
 
 // failingReport is a report that fails its first failures calls and counts all of them.
