@@ -13,6 +13,11 @@ on:
         required: false
         type: string
         default: ''
+      registry_cache:
+        description: "off, read or read-write: whether the build reads, and updates, the per-arch build cache in the registry."
+        required: false
+        type: string
+        default: 'off'
     outputs:
       version:
         description: The version baked into the binary, for the smoke test to assert.
@@ -147,8 +152,8 @@ jobs:
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           # Per-arch cache keeps amd64 and arm64 independent so a change on
           # one arch doesn't bust the other's cache.
-          cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache-${{ matrix.slug }}
-          cache-to: type=registry,ref=${{ env.IMAGE }}:buildcache-${{ matrix.slug }},mode=max
+          cache-from: ${{ contains(fromJSON('["read", "read-write"]'), inputs.registry_cache) && format('type=registry,ref={0}:buildcache-{1}', env.IMAGE, matrix.slug) || '' }}
+          cache-to: ${{ inputs.registry_cache == 'read-write' && format('type=registry,ref={0}:buildcache-{1},mode=max', env.IMAGE, matrix.slug) || '' }}
 
       - name: Export digest to file
         run: |

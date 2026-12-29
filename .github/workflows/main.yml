@@ -154,6 +154,7 @@ jobs:
       tag: ${{ needs.pre-build.outputs.tag }}
       platforms: linux/amd64,linux/arm64
       checkout_ref: ${{ needs.pre-build.outputs.checkout_ref }}
+      registry_cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'read-write' || 'read' }}
 
   docker:
     needs: [pre-build, test, init-kosli, docker-build]
