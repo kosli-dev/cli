@@ -73,16 +73,34 @@ func schemeAndHost(address *url.URL) string {
 	return address.Scheme + "://" + address.Host
 }
 
-// refusedElsewhere is the error of a request sent with credentials that a
-// redirect took to another origin, where it arrived without them and was
-// answered 401, or nil. Renewing the credentials would not reach that origin
-// either.
+// RedirectedWithoutCredentialsError reports a request sent with credentials
+// that a redirect took to another address, which it was then sent on from
+// without them, and was answered 401. Renewing the credentials would not help,
+// as they are not sent there. From and To are written as in
+// CrossOriginRedirectError, To being the first other address.
+type RedirectedWithoutCredentialsError struct {
+	From string
+	To   string
+}
+
+func (e *RedirectedWithoutCredentialsError) Error() string {
+	return fmt.Sprintf("redirect from %s to %s was followed without your credentials, as it is another address, and was refused with %s",
+		e.From, e.To, HTTPStatus(http.StatusUnauthorized))
+}
+
+// refusedElsewhere is the error of a 401 to a request sent with
+// credentials whose last hop no longer carried them, or nil.
 func refusedElsewhere(sent *http.Request, resp *http.Response) error {
-	if resp.StatusCode != http.StatusUnauthorized || sent.Header.Get("Authorization") == "" || resp.Request == nil || Origin(resp.Request.URL) == Origin(sent.URL) {
+	if resp.StatusCode != http.StatusUnauthorized || sent.Header.Get("Authorization") == "" || resp.Request == nil || resp.Request.Header.Get("Authorization") != "" {
 		return nil
 	}
-	return fmt.Errorf("redirect from %s to %s was followed without your credentials, as it is another address, and was refused there with %s",
-		schemeAndHost(sent.URL), schemeAndHost(resp.Request.URL), HTTPStatus(resp.StatusCode))
+	to := resp.Request.URL
+	for hop := resp.Request; hop.Response != nil && hop.Response.Request != nil; hop = hop.Response.Request {
+		if Origin(hop.URL) != Origin(sent.URL) {
+			to = hop.URL
+		}
+	}
+	return &RedirectedWithoutCredentialsError{From: schemeAndHost(sent.URL), To: schemeAndHost(to)}
 }
 
 // checkMarkedRedirect holds a request marked by SameOriginRedirects to its

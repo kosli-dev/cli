@@ -163,8 +163,39 @@ func TestATokenRefusedOnAnotherOriginAfterARedirectIsNotRenewed(t *testing.T) {
 
 	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: host.URL + "/api/v2/flows/acme", Token: "first-token"})
 
-	require.EqualError(t, err, "redirect from "+host.URL+" to "+elsewhere.URL+" was followed without your credentials, as it is another address, and was refused there with HTTP 401 Unauthorized")
+	require.EqualError(t, err, "redirect from "+host.URL+" to "+elsewhere.URL+" was followed without your credentials, as it is another address, and was refused with HTTP 401 Unauthorized")
 	require.Equal(t, []string{""}, elsewhere.authorized)
+}
+
+func TestATokenRefusedOnItsOwnOriginAfterARedirectAwayAndBackIsNotRenewed(t *testing.T) {
+	server := newAcceptingOnly(t, "a-token-never-given")
+	var hostURL string
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, hostURL+"/landed", http.StatusFound)
+	}))
+	t.Cleanup(elsewhere.Close)
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/start" {
+			http.Redirect(w, r, elsewhere.URL+"/away", http.StatusFound)
+			return
+		}
+		server.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(host.Close)
+	hostURL = host.URL
+	client := newTestClient(t)
+	client.UseTokenSource("first-token", givingOnly("first-token"))
+	client.RenewSourcedToken(func(context.Context, string) (string, error) {
+		t.Fatal("the token was not sent on the request refused, so renewing it cannot help")
+		return "", nil
+	})
+
+	_, err := client.Do(&RequestParams{Context: context.Background(), Method: http.MethodGet, URL: host.URL + "/start", Token: "first-token"})
+
+	var redirected *RedirectedWithoutCredentialsError
+	require.ErrorAs(t, err, &redirected)
+	require.EqualError(t, err, "redirect from "+host.URL+" to "+elsewhere.URL+" was followed without your credentials, as it is another address, and was refused with HTTP 401 Unauthorized")
+	require.Equal(t, []string{""}, server.authorized)
 }
 
 func TestATokenRefusedAfterARedirectOnItsOwnOriginIsRenewed(t *testing.T) {
