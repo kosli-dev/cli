@@ -53,7 +53,7 @@ func (suite *SnapshotECSTestSuite) TestSnapshotECSCmd() {
 			wantError: true,
 			name:      "snapshot ECS fails if --clusters and --exclude are set",
 			cmd:       fmt.Sprintf(`snapshot ecs %s --clusters sss --exclude sss %s`, suite.envName, suite.defaultKosliArguments),
-			golden:    "Error: only one of --cluster, --clusters, --exclude is allowed\n",
+			golden:    "Error: only one of --clusters, --exclude is allowed\n",
 		},
 		{
 			wantError: true,
@@ -71,7 +71,7 @@ func (suite *SnapshotECSTestSuite) TestSnapshotECSCmd() {
 			wantError: true,
 			name:      "snapshot ECS fails if --clusters and --exclude-regex are set",
 			cmd:       fmt.Sprintf(`snapshot ecs %s --clusters sss --exclude-regex sss %s`, suite.envName, suite.defaultKosliArguments),
-			golden:    "Error: only one of --cluster, --clusters, --exclude-regex is allowed\n",
+			golden:    "Error: only one of --clusters, --exclude-regex is allowed\n",
 		},
 		{
 			wantError: true,

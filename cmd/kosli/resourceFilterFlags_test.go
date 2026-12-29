@@ -122,17 +122,17 @@ func TestResourceFilterFlagsWithAnOlderIncludeFlag(t *testing.T) {
 		{
 			name:    "with the newer flag",
 			args:    []string{"--thing", "a", "--things", "b"},
-			wantErr: "only one of --thing, --things, --exclude-things is allowed",
+			wantErr: "only one of --thing, --things is allowed",
 		},
 		{
 			name:    "with exclude",
 			args:    []string{"--thing", "a", "--exclude-things", "b"},
-			wantErr: "only one of --thing, --things, --exclude-things is allowed",
+			wantErr: "only one of --thing, --exclude-things is allowed",
 		},
 		{
 			name:    "with exclude by pattern",
 			args:    []string{"--thing", "a", "--exclude-things-regex", "b"},
-			wantErr: "only one of --thing, --things, --exclude-things-regex is allowed",
+			wantErr: "only one of --thing, --exclude-things-regex is allowed",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

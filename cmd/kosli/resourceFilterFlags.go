@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"regexp"
-	"slices"
 
 	"github.com/kosli-dev/cli/internal/filters"
 	"github.com/spf13/cobra"
@@ -50,17 +49,21 @@ func addResourceFilterFlags(cmd *cobra.Command, o *filters.ResourceFilterOptions
 	}
 }
 
-// check refuses an include flag used with an exclude flag, and invalid patterns.
+// check refuses an include flag used with an exclude flag or with its older name,
+// and invalid patterns.
 // Patterns are checked up front because a filter reports an invalid one only when
 // a listed name reaches it.
 func (flags resourceFilterFlags) check(cmd *cobra.Command, o *filters.ResourceFilterOptions) error {
-	includeNames := []string{flags.include.name}
+	includes := []string{flags.include.name, flags.includeRegex.name}
 	if flags.oldInclude.name != "" {
-		includeNames = []string{flags.oldInclude.name, flags.include.name}
+		if err := MuXRequiredFlags(cmd, []string{flags.oldInclude.name, flags.include.name}, false); err != nil {
+			return err
+		}
+		includes = append(includes, flags.oldInclude.name)
 	}
-	for _, includes := range [][]string{includeNames, {flags.includeRegex.name}} {
+	for _, include := range includes {
 		for _, exclude := range []string{flags.exclude.name, flags.excludeRegex.name} {
-			if err := MuXRequiredFlags(cmd, slices.Concat(includes, []string{exclude}), false); err != nil {
+			if err := MuXRequiredFlags(cmd, []string{include, exclude}, false); err != nil {
 				return err
 			}
 		}
