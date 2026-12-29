@@ -40,13 +40,7 @@ Canonical example: `cmd/kosli/attestCustom.go` — read it in full and adapt.
   ```
 
 **`PreRunE`**
-1. `CustomMaximumNArgs(1, args)` — attestation commands allow 0 or 1 positional artifact arg.
-2. `RequireGlobalFlags(global, []string{"Org", "ApiToken"})` wrapped in `ErrorBeforePrintingUsage`.
-3. `MuXRequiredFlags(cmd, []string{"fingerprint", "artifact-type"}, false)` — only one of these may be supplied.
-4. `ValidateAttestationArtifactArg(args, o.fingerprintOptions.artifactType, o.payload.ArtifactFingerprint)`.
-5. `ValidateRegistryFlags(cmd, o.fingerprintOptions)`.
-
-Do not check `--redact-commit-info`: `addAttestationFlags` makes the command check it before its own `PreRunE`.
+- Only for checks of the type's own flags; leave it out when there are none. `addAttestationFlags` makes the command check its arguments and the shared flags first (`CommonAttestationOptions.checkFlags`), so do not repeat those checks.
 
 **Flags**
 - Call `addAttestationFlags(cmd, o.CommonAttestationOptions, o.payload.CommonAttestationPayload, ci)` where `ci := WhichCI()` — this adds `--flow`, `--trail`, `--name`, `--fingerprint`, `--artifact-type`, commit flags, and more.
@@ -68,7 +62,7 @@ Do not check `--redact-commit-info`: `addAttestationFlags` makes the command che
 - Return `wrapAttestationError(err)` — never return `err` directly.
 
 **No `Args:` field on the `cobra.Command`**
-- The comment in `attestCustom.go` explains why: `CustomMaximumNArgs` handles this in `PreRunE` instead, so `Args` is intentionally omitted.
+- `checkFlags` limits the arguments to one, with a clearer message than cobra's.
 
 ## Test setup
 

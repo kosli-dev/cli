@@ -127,28 +127,12 @@ func newAttestSbomCmd(out io.Writer) *cobra.Command {
 		},
 	}
 	cmd := &cobra.Command{
-		// Args:    cobra.MaximumNArgs(1),  // See CustomMaximumNArgs() below
 		Use:     "sbom [IMAGE-NAME | FILE-PATH | DIR-PATH]",
 		Short:   attestSbomShortDesc,
 		Long:    attestSbomLongDesc,
 		Example: attestSbomExample,
 		PreRunE: func(cmd *cobra.Command, args []string) error {
-			err := CustomMaximumNArgs(1, args)
-			if err != nil {
-				return err
-			}
-
-			err = RequireGlobalFlags(global, []string{"Org", "ApiToken"})
-			if err != nil {
-				return errorBeforePrintingUsageUnlessLogin(cmd, err)
-			}
-
-			err = MuXRequiredFlags(cmd, []string{"fingerprint", "artifact-type"}, false)
-			if err != nil {
-				return err
-			}
-
-			err = o.rejectAttachments(cmd)
+			err := o.rejectAttachments(cmd)
 			if err != nil {
 				return err
 			}
@@ -156,11 +140,6 @@ func newAttestSbomCmd(out io.Writer) *cobra.Command {
 			err = o.rejectReservedAnnotations()
 			if err != nil {
 				return err
-			}
-
-			err = ValidateAttestationArtifactArg(args, o.fingerprintOptions.artifactType, o.payload.ArtifactFingerprint)
-			if err != nil {
-				return ErrorBeforePrintingUsage(cmd, err.Error())
 			}
 
 			err = o.policy.Validate()
@@ -177,7 +156,7 @@ func newAttestSbomCmd(out io.Writer) *cobra.Command {
 				}
 			}
 
-			return ValidateRegistryFlags(cmd, o.fingerprintOptions)
+			return nil
 		},
 
 		RunE: func(cmd *cobra.Command, args []string) error {

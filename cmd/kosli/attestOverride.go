@@ -89,31 +89,11 @@ func newAttestOverrideCmd(out io.Writer) *cobra.Command {
 		Long:    attestOverrideLongDesc,
 		Example: attestOverrideExample,
 		PreRunE: func(cmd *cobra.Command, args []string) error {
-			err := CustomMaximumNArgs(1, args)
-			if err != nil {
-				return err
-			}
-
-			err = RequireGlobalFlags(global, []string{"Org", "ApiToken"})
-			if err != nil {
-				return errorBeforePrintingUsageUnlessLogin(cmd, err)
-			}
-
 			if o.payload.Control != "" && o.payload.OriginalAttestationType != decisionAttestationType {
 				return fmt.Errorf("--control is only allowed when --original-attestation-type is %s", decisionAttestationType)
 			}
 
-			err = MuXRequiredFlags(cmd, []string{"fingerprint", "artifact-type"}, false)
-			if err != nil {
-				return err
-			}
-
-			err = ValidateAttestationArtifactArg(args, o.fingerprintOptions.artifactType, o.payload.ArtifactFingerprint)
-			if err != nil {
-				return ErrorBeforePrintingUsage(cmd, err.Error())
-			}
-
-			return ValidateRegistryFlags(cmd, o.fingerprintOptions)
+			return nil
 		},
 
 		RunE: func(cmd *cobra.Command, args []string) error {

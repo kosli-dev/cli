@@ -181,40 +181,12 @@ func newAttestSonarCmd(out io.Writer) *cobra.Command {
 	}
 
 	cmd := &cobra.Command{
-		// Args:    cobra.MaximumNArgs(1),  // See CustomMaximumNArgs() below
 		Use:     "sonar [IMAGE-NAME | FILE-PATH | DIR-PATH]",
 		Short:   attestSonarShortDesc,
 		Long:    attestSonarLongDesc,
 		Example: attestSonarExample,
 		PreRunE: func(cmd *cobra.Command, args []string) error {
-
-			err := CustomMaximumNArgs(1, args)
-			if err != nil {
-				return err
-			}
-
-			err = RequireGlobalFlags(global, []string{"Org", "ApiToken"})
-			if err != nil {
-				return errorBeforePrintingUsageUnlessLogin(cmd, err)
-			}
-
-			err = MuXRequiredFlags(cmd, []string{"fingerprint", "artifact-type"}, false)
-			if err != nil {
-				return err
-			}
-
-			err = MuXRequiredFlags(cmd, []string{"sonar-branch", "pull-request"}, false)
-			if err != nil {
-				return err
-			}
-
-			err = ValidateAttestationArtifactArg(args, o.fingerprintOptions.artifactType, o.payload.ArtifactFingerprint)
-			if err != nil {
-				return ErrorBeforePrintingUsage(cmd, err.Error())
-			}
-
-			return ValidateRegistryFlags(cmd, o.fingerprintOptions)
-
+			return MuXRequiredFlags(cmd, []string{"sonar-branch", "pull-request"}, false)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.revisionExplicit = cmd.Flags().Changed("sonar-revision")
