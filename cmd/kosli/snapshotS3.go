@@ -130,19 +130,6 @@ func newSnapshotS3Cmd(out io.Writer) *cobra.Command {
 				return errorBeforePrintingUsageUnlessLogin(cmd, err)
 			}
 
-			// Include flags and exclude flags are mutually exclusive
-			// in every combination — choose one direction at a time.
-			for _, pair := range [][]string{
-				{"include", "exclude"},
-				{"include", "exclude-regex"},
-				{"include-regex", "exclude"},
-				{"include-regex", "exclude-regex"},
-			} {
-				if err = MuXRequiredFlags(cmd, pair, false); err != nil {
-					return err
-				}
-			}
-
 			if o.fingerprintSource != fingerprintSourceContent && o.fingerprintSource != fingerprintSourceMetadata {
 				return ErrorBeforePrintingUsage(cmd, fmt.Sprintf(
 					"%s is not a valid fingerprint source. Valid sources are: [%s]",
@@ -161,10 +148,17 @@ func newSnapshotS3Cmd(out io.Writer) *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&o.bucket, "bucket", "", bucketNameFlag)
-	cmd.Flags().StringSliceVarP(&o.includePaths, "include", "i", []string{}, bucketPathsFlag)
-	cmd.Flags().StringSliceVar(&o.includeRegex, "include-regex", []string{}, bucketPathsRegexFlag)
-	cmd.Flags().StringSliceVarP(&o.excludePaths, "exclude", "x", []string{}, excludeBucketPathsFlag)
-	cmd.Flags().StringSliceVar(&o.excludeRegex, "exclude-regex", []string{}, excludeBucketPathsRegexFlag)
+	addFilterFlags(cmd, filterValues{
+		include:      &o.includePaths,
+		includeRegex: &o.includeRegex,
+		exclude:      &o.excludePaths,
+		excludeRegex: &o.excludeRegex,
+	}, filterFlags{
+		include:      filterFlag{name: "include", shorthand: "i", usage: bucketPathsFlag},
+		includeRegex: filterFlag{name: "include-regex", usage: bucketPathsRegexFlag},
+		exclude:      filterFlag{name: "exclude", shorthand: "x", usage: excludeBucketPathsFlag},
+		excludeRegex: filterFlag{name: "exclude-regex", usage: excludeBucketPathsRegexFlag},
+	})
 	cmd.Flags().StringVar(&o.fingerprintSource, "fingerprint-source", fingerprintSourceContent, s3FingerprintSourceFlag)
 	cmd.Flags().BoolVar(&o.skipUnusable, "skip-unusable-checksums", false, s3SkipUnusableChecksumsFlag)
 	cmd.Flags().IntVar(&o.downloadConcurrency, "download-concurrency", aws.DefaultDownloadLimits.Concurrency, downloadConcurrencyFlag)

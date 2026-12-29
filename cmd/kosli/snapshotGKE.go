@@ -110,7 +110,7 @@ func newSnapshotGKECmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringSliceVar(&o.filter.Clusters.IncludeNames, "clusters", []string{}, gkeClustersFlag)
 	cmd.Flags().StringSliceVar(&o.filter.Clusters.IncludeNamesRegex, "clusters-regex", []string{}, gkeClustersRegexFlag)
 	cmd.Flags().StringSliceVar(&o.filter.Locations, "locations", []string{}, gkeLocationsFlag)
-	addResourceFilterFlags(cmd, &o.filter.Namespaces, resourceFilterFlags{
+	addResourceFilterFlags(cmd, &o.filter.Namespaces, filterFlags{
 		include:      filterFlag{name: "namespaces", shorthand: "n", usage: namespacesFlag},
 		includeRegex: filterFlag{name: "namespaces-regex", usage: gkeNamespacesRegexFlag},
 		exclude:      filterFlag{name: "exclude-namespaces", shorthand: "x", usage: gkeExcludeNamespacesFlag},

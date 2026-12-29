@@ -164,7 +164,7 @@ func newSnapshotAzureAppsCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().StringVar(&o.azureStaticCredentials.Cloud, "azure-cloud", "public", azureCloudFlag)
 	cmd.Flags().StringVar(&o.azureStaticCredentials.AuthorityHost, "azure-authority-host", "", azureAuthorityHostFlag)
 	cmd.Flags().StringVar(&o.azureStaticCredentials.ResourceManagerURL, "azure-resource-manager-url", "", azureResourceManagerURLFlag)
-	addResourceFilterFlags(cmd, o.appsFilter, resourceFilterFlags{
+	addResourceFilterFlags(cmd, o.appsFilter, filterFlags{
 		include:      filterFlag{name: "include", usage: azureIncludeFlag},
 		includeRegex: filterFlag{name: "include-regex", usage: azureIncludeRegexFlag},
 		exclude:      filterFlag{name: "exclude", usage: azureExcludeFlag},
