@@ -137,9 +137,11 @@ jobs:
         key: go-vet-all-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum') }}
 
     - name: Test the server image lookup
+      id: test-server-image-lookup
       run: ./hack/test-get-server-image.sh
 
     - name: Test the split of the tests into shards
+      id: test-shard-split
       run: ./hack/test-test-shards.sh
 
     - name: Report lint to Kosli
@@ -151,7 +153,7 @@ jobs:
            --flow ${{ inputs.FLOW_NAME }}
            --trail ${{ inputs.TRAIL_NAME }}
            --org ${{ inputs.KOSLI_ORG }}
-           --compliant=${{ steps.lint.outcome == 'success' && steps.tidy.outcome == 'success' && steps.vet-all.outcome == 'success' }}
+           --compliant=${{ steps.lint.outcome == 'success' && steps.tidy.outcome == 'success' && steps.vet-all.outcome == 'success' && steps.test-server-image-lookup.outcome == 'success' && steps.test-shard-split.outcome == 'success' }}
 
   # Each shard has its own runner and Kosli server. The Makefile's SHARD says what
   # each one runs, and the Test job checks that together they ran every test.

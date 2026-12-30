@@ -209,6 +209,8 @@ test_shards_check: ## Check that the CI shards ran every test once
 	@./hack/check-every-test-ran.sh $(SHARDS_DIR)/*/tests.tsv $(SHARDS_DIR)/*/results.json
 
 # Succeeds when a test failed too: the failure is in the file, and failed its shard.
+# The file, which is attached to the Kosli attestation, names a failed test but not
+# why it failed: that is only in its shard's log, as results.json has no output.
 test_shards_junit: ## Combine the results of the CI shards into one JUnit file
 	@mkdir -p junit-test-results
 	@$(GOTESTSUM) --junitfile junit-test-results/junit.xml --raw-command -- cat $(SHARDS_DIR)/*/results.json
