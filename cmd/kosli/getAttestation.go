@@ -33,7 +33,7 @@ const getAttestationExample = `
 # get an attestation by name from a trail (requires the --trail flag)
 kosli get attestation attestationName \
 	--flow flowName \
-	--trail trailName 
+	--trail=trailName
 
 # get an attestation by name from an artifact 
 kosli get attestation attestationName \

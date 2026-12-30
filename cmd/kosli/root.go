@@ -381,6 +381,8 @@ Paths the list already matches stay excluded whatever is later added there, so k
 	requireProvenanceFlag           = "[defaulted] Require provenance for all artifacts running in environment snapshots."
 	setTagsFlag                     = "[optional] The key-value pairs to tag the resource with. The format is: key=value"
 	unsetTagsFlag                   = "[optional] The list of tag keys to remove from the resource."
+	setConfigKeysFlag               = "[optional] The key-value pairs to store in the config file. The format is: key=value"
+	unsetConfigKeysFlag             = "[optional] The list of keys to remove from the config file."
 	pathsSpecFileFlag               = "The path to a paths file in YAML/JSON/TOML format. Cannot be used together with --path ."
 	snapshotPathPathFlag            = "The base path for the artifact to snapshot."
 	snapshotPathExcludeFlag         = "[optional] The comma-separated list of literal paths or glob patterns to exclude when fingerprinting the artifact."

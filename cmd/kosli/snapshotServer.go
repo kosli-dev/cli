@@ -28,7 +28,7 @@ kosli snapshot server yourEnvironmentName \
 # will be skipped when calculating the fingerprint
 kosli snapshot server yourEnvironmentName \
 	--paths a/b/c \
-	--exclude logs,"*/logs","*/*/logs"
+	--exclude logs,"*/logs","*/*/logs" \
 	--api-token yourAPIToken \
 	--org yourOrgName 
 	

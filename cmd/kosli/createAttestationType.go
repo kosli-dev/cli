@@ -53,7 +53,7 @@ kosli create attestation-type customTypeName
 kosli create attestation-type customTypeName \
     --description "Attest that a person meets the age requirements." \
     --schema person-schema.json \
-    --jq ".age >= 18"
+    --jq ".age >= 18" \
     --jq ".age < 65"
 
 # create/update a custom attestation type with a summary:

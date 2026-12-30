@@ -95,22 +95,22 @@ ENVIRONMENT-NAME-OR-EXPRESSION can be specified as follows:
 
 const getSnapshotExample = `
 # get the latest snapshot of an environment:
-kosli get snapshot yourEnvironmentName
+kosli get snapshot yourEnvironmentName \
 	--api-token yourAPIToken \
 	--org yourOrgName 
 
 # get the SECOND latest snapshot of an environment:
-kosli get snapshot yourEnvironmentName~1
+kosli get snapshot yourEnvironmentName~1 \
 	--api-token yourAPIToken \
 	--org yourOrgName 
 
 # get the snapshot number 23 of an environment:
-kosli get snapshot yourEnvironmentName#23
+kosli get snapshot yourEnvironmentName#23 \
 	--api-token yourAPIToken \
 	--org yourOrgName 
 	
 # get the environment snapshot at midday (UTC), on valentine's day of 2023:
-kosli get snapshot yourEnvironmentName@{2023-02-14T12:00:00}
+kosli get snapshot yourEnvironmentName@{2023-02-14T12:00:00} \
 	--api-token yourAPIToken \
 	--org yourOrgName
 
