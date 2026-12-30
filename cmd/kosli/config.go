@@ -82,8 +82,8 @@ func newConfigCmd(out io.Writer) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringToStringVar(&o.setKeys, "set", map[string]string{}, setTagsFlag)
-	cmd.Flags().StringSliceVar(&o.unSetKeys, "unset", []string{}, unsetTagsFlag)
+	cmd.Flags().StringToStringVar(&o.setKeys, "set", map[string]string{}, setConfigKeysFlag)
+	cmd.Flags().StringSliceVar(&o.unSetKeys, "unset", []string{}, unsetConfigKeysFlag)
 
 	return cmd
 }

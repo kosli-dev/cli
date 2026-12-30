@@ -371,6 +371,14 @@ func (suite *ConfigCommandTestSuite) TestConfigHelpSaysHowValuesAreStored() {
 	require.Contains(suite.T(), output, "stored as given")
 }
 
+func (suite *ConfigCommandTestSuite) TestConfigHelpDescribesSetAndUnsetAsConfigKeys() {
+	_, output, _, _, err := executeCommandC("config --help")
+	require.NoError(suite.T(), err)
+	require.Contains(suite.T(), output, "key-value pairs to store in the config file")
+	require.Contains(suite.T(), output, "keys to remove from the config file")
+	require.NotContains(suite.T(), output, "resource")
+}
+
 // In order for 'go test' to run this suite, we need to create
 // a normal test function and pass our suite to suite.Run
 func TestConfigCommandTestSuite(t *testing.T) {
