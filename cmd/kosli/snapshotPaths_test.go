@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/kosli-dev/cli/internal/server"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -74,16 +75,12 @@ func (suite *SnapshotPathsTestSuite) TestSnapshotPathsCmd() {
 }
 
 // The server stores the named path a generic report sends as one artifact named by the spec.
-func (suite *SnapshotPathsTestSuite) TestSnapshotPathsGenericCmd() {
+func (suite *SnapshotPathsTestSuite) TestSnapshotPathsGenericReport() {
 	envName := "snapshot-paths-generic-only-env"
 	CreateEnv(global.Org, envName, "server", suite.T())
+	sendGenericPaths(suite.T(), envName, suite.validSpec())
 
 	tests := []cmdTestCase{
-		{
-			name:   "snapshot paths --generic reports the named path as one workload",
-			cmd:    fmt.Sprintf(`snapshot paths --paths-file testdata/paths-files/valid-pathsfile.yml %s %s --generic`, envName, suite.defaultKosliArguments),
-			golden: "[1] workloads were reported to environment " + envName + "\n",
-		},
 		{
 			name: "the snapshot holds one artifact, named by the spec",
 			cmd:  fmt.Sprintf(`get snapshot %s --output json %s`, envName, suite.defaultKosliArguments),
@@ -100,26 +97,20 @@ func (suite *SnapshotPathsTestSuite) TestSnapshotPathsGenericCmd() {
 }
 
 // The generic report of the named path a typed report has just recorded has the same
-// fingerprint, so the server records no second snapshot. --generic never falls back, so
-// its success shows that the server takes the generic route.
+// fingerprint, so the server records no second snapshot. sendGenericPaths never falls
+// back, so its success shows that the server takes the generic route.
 func (suite *SnapshotPathsTestSuite) TestSnapshotPathsCmdAfterTypedAddsNoSnapshot() {
 	envName := "snapshot-paths-after-typed-env"
 	CreateEnv(global.Org, envName, "server", suite.T())
-	specFile := "testdata/paths-files/valid-pathsfile.yml"
-	paths, err := loadPaths(specFile, failOnUnmatched(specFile))
-	suite.Require().NoError(err)
-	reportTypedPaths(suite.T(), envName, paths.spec)
+	spec := suite.validSpec()
+	sendTypedPaths(suite.T(), envName, spec)
+	sendGenericPaths(suite.T(), envName, spec)
 
 	tests := []cmdTestCase{
 		{
 			name:   "snapshot paths reports the same named path",
-			cmd:    fmt.Sprintf(`snapshot paths --paths-file testdata/paths-files/valid-pathsfile.yml %s %s`, envName, suite.defaultKosliArguments),
+			cmd:    fmt.Sprintf(`snapshot paths --paths-file %s %s %s`, validPathsFile, envName, suite.defaultKosliArguments),
 			golden: "[1] artifacts were reported to environment " + envName + "\n",
-		},
-		{
-			name:   "snapshot paths --generic reports the same named path",
-			cmd:    fmt.Sprintf(`snapshot paths --paths-file testdata/paths-files/valid-pathsfile.yml %s %s --generic`, envName, suite.defaultKosliArguments),
-			golden: "[1] workloads were reported to environment " + envName + "\n",
 		},
 		{
 			wantError: true,
@@ -133,6 +124,16 @@ func (suite *SnapshotPathsTestSuite) TestSnapshotPathsCmdAfterTypedAddsNoSnapsho
 	for _, t := range tests {
 		runTestCmd(suite.T(), []cmdTestCase{t})
 	}
+}
+
+// validPathsFile names one path, differ.
+const validPathsFile = "testdata/paths-files/valid-pathsfile.yml"
+
+// validSpec is the paths validPathsFile names.
+func (suite *SnapshotPathsTestSuite) validSpec() *server.PathsSpec {
+	paths, err := loadPaths(validPathsFile, failOnUnmatched(validPathsFile))
+	suite.Require().NoError(err)
+	return paths.spec
 }
 
 // In order for 'go test' to run this suite, we need to create

@@ -33,14 +33,14 @@ func addAppDir(t *testing.T, dir, name string) {
 }
 
 // reportedOnce is what a one-off `snapshot paths` on a paths file holding
-// content sends: the reported artifacts or claims, each as JSON, in a fixed order.
-func reportedOnce(t *testing.T, generic bool, content string) ([]string, error) {
+// content sends: the reported claims, each as JSON, in a fixed order.
+func reportedOnce(t *testing.T, content string) ([]string, error) {
 	t.Helper()
 	srv, fake := newFakeSnapshotServer(t)
 	reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
 	specFile := filepath.Join(t.TempDir(), "paths.yml")
 	require.NoError(t, os.WriteFile(specFile, []byte(content), 0o600))
-	o := &snapshotPathsOptions{pathSpecFile: specFile, generic: generic}
+	o := &snapshotPathsOptions{pathSpecFile: specFile}
 
 	if err := o.runWith(context.Background(), reporter, []string{"prod"}); err != nil {
 		return nil, err
@@ -60,34 +60,30 @@ func reportedOnce(t *testing.T, generic bool, content string) ([]string, error) 
 }
 
 func TestSnapshotPathsReportsOneArtifactPerGlobMatch(t *testing.T) {
-	forTypedAndGeneric(t, func(t *testing.T, generic bool) {
-		apps := appDirs(t, "billing", "portal")
-		literal := "version: 1\nartifacts:\n" +
-			"  billing:\n    path: " + filepath.Join(apps, "billing") + "\n    exclude: [logs]\n" +
-			"  portal:\n    path: " + filepath.Join(apps, "portal") + "\n    exclude: [logs]\n"
-		glob := "version: 1\nartifacts:\n  apps:\n    path: " + filepath.Join(apps, "*") + "\n    exclude: [logs]\n"
+	apps := appDirs(t, "billing", "portal")
+	literal := "version: 1\nartifacts:\n" +
+		"  billing:\n    path: " + filepath.Join(apps, "billing") + "\n    exclude: [logs]\n" +
+		"  portal:\n    path: " + filepath.Join(apps, "portal") + "\n    exclude: [logs]\n"
+	glob := "version: 1\nartifacts:\n  apps:\n    path: " + filepath.Join(apps, "*") + "\n    exclude: [logs]\n"
 
-		fromLiteral, err := reportedOnce(t, generic, literal)
-		require.NoError(t, err)
-		fromGlob, err := reportedOnce(t, generic, glob)
-		require.NoError(t, err)
+	fromLiteral, err := reportedOnce(t, literal)
+	require.NoError(t, err)
+	fromGlob, err := reportedOnce(t, glob)
+	require.NoError(t, err)
 
-		require.Len(t, fromGlob, 2)
-		require.Equal(t, fromLiteral, fromGlob)
-	})
+	require.Len(t, fromGlob, 2)
+	require.Equal(t, fromLiteral, fromGlob)
 }
 
 func TestSnapshotPathsFailsWhenAGlobMatchesNothing(t *testing.T) {
-	forTypedAndGeneric(t, func(t *testing.T, generic bool) {
-		apps, empty := appDirs(t, "billing"), t.TempDir()
-		content := "version: 1\nartifacts:\n" +
-			"  apps:\n    path: " + filepath.Join(apps, "*") + "\n" +
-			"  others:\n    path: " + filepath.Join(empty, "*") + "\n"
+	apps, empty := appDirs(t, "billing"), t.TempDir()
+	content := "version: 1\nartifacts:\n" +
+		"  apps:\n    path: " + filepath.Join(apps, "*") + "\n" +
+		"  others:\n    path: " + filepath.Join(empty, "*") + "\n"
 
-		_, err := reportedOnce(t, generic, content)
+	_, err := reportedOnce(t, content)
 
-		require.ErrorContains(t, err, "no matches found for path "+filepath.Join(empty, "*"))
-	})
+	require.ErrorContains(t, err, "no matches found for path "+filepath.Join(empty, "*"))
 }
 
 func TestSnapshotPathsExpandsAGlobInEveryPathsFileFormat(t *testing.T) {
@@ -114,9 +110,9 @@ func globPathsFile(patterns ...string) string {
 
 // startGlobWatch watches a paths file holding patterns. With active, it returns
 // once a change to that file was reported, which shows the watch is set up.
-func startGlobWatch(t *testing.T, generic bool, active string, patterns ...string) *pathsFileWatch {
+func startGlobWatch(t *testing.T, active string, patterns ...string) *pathsFileWatch {
 	t.Helper()
-	w := startPathsFileWatch(t, generic, globPathsFile(patterns...))
+	w := startPathsFileWatch(t, globPathsFile(patterns...))
 	if active != "" {
 		w.eventually(
 			func() { require.NoError(t, os.WriteFile(active, []byte(time.Now().String()), 0o600)) },
@@ -127,75 +123,65 @@ func startGlobWatch(t *testing.T, generic bool, active string, patterns ...strin
 }
 
 func TestSnapshotPathsWatchReportsANewGlobMatch(t *testing.T) {
-	forTypedAndGeneric(t, func(t *testing.T, generic bool) {
-		apps := appDirs(t, "billing")
-		w := startGlobWatch(t, generic, filepath.Join(apps, "billing", "app"), filepath.Join(apps, "*"))
+	apps := appDirs(t, "billing")
+	w := startGlobWatch(t, filepath.Join(apps, "billing", "app"), filepath.Join(apps, "*"))
 
-		w.settle()
-		addAppDir(t, apps, "portal")
-		require.Eventually(t, func() bool { return w.lastReportedArtifacts() == 2 }, 10*time.Second, 20*time.Millisecond)
+	w.settle()
+	addAppDir(t, apps, "portal")
+	require.Eventually(t, func() bool { return w.lastReportedArtifacts() == 2 }, 10*time.Second, 20*time.Millisecond)
 
-		sent := w.settle()
-		require.NoError(t, os.WriteFile(filepath.Join(apps, "portal", "app"), []byte("v2"), 0o600))
-		require.Eventually(t, func() bool { return recordedCount(w.fake) > sent }, 10*time.Second, 20*time.Millisecond)
-		require.Equal(t, 2, w.lastReportedArtifacts())
-	})
+	sent := w.settle()
+	require.NoError(t, os.WriteFile(filepath.Join(apps, "portal", "app"), []byte("v2"), 0o600))
+	require.Eventually(t, func() bool { return recordedCount(w.fake) > sent }, 10*time.Second, 20*time.Millisecond)
+	require.Equal(t, 2, w.lastReportedArtifacts())
 }
 
 func TestSnapshotPathsWatchDropsARemovedGlobMatch(t *testing.T) {
-	forTypedAndGeneric(t, func(t *testing.T, generic bool) {
-		apps := appDirs(t, "billing", "portal")
-		w := startGlobWatch(t, generic, filepath.Join(apps, "billing", "app"), filepath.Join(apps, "*"))
+	apps := appDirs(t, "billing", "portal")
+	w := startGlobWatch(t, filepath.Join(apps, "billing", "app"), filepath.Join(apps, "*"))
 
-		w.settle()
-		require.NoError(t, os.RemoveAll(filepath.Join(apps, "portal")))
+	w.settle()
+	require.NoError(t, os.RemoveAll(filepath.Join(apps, "portal")))
 
-		require.Eventually(t, func() bool { return w.lastReportedArtifacts() == 1 }, 10*time.Second, 20*time.Millisecond)
-	})
+	require.Eventually(t, func() bool { return w.lastReportedArtifacts() == 1 }, 10*time.Second, 20*time.Millisecond)
 }
 
 func TestSnapshotPathsWatchDoesNotReportAChangeThatMatchesNoGlob(t *testing.T) {
-	forTypedAndGeneric(t, func(t *testing.T, generic bool) {
-		apps := appDirs(t, "app-billing")
-		w := startGlobWatch(t, generic, filepath.Join(apps, "app-billing", "app"), filepath.Join(apps, "app-*"))
+	apps := appDirs(t, "app-billing")
+	w := startGlobWatch(t, filepath.Join(apps, "app-billing", "app"), filepath.Join(apps, "app-*"))
 
-		sent := w.settle()
-		addAppDir(t, apps, "scratch")
-		writeWatchedFile(t, apps, "notes.txt")
+	sent := w.settle()
+	addAppDir(t, apps, "scratch")
+	writeWatchedFile(t, apps, "notes.txt")
 
-		w.requireNoReportAfter(sent)
-	})
+	w.requireNoReportAfter(sent)
 }
 
 func TestSnapshotPathsWatchStartsBeforeAGlobMatches(t *testing.T) {
-	forTypedAndGeneric(t, func(t *testing.T, generic bool) {
-		apps := t.TempDir()
-		w := startGlobWatch(t, generic, "", filepath.Join(apps, "*"))
-		require.Equal(t, 0, w.lastReportedArtifacts())
+	apps := t.TempDir()
+	w := startGlobWatch(t, "", filepath.Join(apps, "*"))
+	require.Equal(t, 0, w.lastReportedArtifacts())
 
-		w.eventually(
-			func() { addAppDir(t, apps, "billing") },
-			func() bool { return w.lastReportedArtifacts() == 1 },
-		)
-	})
+	w.eventually(
+		func() { addAppDir(t, apps, "billing") },
+		func() bool { return w.lastReportedArtifacts() == 1 },
+	)
 }
 
 func TestSnapshotPathsWatchKeepsRunningWhenGlobMatchesCollide(t *testing.T) {
-	forTypedAndGeneric(t, func(t *testing.T, generic bool) {
-		opt, srv := appDirs(t, "billing"), appDirs(t, "portal")
-		app := filepath.Join(opt, "billing", "app")
-		w := startGlobWatch(t, generic, app, filepath.Join(opt, "*"), filepath.Join(srv, "*"))
+	opt, srv := appDirs(t, "billing"), appDirs(t, "portal")
+	app := filepath.Join(opt, "billing", "app")
+	w := startGlobWatch(t, app, filepath.Join(opt, "*"), filepath.Join(srv, "*"))
 
-		w.settle()
-		addAppDir(t, srv, "billing")
-		sent := w.settle()
+	w.settle()
+	addAppDir(t, srv, "billing")
+	sent := w.settle()
 
-		w.eventually(
-			func() { require.NoError(t, os.WriteFile(app, []byte(time.Now().String()), 0o600)) },
-			func() bool { return recordedCount(w.fake) > sent },
-		)
-		require.Equal(t, 2, w.lastReportedArtifacts())
-	})
+	w.eventually(
+		func() { require.NoError(t, os.WriteFile(app, []byte(time.Now().String()), 0o600)) },
+		func() bool { return recordedCount(w.fake) > sent },
+	)
+	require.Equal(t, 2, w.lastReportedArtifacts())
 }
 
 func TestSnapshotPathsWatchFailsWhenAGlobsDirectoryIsMissing(t *testing.T) {
@@ -230,7 +216,7 @@ func TestSnapshotPathsWatchSkipsAnUnreadableDirectoryNextToTheMatches(t *testing
 	require.NoError(t, os.Mkdir(locked, 0o000))
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
 
-	w := startGlobWatch(t, false, filepath.Join(apps, "app-billing", "app"), filepath.Join(apps, "app-*"))
+	w := startGlobWatch(t, filepath.Join(apps, "app-billing", "app"), filepath.Join(apps, "app-*"))
 
 	w.settle()
 	addAppDir(t, apps, "app-portal")
@@ -239,18 +225,16 @@ func TestSnapshotPathsWatchSkipsAnUnreadableDirectoryNextToTheMatches(t *testing
 
 // A match can appear inside a directory that was itself created while watching.
 func TestSnapshotPathsWatchReportsAGlobMatchInANewDirectory(t *testing.T) {
-	forTypedAndGeneric(t, func(t *testing.T, generic bool) {
-		apps, services := appDirs(t, "billing"), t.TempDir()
-		w := startGlobWatch(t, generic, filepath.Join(apps, "billing", "app"),
-			filepath.Join(apps, "*"), filepath.Join(services, "*", "current"))
+	apps, services := appDirs(t, "billing"), t.TempDir()
+	w := startGlobWatch(t, filepath.Join(apps, "billing", "app"),
+		filepath.Join(apps, "*"), filepath.Join(services, "*", "current"))
 
-		w.settle()
-		require.NoError(t, os.Mkdir(filepath.Join(services, "portal"), 0o700))
-		w.settle()
-		addAppDir(t, filepath.Join(services, "portal"), "current")
+	w.settle()
+	require.NoError(t, os.Mkdir(filepath.Join(services, "portal"), 0o700))
+	w.settle()
+	addAppDir(t, filepath.Join(services, "portal"), "current")
 
-		require.Eventually(t, func() bool { return w.lastReportedArtifacts() == 2 }, 10*time.Second, 20*time.Millisecond)
-	})
+	require.Eventually(t, func() bool { return w.lastReportedArtifacts() == 2 }, 10*time.Second, 20*time.Millisecond)
 }
 
 func TestUnmatchedPatternsAreNewOnlyWhenTheyWereMatchedBefore(t *testing.T) {

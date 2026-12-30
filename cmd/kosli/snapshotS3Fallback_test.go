@@ -44,18 +44,6 @@ func TestSnapshotS3SendsTheTypedReportWhenTheGenericRouteIsForbidden(t *testing.
 	}}}, fake.recorded[1].body)
 }
 
-func TestSnapshotS3GenericDoesNotFallBackWhenForbidden(t *testing.T) {
-	useFakeS3AcmeBucket(t)
-	server, fake := newFakeSnapshotServer(t)
-	fake.statusByPath = map[string]int{"/api/v2/environments/acme/prod/report": http.StatusForbidden}
-
-	_, err := runAWSSnapshot(t, server.URL, "s3", "prod", "--bucket", acmeS3Bucket, "--generic")
-
-	require.ErrorContains(t, err, "HTTP 403 Forbidden")
-	require.Len(t, fake.recorded, 1)
-	require.Equal(t, "/api/v2/environments/acme/prod/report", fake.recorded[0].path)
-}
-
 // useFakeS3AcmeBucket makes S3 clients created during the test find one
 // bucket, acme-web-assets, that holds one page.
 func useFakeS3AcmeBucket(t *testing.T) {

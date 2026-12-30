@@ -10,6 +10,7 @@ import (
 
 	s3Types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/kosli-dev/cli/internal/aws"
+	"github.com/kosli-dev/cli/internal/envreport"
 	log "github.com/kosli-dev/cli/internal/logger"
 	"github.com/stretchr/testify/suite"
 )
@@ -233,16 +234,12 @@ func (suite *SnapshotS3TestSuite) TestSnapshotS3CmdOnAnEmptyBucket() {
 }
 
 // The server stores the bucket a generic report sends as one artifact named by the bucket.
-func (suite *SnapshotS3TestSuite) TestSnapshotS3GenericCmd() {
+func (suite *SnapshotS3TestSuite) TestSnapshotS3GenericReport() {
 	envName := "snapshot-s3-generic-only-env"
 	CreateEnv(global.Org, envName, "S3", suite.T())
+	suite.sendGenericBucketReport(envName)
 
 	tests := []cmdTestCase{
-		{
-			name:   "snapshot s3 --generic reports the bucket as one workload",
-			cmd:    fmt.Sprintf(`snapshot s3 %s %s --bucket %s --generic`, envName, suite.defaultKosliArguments, suite.bucketName),
-			golden: "[1] workloads were reported to environment " + envName + "\n",
-		},
 		{
 			name: "the snapshot holds one artifact, named by the bucket",
 			cmd:  fmt.Sprintf(`get snapshot %s --output json %s`, envName, suite.defaultKosliArguments),
@@ -259,23 +256,19 @@ func (suite *SnapshotS3TestSuite) TestSnapshotS3GenericCmd() {
 }
 
 // The generic report of the bucket a typed report has just recorded has the same
-// fingerprint, so the server records no second snapshot. --generic never falls
-// back, so its success shows that the server takes the generic route.
+// fingerprint, so the server records no second snapshot. sendGenericBucketReport
+// never falls back, so its success shows that the server takes the generic route.
 func (suite *SnapshotS3TestSuite) TestSnapshotS3CmdAfterTypedAddsNoSnapshot() {
 	envName := "snapshot-s3-after-typed-env"
 	CreateEnv(global.Org, envName, "S3", suite.T())
 	suite.sendTypedBucketReport(envName)
+	suite.sendGenericBucketReport(envName)
 
 	tests := []cmdTestCase{
 		{
 			name:   "snapshot s3 reports the same bucket",
 			cmd:    fmt.Sprintf(`snapshot s3 %s %s --bucket %s`, envName, suite.defaultKosliArguments, suite.bucketName),
 			golden: "bucket " + suite.bucketName + " was reported to environment " + envName + "\n",
-		},
-		{
-			name:   "snapshot s3 --generic reports the same bucket",
-			cmd:    fmt.Sprintf(`snapshot s3 %s %s --bucket %s --generic`, envName, suite.defaultKosliArguments, suite.bucketName),
-			golden: "[1] workloads were reported to environment " + envName + "\n",
 		},
 		{
 			wantError: true,
@@ -293,18 +286,13 @@ func (suite *SnapshotS3TestSuite) TestSnapshotS3CmdAfterTypedAddsNoSnapshot() {
 
 // The server stores an empty bucket a generic report sends as one artifact, named by the
 // bucket, with the empty-directory fingerprint.
-func (suite *SnapshotS3TestSuite) TestSnapshotS3GenericCmdOnAnEmptyBucket() {
+func (suite *SnapshotS3TestSuite) TestSnapshotS3GenericReportOfAnEmptyBucket() {
 	envName := "snapshot-s3-generic-empty-env"
 	CreateEnv(global.Org, envName, "S3", suite.T())
 	suite.useEmptyBucket()
+	suite.sendGenericBucketReport(envName)
 
 	tests := []cmdTestCase{
-		{
-			name: "snapshot s3 --generic reports an empty bucket as one workload",
-			cmd:  fmt.Sprintf(`snapshot s3 %s %s --bucket %s --generic`, envName, suite.defaultKosliArguments, suite.bucketName),
-			golden: "bucket [kosli-cli-public] holds no objects; reporting it as an empty bucket\n" +
-				"[1] workloads were reported to environment " + envName + "\n",
-		},
 		{
 			name: "the snapshot holds the empty bucket's one artifact",
 			cmd:  fmt.Sprintf(`get snapshot %s --output json %s`, envName, suite.defaultKosliArguments),
@@ -328,18 +316,14 @@ func (suite *SnapshotS3TestSuite) TestSnapshotS3CmdOnAnEmptyBucketAfterTypedAdds
 	CreateEnv(global.Org, envName, "S3", suite.T())
 	suite.useEmptyBucket()
 	suite.sendTypedBucketReport(envName)
-	emptyLine := "bucket [kosli-cli-public] holds no objects; reporting it as an empty bucket\n"
+	suite.sendGenericBucketReport(envName)
 
 	tests := []cmdTestCase{
 		{
-			name:   "snapshot s3 reports the same empty bucket",
-			cmd:    fmt.Sprintf(`snapshot s3 %s %s --bucket %s`, envName, suite.defaultKosliArguments, suite.bucketName),
-			golden: emptyLine + "bucket " + suite.bucketName + " was reported to environment " + envName + "\n",
-		},
-		{
-			name:   "snapshot s3 --generic reports the same empty bucket",
-			cmd:    fmt.Sprintf(`snapshot s3 %s %s --bucket %s --generic`, envName, suite.defaultKosliArguments, suite.bucketName),
-			golden: emptyLine + "[1] workloads were reported to environment " + envName + "\n",
+			name: "snapshot s3 reports the same empty bucket",
+			cmd:  fmt.Sprintf(`snapshot s3 %s %s --bucket %s`, envName, suite.defaultKosliArguments, suite.bucketName),
+			golden: "bucket [kosli-cli-public] holds no objects; reporting it as an empty bucket\n" +
+				"bucket " + suite.bucketName + " was reported to environment " + envName + "\n",
 		},
 		{
 			wantError: true,
@@ -358,10 +342,21 @@ func (suite *SnapshotS3TestSuite) TestSnapshotS3CmdOnAnEmptyBucketAfterTypedAdds
 // sendTypedBucketReport reports the suite's bucket to envName by the typed
 // route alone.
 func (suite *SnapshotS3TestSuite) sendTypedBucketReport(envName string) {
+	sendTypedReport(suite.T(), envName, "S3", &aws.S3EnvRequest{Artifacts: suite.bucketData()})
+}
+
+// sendGenericBucketReport reports the suite's bucket to envName by the generic
+// route alone.
+func (suite *SnapshotS3TestSuite) sendGenericBucketReport(envName string) {
+	sendGenericReport(suite.T(), envName, "S3", envreport.FullReport(aws.S3Workloads(suite.bucketData())))
+}
+
+// bucketData is what a scan of the suite's whole bucket finds.
+func (suite *SnapshotS3TestSuite) bucketData() []*aws.S3Data {
 	s3Data, err := new(aws.AWSStaticCreds).GetS3Data(context.Background(), suite.bucketName, nil, nil, nil, nil,
 		aws.DefaultDownloadLimits, log.NewLogger(io.Discard, io.Discard, false))
 	suite.Require().NoError(err)
-	sendTypedReport(suite.T(), envName, "S3", &aws.S3EnvRequest{Artifacts: s3Data})
+	return s3Data
 }
 
 // useEmptyBucket makes the fake S3 bucket hold only a folder marker, which lists as no objects.

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"testing"
 
@@ -105,6 +106,22 @@ func TestSnapshotReporterEnsuresTheEnvironmentBeforeCollectingBothReports(t *tes
 	require.Equal(t, []string{"prod/ECS"}, ensured.calls)
 }
 
+// A command that falls back tries the generic route on every run, so it has no
+// flag to ask for it.
+func TestSnapshotCommandsThatFallBackHaveNoGenericFlag(t *testing.T) {
+	for _, name := range []string{"ecs", "lambda", "path", "paths", "s3"} {
+		t.Run(name, func(t *testing.T) {
+			root, err := newRootCmd(io.Discard, io.Discard, nil)
+			require.NoError(t, err)
+			cmd, _, err := root.Find([]string{"snapshot", name})
+			require.NoError(t, err)
+			require.Equal(t, name, cmd.Name())
+
+			require.Nil(t, cmd.Flags().Lookup("generic"))
+		})
+	}
+}
+
 // runAWSSnapshot runs kosli snapshot, with the args that follow it, against a
 // Kosli at host, and returns what it printed.
 func runAWSSnapshot(t *testing.T, host string, snapshotArgs ...string) (string, error) {
@@ -124,9 +141,23 @@ func runAWSSnapshot(t *testing.T, host string, snapshotArgs ...string) (string, 
 // Kosli that global names.
 func sendTypedReport(t *testing.T, envName, envType string, payload any) {
 	t.Helper()
+	require.NoError(t, newGlobalSnapshotReporter(t).report(context.Background(), envName, envType, collected(payload, "")))
+}
+
+// sendGenericReport sends payload to envName by the generic route alone, at the
+// Kosli that global names, so a server that refuses that route fails the test.
+func sendGenericReport(t *testing.T, envName, envType string, payload any) {
+	t.Helper()
+	require.NoError(t, newGlobalSnapshotReporter(t).reportGeneric(context.Background(), envName, envType, collected(payload, "")))
+}
+
+// newGlobalSnapshotReporter is a reporter to the Kosli, and the Organization,
+// that global names.
+func newGlobalSnapshotReporter(t *testing.T) *snapshotReporter {
+	t.Helper()
 	reporter, _, _ := newTestSnapshotReporter(t, global.Host, false)
 	reporter.org, reporter.token = global.Org, global.ApiToken
-	require.NoError(t, reporter.report(context.Background(), envName, envType, collected(payload, "")))
+	return reporter
 }
 
 // genericReportOf is the body of a generic report whose one claim is workload.

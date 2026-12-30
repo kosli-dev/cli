@@ -60,6 +60,45 @@ func TestSnapshotPathsWatchReportsUntilStopped(t *testing.T) {
 	require.Len(t, fake.recorded[0].reported(), 2)
 }
 
+// writeWatchedFile is a new file name in dir, holding v1.
+func writeWatchedFile(t *testing.T, dir, name string) string {
+	t.Helper()
+	file := filepath.Join(dir, name)
+	require.NoError(t, os.WriteFile(file, []byte("v1"), 0o600))
+	return file
+}
+
+// runWatchUntilRecorded runs run, rewrites files until fake has recorded at
+// least n requests, then cancels run's context and requires it to end cleanly.
+func runWatchUntilRecorded(t *testing.T, fake *fakeSnapshotServer, files []string, n int, run func(ctx context.Context) error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error)
+
+	go func() { done <- run(ctx) }()
+	require.Eventually(t, func() bool {
+		for _, file := range files {
+			require.NoError(t, os.WriteFile(file, []byte(time.Now().String()), 0o600))
+		}
+		return recordedCount(fake) >= n
+	}, 10*time.Second, 100*time.Millisecond)
+	cancel()
+
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("a watcher did not stop")
+	}
+}
+
+// recordedCount is how many requests fake has recorded so far.
+func recordedCount(fake *fakeSnapshotServer) int {
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	return len(fake.recorded)
+}
+
 // failingReport is a report that fails its first failures calls and counts all of them.
 type failingReport struct {
 	mu       sync.Mutex
@@ -193,38 +232,34 @@ func TestPathsWatchReportsAgainAfterALaterChange(t *testing.T) {
 
 // One deployment that touches several artifacts is one report, not one per path.
 func TestSnapshotPathsWatchReportsChangesInTwoPathsOnce(t *testing.T) {
-	for _, generic := range []bool{false, true} {
-		t.Run(fmt.Sprintf("generic=%t", generic), func(t *testing.T) {
-			srv, fake := newFakeSnapshotServer(t)
-			reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
-			configDir, binDir := t.TempDir(), t.TempDir()
-			specFile := filepath.Join(t.TempDir(), "paths.yml")
-			spec := fmt.Sprintf("version: 1\nartifacts:\n  app-config:\n    path: %s\n  app-binary:\n    path: %s\n", configDir, binDir)
-			require.NoError(t, os.WriteFile(specFile, []byte(spec), 0o600))
-			debounce := 300 * time.Millisecond
-			o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true, generic: generic, watchDebounce: debounce}
-			ctx, cancel := context.WithCancel(context.Background())
-			done := make(chan error, 1)
-			go func() {
-				done <- o.runWith(ctx, reporter, []string{"prod"})
-			}()
+	srv, fake := newFakeSnapshotServer(t)
+	reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
+	configDir, binDir := t.TempDir(), t.TempDir()
+	specFile := filepath.Join(t.TempDir(), "paths.yml")
+	spec := fmt.Sprintf("version: 1\nartifacts:\n  app-config:\n    path: %s\n  app-binary:\n    path: %s\n", configDir, binDir)
+	require.NoError(t, os.WriteFile(specFile, []byte(spec), 0o600))
+	debounce := 300 * time.Millisecond
+	o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true, watchDebounce: debounce}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- o.runWith(ctx, reporter, []string{"prod"})
+	}()
 
-			// A report still on its way from start-up would be counted as one
-			// of the burst's.
-			require.Eventually(t, func() bool { return recordedCount(fake) >= 1 }, 10*time.Second, 20*time.Millisecond)
-			time.Sleep(3 * debounce)
-			sent := recordedCount(fake)
+	// A report still on its way from start-up would be counted as one
+	// of the burst's.
+	require.Eventually(t, func() bool { return recordedCount(fake) >= 1 }, 10*time.Second, 20*time.Millisecond)
+	time.Sleep(3 * debounce)
+	sent := recordedCount(fake)
 
-			writeWatchedFile(t, configDir, "app.conf")
-			writeWatchedFile(t, binDir, "app")
+	writeWatchedFile(t, configDir, "app.conf")
+	writeWatchedFile(t, binDir, "app")
 
-			require.Eventually(t, func() bool { return recordedCount(fake) > sent }, 20*time.Second, 20*time.Millisecond)
-			require.Never(t, func() bool { return recordedCount(fake) > sent+1 }, 3*debounce, 20*time.Millisecond)
+	require.Eventually(t, func() bool { return recordedCount(fake) > sent }, 20*time.Second, 20*time.Millisecond)
+	require.Never(t, func() bool { return recordedCount(fake) > sent+1 }, 3*debounce, 20*time.Millisecond)
 
-			cancel()
-			require.NoError(t, <-done)
-		})
-	}
+	cancel()
+	require.NoError(t, <-done)
 }
 
 func TestSnapshotPathCommandsHaveAWatchDebounceFlag(t *testing.T) {
@@ -445,18 +480,14 @@ func TestPathsWatchDoesNotReportAChangeNextToAFileArtifact(t *testing.T) {
 }
 
 func TestSnapshotPathWatchReportsAFileArtifactUntilStopped(t *testing.T) {
-	for _, generic := range []bool{false, true} {
-		t.Run(fmt.Sprintf("generic=%t", generic), func(t *testing.T) {
-			srv, fake := newFakeSnapshotServer(t)
-			reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
-			file := writeWatchedFile(t, t.TempDir(), "app.jar")
-			o := &snapshotPathOptions{path: file, artifactName: "app", watch: true, generic: generic}
+	srv, fake := newFakeSnapshotServer(t)
+	reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
+	file := writeWatchedFile(t, t.TempDir(), "app.jar")
+	o := &snapshotPathOptions{path: file, artifactName: "app", watch: true}
 
-			runWatchUntilRecorded(t, fake, []string{file}, 2, func(ctx context.Context) error {
-				return o.runWith(ctx, reporter, []string{"prod"})
-			})
-		})
-	}
+	runWatchUntilRecorded(t, fake, []string{file}, 2, func(ctx context.Context) error {
+		return o.runWith(ctx, reporter, []string{"prod"})
+	})
 }
 
 func TestPathsWatchKeepsRunningWhenANewDirectoryCannotBeWatched(t *testing.T) {
@@ -542,34 +573,26 @@ func requireAConnectionPerReport(t *testing.T, file string, run func(context.Con
 // last report can have died meanwhile without the client knowing, and a request
 // sent on it waits instead of failing.
 func TestSnapshotPathWatchOpensAConnectionForEachReport(t *testing.T) {
-	for _, generic := range []bool{false, true} {
-		t.Run(fmt.Sprintf("generic=%t", generic), func(t *testing.T) {
-			dir := t.TempDir()
-			file := writeWatchedFile(t, dir, "app.conf")
-			o := &snapshotPathOptions{path: dir, artifactName: "app-config", watch: true, generic: generic}
+	dir := t.TempDir()
+	file := writeWatchedFile(t, dir, "app.conf")
+	o := &snapshotPathOptions{path: dir, artifactName: "app-config", watch: true}
 
-			requireAConnectionPerReport(t, file, func(ctx context.Context, reporter *snapshotReporter) error {
-				return o.runWith(ctx, reporter, []string{"prod"})
-			})
-		})
-	}
+	requireAConnectionPerReport(t, file, func(ctx context.Context, reporter *snapshotReporter) error {
+		return o.runWith(ctx, reporter, []string{"prod"})
+	})
 }
 
 func TestSnapshotPathsWatchOpensAConnectionForEachReport(t *testing.T) {
-	for _, generic := range []bool{false, true} {
-		t.Run(fmt.Sprintf("generic=%t", generic), func(t *testing.T) {
-			dir := t.TempDir()
-			file := writeWatchedFile(t, dir, "app.conf")
-			specFile := filepath.Join(t.TempDir(), "paths.yml")
-			spec := fmt.Sprintf("version: 1\nartifacts:\n  app-config:\n    path: %s\n", dir)
-			require.NoError(t, os.WriteFile(specFile, []byte(spec), 0o600))
-			o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true, generic: generic}
+	dir := t.TempDir()
+	file := writeWatchedFile(t, dir, "app.conf")
+	specFile := filepath.Join(t.TempDir(), "paths.yml")
+	spec := fmt.Sprintf("version: 1\nartifacts:\n  app-config:\n    path: %s\n", dir)
+	require.NoError(t, os.WriteFile(specFile, []byte(spec), 0o600))
+	o := &snapshotPathsOptions{pathSpecFile: specFile, watch: true}
 
-			requireAConnectionPerReport(t, file, func(ctx context.Context, reporter *snapshotReporter) error {
-				return o.runWith(ctx, reporter, []string{"prod"})
-			})
-		})
-	}
+	requireAConnectionPerReport(t, file, func(ctx context.Context, reporter *snapshotReporter) error {
+		return o.runWith(ctx, reporter, []string{"prod"})
+	})
 }
 
 func TestPendingChangesWaitsForQuietButNotPastItsLimit(t *testing.T) {

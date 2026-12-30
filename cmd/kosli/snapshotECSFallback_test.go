@@ -11,6 +11,7 @@ import (
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	ecsTypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 	"github.com/kosli-dev/cli/internal/aws"
+	"github.com/kosli-dev/cli/internal/envreport"
 	"github.com/kosli-dev/cli/internal/filters"
 	log "github.com/kosli-dev/cli/internal/logger"
 	"github.com/stretchr/testify/require"
@@ -56,21 +57,9 @@ func TestSnapshotECSSendsTheTypedReportWhenTheGenericRouteIsForbidden(t *testing
 	}}}, fake.recorded[1].body)
 }
 
-func TestSnapshotECSGenericDoesNotFallBackWhenForbidden(t *testing.T) {
-	useFakeECSBillingService(t)
-	server, fake := newFakeSnapshotServer(t)
-	fake.statusByPath = map[string]int{"/api/v2/environments/acme/prod/report": http.StatusForbidden}
-
-	_, err := runAWSSnapshot(t, server.URL, "ecs", "prod", "--generic")
-
-	require.ErrorContains(t, err, "HTTP 403 Forbidden")
-	require.Len(t, fake.recorded, 1)
-	require.Equal(t, "/api/v2/environments/acme/prod/report", fake.recorded[0].path)
-}
-
 // The generic report of the tasks a typed report has just recorded has the same
-// fingerprints, so the server records no second snapshot. --generic never falls
-// back, so its success shows that the server takes the generic route.
+// fingerprints, so the server records no second snapshot. sendGenericReport never
+// falls back, so its success shows that the server takes the generic route.
 func (suite *SnapshotECSTestSuite) TestSnapshotECSCmdAfterTypedAddsNoSnapshot() {
 	envName := "snapshot-ecs-after-typed-env"
 	CreateEnv(global.Org, envName, "ECS", suite.T())
@@ -79,18 +68,15 @@ func (suite *SnapshotECSTestSuite) TestSnapshotECSCmdAfterTypedAddsNoSnapshot() 
 	reports, err := new(aws.AWSStaticCreds).GetEcsReports(context.Background(), everything, everything, log.NewLogger(io.Discard, io.Discard, false))
 	suite.Require().NoError(err)
 	sendTypedReport(suite.T(), envName, "ECS", &aws.EcsEnvRequest{Artifacts: reports.TasksData})
+	sendGenericReport(suite.T(), envName, "ECS", envreport.FullReport(reports.Workloads))
 
-	scanned := "all ECS clusters in the AWS account will be scanned\nall ECS services in cluster [prod] will be scanned\n"
 	runTestCmd(suite.T(), []cmdTestCase{
 		{
-			name:   "snapshot ecs reports the same tasks",
-			cmd:    fmt.Sprintf(`snapshot ecs %s %s`, envName, suite.defaultKosliArguments),
-			golden: scanned + "[1] containers were reported to environment " + envName + "\n",
-		},
-		{
-			name:   "snapshot ecs --generic reports the same tasks",
-			cmd:    fmt.Sprintf(`snapshot ecs %s --generic %s`, envName, suite.defaultKosliArguments),
-			golden: scanned + "[1] workloads were reported to environment " + envName + "\n",
+			name: "snapshot ecs reports the same tasks",
+			cmd:  fmt.Sprintf(`snapshot ecs %s %s`, envName, suite.defaultKosliArguments),
+			golden: "all ECS clusters in the AWS account will be scanned\n" +
+				"all ECS services in cluster [prod] will be scanned\n" +
+				"[1] containers were reported to environment " + envName + "\n",
 		},
 		{
 			name:       "the typed report's snapshot holds the task",

@@ -1,5 +1,5 @@
-// Package envreport holds the version 1 environment report a snapshot
-// command sends with --generic: workloads, their components and instances.
+// Package envreport holds the version 1 environment report a snapshot command
+// sends to the generic route: workloads, their components and instances.
 package envreport
 
 import "time"

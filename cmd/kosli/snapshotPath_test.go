@@ -67,25 +67,22 @@ func (suite *SnapshotPathTestSuite) TestSnapshotPathCmd() {
 
 // The generic report of the path a typed report has just recorded, with the same
 // excludes, has the same fingerprint, so the server records no second snapshot.
-// --generic never falls back, so its success shows that the server takes the generic route.
+// sendGenericPaths never falls back, so its success shows that the server takes the
+// generic route.
 func (suite *SnapshotPathTestSuite) TestSnapshotPathCmdAfterTypedAddsNoSnapshot() {
 	envName := "snapshot-path-after-typed-env"
 	CreateEnv(global.Org, envName, "server", suite.T())
-	pathArgs := `--path testdata/server --name foo --exclude app.app,"**/logs.txt"`
-	reportTypedPaths(suite.T(), envName, &server.PathsSpec{Version: 1, Artifacts: map[string]server.ArtifactPathSpec{
+	spec := &server.PathsSpec{Version: 1, Artifacts: map[string]server.ArtifactPathSpec{
 		"foo": {Path: "testdata/server", Exclude: []string{"app.app", "**/logs.txt"}},
-	}})
+	}}
+	sendTypedPaths(suite.T(), envName, spec)
+	sendGenericPaths(suite.T(), envName, spec)
 
 	tests := []cmdTestCase{
 		{
 			name:   "snapshot path reports the same path",
-			cmd:    fmt.Sprintf(`snapshot path %s %s %s`, pathArgs, envName, suite.defaultKosliArguments),
+			cmd:    fmt.Sprintf(`snapshot path --path testdata/server --name foo --exclude app.app,"**/logs.txt" %s %s`, envName, suite.defaultKosliArguments),
 			golden: "[1] artifacts were reported to environment " + envName + "\n",
-		},
-		{
-			name:   "snapshot path --generic reports the same path",
-			cmd:    fmt.Sprintf(`snapshot path %s %s %s --generic`, pathArgs, envName, suite.defaultKosliArguments),
-			golden: "[1] workloads were reported to environment " + envName + "\n",
 		},
 		{
 			wantError: true,
