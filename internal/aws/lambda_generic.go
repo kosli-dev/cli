@@ -11,49 +11,48 @@ import (
 	"github.com/kosli-dev/cli/internal/logger"
 )
 
-// This file is the snapshot lambda --generic path only. Nothing here is called
-// by the legacy path, so the report today's command sends cannot change.
-
-// GetLambdaWorkloads is the version 1 workload of every function the filter
-// keeps, for snapshot lambda --generic.
-func (staticCreds *AWSStaticCreds) GetLambdaWorkloads(ctx context.Context, filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]envreport.Workload, error) {
-	client, err := NewLambdaClientFunc(ctx, staticCreds)
-	if err != nil {
-		return nil, err
-	}
-	return lambdaWorkloads(ctx, client, filter.Compile(), logger)
+// LambdaReports are the two reports of one scan: a version 1 workload and the
+// typed report's artifact, per function.
+type LambdaReports struct {
+	Workloads  []envreport.Workload
+	LambdaData []*LambdaData
 }
 
-// lambdaWorkloads is the version 1 workload of every function the filter keeps,
-// warning, as the legacy path does, when it leaves out every one. The listing holds
-// all a workload needs, so no function is fetched again on its own.
-func lambdaWorkloads(ctx context.Context, client LambdaAPI, filter *filters.CompiledResourceFilter, logger *logger.Logger) ([]envreport.Workload, error) {
+// GetLambdaReports lists the functions the filter keeps.
+func (staticCreds *AWSStaticCreds) GetLambdaReports(ctx context.Context, filter *filters.ResourceFilterOptions, logger *logger.Logger) (LambdaReports, error) {
+	client, err := NewLambdaClientFunc(ctx, staticCreds)
+	if err != nil {
+		return LambdaReports{}, err
+	}
+	return lambdaReports(ctx, client, filter.Compile(), logger)
+}
+
+// lambdaReports warns when the filter leaves out every function. The listing
+// holds all that both reports need, so no function is fetched again on its own.
+func lambdaReports(ctx context.Context, client LambdaAPI, filter *filters.CompiledResourceFilter, logger *logger.Logger) (LambdaReports, error) {
 	functions, listed, err := getFilteredLambdaFuncs(ctx, client, nil, &[]types.FunctionConfiguration{}, filter)
 	if err != nil {
-		return nil, err
+		return LambdaReports{}, err
 	}
 	filter.WarnIfLeftOutAll(listed, len(*functions), "lambda functions", logger)
-	workloads := []envreport.Workload{}
+	reports := LambdaReports{Workloads: []envreport.Workload{}, LambdaData: []*LambdaData{}}
 	for _, function := range *functions {
-		workload, err := lambdaWorkload(function)
+		typed, err := processOneLambdaFunc(aws.ToString(function.LastModified), aws.ToString(function.CodeSha256), aws.ToString(function.FunctionName), function.PackageType)
 		if err != nil {
-			return nil, err
+			return LambdaReports{}, err
 		}
-		workloads = append(workloads, workload)
+		reports.Workloads = append(reports.Workloads, lambdaWorkload(function, typed))
+		reports.LambdaData = append(reports.LambdaData, typed)
 	}
-	return workloads, nil
+	return reports, nil
 }
 
 // lambdaWorkload is one function running its package as a single artifact, its
 // version the instance. The sha and start time are the typed report's, so the two
 // cannot disagree on how AWS's values are read. The version is always $LATEST, the
 // only one a listing returns unless asked for all.
-func lambdaWorkload(function types.FunctionConfiguration) (envreport.Workload, error) {
+func lambdaWorkload(function types.FunctionConfiguration, typed *LambdaData) envreport.Workload {
 	name := aws.ToString(function.FunctionName)
-	typed, err := processOneLambdaFunc(aws.ToString(function.LastModified), aws.ToString(function.CodeSha256), name, function.PackageType)
-	if err != nil {
-		return envreport.Workload{}, err
-	}
 	sha := typed.Digests[name]
 	return envreport.Workload{
 		ID:   aws.ToString(function.FunctionArn),
@@ -67,5 +66,5 @@ func lambdaWorkload(function types.FunctionConfiguration) (envreport.Workload, e
 			ID:        aws.ToString(function.Version),
 			StartedAt: envreport.UTCTime(time.Unix(typed.LastModifiedTimestamp, 0)),
 		}},
-	}, nil
+	}
 }

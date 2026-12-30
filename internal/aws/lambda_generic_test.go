@@ -29,10 +29,12 @@ func invoiceMailer() types.FunctionConfiguration {
 
 func TestLambdaWorkload(t *testing.T) {
 	t.Run("a function is a workload running its package, its version the instance", func(t *testing.T) {
-		workload, err := lambdaWorkload(invoiceMailer())
-		require.NoError(t, err)
+		typed := &LambdaData{
+			Digests:               map[string]string{"invoice-mailer": "766b7dff7567d2a138cecc568931492d8a7a96899ef5c1857c0453e7df791d3d"},
+			LastModifiedTimestamp: 1764000000,
+		}
 
-		actual, err := json.Marshal(workload)
+		actual, err := json.Marshal(lambdaWorkload(invoiceMailer(), typed))
 
 		require.NoError(t, err)
 		require.JSONEq(t, `{
@@ -68,16 +70,16 @@ func acmeFunctions() *FakeLambdaClient {
 	}
 }
 
-func TestLambdaWorkloads(t *testing.T) {
+func TestLambdaReports(t *testing.T) {
 	t.Run("the functions the filter keeps are sent, from every page", func(t *testing.T) {
 		filter := &filters.ResourceFilterOptions{ExcludeNames: []string{"invoice-importer"}}
 		var warnings bytes.Buffer
 
-		workloads, err := lambdaWorkloads(context.Background(), acmeFunctions(), filter.Compile(), logger.NewLogger(io.Discard, &warnings, false))
+		reports, err := lambdaReports(context.Background(), acmeFunctions(), filter.Compile(), logger.NewLogger(io.Discard, &warnings, false))
 
 		require.NoError(t, err)
 		shas := map[string]string{}
-		for _, workload := range workloads {
+		for _, workload := range reports.Workloads {
 			shas[workload.Name] = *workload.Components[0].Artifact.Fingerprint
 		}
 		require.Equal(t, map[string]string{
@@ -87,14 +89,27 @@ func TestLambdaWorkloads(t *testing.T) {
 		require.Empty(t, warnings.String())
 	})
 
+	t.Run("the typed report is the one fetching each function again gives", func(t *testing.T) {
+		filter := &filters.ResourceFilterOptions{ExcludeNames: []string{"invoice-importer"}}
+		log := logger.NewStandardLogger()
+		fetched, err := getLambdaPackageDataFromClient(context.Background(), acmeFunctions(), filter, log)
+		require.NoError(t, err)
+
+		reports, err := lambdaReports(context.Background(), acmeFunctions(), filter.Compile(), log)
+
+		require.NoError(t, err)
+		require.Len(t, reports.LambdaData, 2)
+		require.ElementsMatch(t, fetched, reports.LambdaData)
+	})
+
 	t.Run("a filter that leaves out every function warns, and sends none", func(t *testing.T) {
 		filter := &filters.ResourceFilterOptions{IncludeNames: []string{"invoice-mialer"}}
 		var warnings bytes.Buffer
 
-		workloads, err := lambdaWorkloads(context.Background(), acmeFunctions(), filter.Compile(), logger.NewLogger(io.Discard, &warnings, false))
+		reports, err := lambdaReports(context.Background(), acmeFunctions(), filter.Compile(), logger.NewLogger(io.Discard, &warnings, false))
 
 		require.NoError(t, err)
-		require.Equal(t, []envreport.Workload{}, workloads)
+		require.Equal(t, LambdaReports{Workloads: []envreport.Workload{}, LambdaData: []*LambdaData{}}, reports)
 		require.Contains(t, warnings.String(), "the include/exclude filters left out all 3 lambda functions")
 	})
 
@@ -118,10 +133,10 @@ func TestLambdaWorkloads(t *testing.T) {
 			client := acmeFunctions()
 			tc.spoil(&client.Functions[0])
 
-			workloads, err := lambdaWorkloads(context.Background(), client, (&filters.ResourceFilterOptions{}).Compile(), logger.NewStandardLogger())
+			reports, err := lambdaReports(context.Background(), client, (&filters.ResourceFilterOptions{}).Compile(), logger.NewStandardLogger())
 
 			require.ErrorContains(t, err, tc.wantErr)
-			require.Nil(t, workloads)
+			require.Equal(t, LambdaReports{}, reports)
 		})
 	}
 }

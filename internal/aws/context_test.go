@@ -121,10 +121,10 @@ func TestAHarvestCancelledPartWayReturnsAnError(t *testing.T) {
 			_, err := getLambdaPackageDataFromClient(ctx, countedLambda{client, calls}, everything, log)
 			return err
 		},
-		"lambda workloads": func(ctx context.Context, calls *cancelAfter) error {
+		"lambda reports": func(ctx context.Context, calls *cancelAfter) error {
 			client := acmeFunctions()
 			client.PageSize = 1
-			_, err := lambdaWorkloads(ctx, countedLambda{client, calls}, everything.Compile(), log)
+			_, err := lambdaReports(ctx, countedLambda{client, calls}, everything.Compile(), log)
 			return err
 		},
 		"s3 objects, downloaded": func(ctx context.Context, calls *cancelAfter) error {
