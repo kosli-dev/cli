@@ -53,8 +53,18 @@ func TestExamplesHaveValidLineContinuations(t *testing.T) {
 }
 
 // The generator leaves out "--trail " lines, which would hide the flag these examples are about.
-func TestGetArtifactTrailExamplesShowTheTrailFlag(t *testing.T) {
-	cmd := newGetArtifactCmd(io.Discard)
-	rendered := docgen.MintlifyFormatter{}.ExampleUseCases("kosli get artifact", cmd.Example)
-	require.Equal(t, 2, strings.Count(rendered, "--trail=trailName"))
+func TestExamplesAboutATrailShowTheTrailFlag(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		cmd  *cobra.Command
+		want int
+	}{
+		{"kosli get artifact", newGetArtifactCmd(io.Discard), 2},
+		{"kosli get attestation", newGetAttestationCmd(io.Discard), 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rendered := docgen.MintlifyFormatter{}.ExampleUseCases(tt.name, tt.cmd.Example)
+			require.Equal(t, tt.want, strings.Count(rendered, "--trail=trailName"))
+		})
+	}
 }
