@@ -3,28 +3,14 @@ package main
 import (
 	"context"
 	"fmt"
-	"io"
 	"testing"
 
 	"github.com/kosli-dev/cli/internal/azure"
+	"github.com/kosli-dev/cli/internal/envreport"
 	"github.com/kosli-dev/cli/internal/filters"
 	log "github.com/kosli-dev/cli/internal/logger"
-	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
-
-func TestSnapshotAzureAppsHasAHiddenGenericFlag(t *testing.T) {
-	previous := global
-	global = &GlobalOpts{}
-	t.Cleanup(func() { global = previous })
-	cmd := newSnapshotAzureAppsCmd(io.Discard)
-
-	flag := cmd.Flags().Lookup("generic")
-
-	require.NotNil(t, flag)
-	require.True(t, flag.Hidden)
-	require.Equal(t, "false", flag.DefValue)
-}
 
 // SnapshotAzureAppsGenericTestSuite reports a supplied set of apps to the local
 // server, so it needs no Azure credentials.
@@ -42,24 +28,18 @@ func (suite *SnapshotAzureAppsGenericTestSuite) SetupTest() {
 	}
 	suite.args = fmt.Sprintf(" --host %s --org %s --api-token %s", global.Host, global.Org, global.ApiToken)
 	suite.origGetAzureAppsData = getAzureAppsData
-	getAzureAppsData = func(*azure.AzureStaticCredentials, context.Context, *filters.CompiledResourceFilter, *log.Logger) ([]*azure.AppData, error) {
-		return acmeAzureApps(), nil
-	}
 }
 
 func (suite *SnapshotAzureAppsGenericTestSuite) TearDownTest() {
 	getAzureAppsData = suite.origGetAzureAppsData
 }
 
-func (suite *SnapshotAzureAppsGenericTestSuite) TestSnapshotAzureAppsGenericCmd() {
+// The server stores the apps a generic report sends as one artifact each.
+func (suite *SnapshotAzureAppsGenericTestSuite) TestSnapshotAzureAppsGenericReport() {
 	envName := "snapshot-azure-generic-only-env"
 	CreateEnv(global.Org, envName, "azure-apps", suite.T())
+	sendGenericReport(suite.T(), envName, "azure-apps", envreport.FullReport(azure.AzureWorkloads(acmeAzureApps())))
 	runTestCmd(suite.T(), []cmdTestCase{
-		{
-			name:   "snapshot azure --generic reports a workload per app",
-			cmd:    fmt.Sprintf(`snapshot azure %s --generic %s %s`, envName, unusedAzureCredentials, suite.args),
-			golden: "[3] workloads were reported to environment " + envName + "\n",
-		},
 		{
 			name:       "the snapshot holds one artifact per app",
 			cmd:        fmt.Sprintf(`get snapshot %s --output json %s`, envName, suite.args),
@@ -70,25 +50,30 @@ func (suite *SnapshotAzureAppsGenericTestSuite) TestSnapshotAzureAppsGenericCmd(
 
 // The generic report of the apps a typed report has just recorded has the same
 // fingerprints, and the same app without one, so the server records no second snapshot.
-func (suite *SnapshotAzureAppsGenericTestSuite) TestSnapshotAzureAppsGenericCmdAfterTypedAddsNoSnapshot() {
-	envName := "snapshot-azure-generic-after-typed-env"
+// sendGenericReport never falls back, so its success shows that the server takes the
+// generic route.
+func (suite *SnapshotAzureAppsGenericTestSuite) TestSnapshotAzureAppsCmdAfterTypedAddsNoSnapshot() {
+	envName := "snapshot-azure-after-typed-env"
 	CreateEnv(global.Org, envName, "azure-apps", suite.T())
+	apps := append(acmeAzureApps(), &azure.AppData{
+		AppName: "acme-search", AppKind: "app,linux,container", DigestsSource: "logs",
+		Digests: map[string]string{"acmeregistry.azurecr.io/search:2.2.0": ""},
+	})
 	getAzureAppsData = func(*azure.AzureStaticCredentials, context.Context, *filters.CompiledResourceFilter, *log.Logger) ([]*azure.AppData, error) {
-		return append(acmeAzureApps(), &azure.AppData{
-			AppName: "acme-search", AppKind: "app,linux,container", DigestsSource: "logs",
-			Digests: map[string]string{"acmeregistry.azurecr.io/search:2.2.0": ""},
-		}), nil
+		return apps, nil
 	}
+	sendTypedReport(suite.T(), envName, "azure-apps", &azure.AzureAppsRequest{Artifacts: apps})
+	sendGenericReport(suite.T(), envName, "azure-apps", envreport.FullReport(azure.AzureWorkloads(apps)))
 	runTestCmd(suite.T(), []cmdTestCase{
 		{
-			name:   "snapshot azure records the apps",
+			name:   "snapshot azure reports the same apps",
 			cmd:    fmt.Sprintf(`snapshot azure %s %s %s`, envName, unusedAzureCredentials, suite.args),
 			golden: "4 azure apps were reported to environment " + envName + "\n",
 		},
 		{
-			name:   "snapshot azure --generic reports the same apps",
-			cmd:    fmt.Sprintf(`snapshot azure %s --generic %s %s`, envName, unusedAzureCredentials, suite.args),
-			golden: "[4] workloads were reported to environment " + envName + "\n",
+			name:       "the typed report's snapshot holds all four apps",
+			cmd:        fmt.Sprintf(`get snapshot %s#1 --output json %s`, envName, suite.args),
+			goldenJson: []jsonCheck{{"artifacts", "length:4"}},
 		},
 		{
 			wantError: true,

@@ -10,6 +10,7 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/kosli-dev/cli/internal/digest"
 	"github.com/kosli-dev/cli/internal/docker"
+	"github.com/kosli-dev/cli/internal/envreport"
 	log "github.com/kosli-dev/cli/internal/logger"
 	"github.com/moby/moby/api/types/container"
 	"github.com/stretchr/testify/assert"
@@ -49,14 +50,14 @@ func (suite *SnapshotDockerTestSuite) TearDownSuite() {
 	}
 }
 
-func (suite *SnapshotDockerTestSuite) TestCreateDockerArtifactsData() {
+func (suite *SnapshotDockerTestSuite) TestRunningDockerContainers() {
 	for _, t := range []struct {
 		name           string
 		imageName      string
 		expectedSha256 string
 	}{
 		{
-			name:           "DockerArtifactsData contains the right image digest",
+			name:           "the running containers have the right image digest",
 			imageName:      suite.imageName,
 			expectedSha256: "e15947432b813e8ffa90165da919953e2ce850bef511a0ad1287d7cb86de84b5",
 		},
@@ -69,18 +70,14 @@ func (suite *SnapshotDockerTestSuite) TestCreateDockerArtifactsData() {
 	}
 }
 
-// The host can be running other containers, so neither check counts them.
-func (suite *SnapshotDockerTestSuite) TestSnapshotDockerGenericCmd() {
+// The host can be running other containers, so the check does not count them.
+func (suite *SnapshotDockerTestSuite) TestSnapshotDockerGenericReport() {
 	envName := "snapshot-docker-generic-only-env"
 	CreateEnv(global.Org, envName, "docker", suite.T())
 	suite.withRunningContainer(suite.imageName)
+	sendGenericReport(suite.T(), envName, "docker", envreport.FullReport(dockerWorkloads(suite.runningContainers())))
 
 	tests := []cmdTestCase{
-		{
-			name:        "snapshot docker --generic reports the running containers as workloads",
-			cmd:         fmt.Sprintf(`snapshot docker %s %s --generic`, envName, suite.defaultKosliArguments),
-			goldenRegex: `\[\d+\] workloads were reported to environment ` + envName + "\n",
-		},
 		{
 			name:        "the snapshot holds the container's image",
 			cmd:         fmt.Sprintf(`get snapshot %s --output json %s`, envName, suite.defaultKosliArguments),
@@ -99,12 +96,16 @@ func (suite *SnapshotDockerTestSuite) withRunningContainer(imageName string) {
 	suite.createdContainerIDs = append(suite.createdContainerIDs, containerID)
 }
 
-func (suite *SnapshotDockerTestSuite) containerDigests() []string {
-	data, err := CreateDockerArtifactsData(context.Background())
-	require.NoError(suite.T(), err, "CreateDockerArtifactsData")
+// runningContainers is what the command finds on the docker host.
+func (suite *SnapshotDockerTestSuite) runningContainers() []fingerprintedContainer {
+	containers, err := runningDockerContainers(context.Background())
+	require.NoError(suite.T(), err, "runningDockerContainers")
+	return containers
+}
 
+func (suite *SnapshotDockerTestSuite) containerDigests() []string {
 	var actualDigests []string
-	for _, item := range data {
+	for _, item := range dockerArtifacts(suite.runningContainers()) {
 		for _, digest := range item.Digests {
 			actualDigests = append(actualDigests, digest)
 		}

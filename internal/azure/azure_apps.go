@@ -75,7 +75,7 @@ type AppData struct {
 	DigestsSource string            `json:"digests_source"`
 	Digests       map[string]string `json:"digests"`
 	StartedAt     int64             `json:"creationTimestamp"`
-	// SiteID is the app's Azure resource ID, which only the --generic report has a place for.
+	// SiteID is the app's Azure resource ID, which only the generic report has a place for.
 	SiteID string `json:"-"`
 }
 

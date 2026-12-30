@@ -119,18 +119,13 @@ func TestACommandCancelledDuringAFingerprintLookupEndsThere(t *testing.T) {
 		})
 	}
 
-	for name, args := range map[string][]string{
-		"snapshot docker":           {"snapshot", "docker", "prod"},
-		"snapshot docker --generic": {"snapshot", "docker", "prod", "--generic"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			var lookups atomic.Int32
-			holdingDockerDaemon(t, &lookups, cancel)
-			run(t, &lookups, ctx, args)
-		})
-	}
+	t.Run("snapshot docker", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		var lookups atomic.Int32
+		holdingDockerDaemon(t, &lookups, cancel)
+		run(t, &lookups, ctx, []string{"snapshot", "docker", "prod"})
+	})
 }
 
 // The build is over, so the interrupt decides the exit code and not the build.

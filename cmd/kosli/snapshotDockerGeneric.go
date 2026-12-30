@@ -1,47 +1,23 @@
 package main
 
 import (
-	"context"
-	"fmt"
 	"time"
 
 	"github.com/kosli-dev/cli/internal/envreport"
 	log "github.com/kosli-dev/cli/internal/logger"
+	"github.com/kosli-dev/cli/internal/server"
 	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/client"
 )
 
-// runGeneric reports the host's running containers as a version 1 report: a
-// workload per container, leaving out those the typed report ignores.
-func (o *snapshotDockerOptions) runGeneric(ctx context.Context, args []string) error {
-	envName := args[0]
-	return newSnapshotReporter().reportGeneric(ctx, envName, "docker", func() (any, string, error) {
-		cli, err := client.New(client.FromEnv)
-		if err != nil {
-			return nil, "", err
-		}
-		running, err := cli.ContainerList(ctx, client.ContainerListOptions{})
-		if err != nil {
-			return nil, "", err
-		}
-		containers, err := fingerprintContainers(running.Items, dockerImageDigest(ctx), logger)
-		if err != nil {
-			return nil, "", err
-		}
-		workloads := dockerWorkloads(containers)
-		reported := fmt.Sprintf("[%d] workloads were reported to environment %s", len(workloads), envName)
-		return envreport.FullReport(workloads), reported, nil
-	})
-}
-
-// fingerprintedContainer is a running container and the repo digest of its image.
+// fingerprintedContainer is a running container and its artifact in the typed
+// report, which holds the repo digest of its image.
 type fingerprintedContainer struct {
-	summary container.Summary
-	sha     string
+	summary  container.Summary
+	artifact *server.ServerData
 }
 
-// fingerprintContainers pairs each container with its image's sha. It asks the typed
-// path about one container at a time, so both reports ignore the same containers,
+// fingerprintContainers pairs each container with its typed artifact. It makes the
+// artifact of one container at a time, so both reports ignore the same containers,
 // and the container's id and name, which the typed report has no place for, are kept.
 func fingerprintContainers(
 	containers []container.Summary,
@@ -55,10 +31,20 @@ func fingerprintContainers(
 			return nil, err
 		}
 		for _, artifact := range artifacts {
-			result = append(result, fingerprintedContainer{summary: c, sha: artifact.Digests[c.Image]})
+			result = append(result, fingerprintedContainer{summary: c, artifact: artifact})
 		}
 	}
 	return result, nil
+}
+
+// dockerArtifacts is the typed report's artifacts, an empty list for a host
+// running nothing.
+func dockerArtifacts(containers []fingerprintedContainer) []*server.ServerData {
+	artifacts := []*server.ServerData{}
+	for _, c := range containers {
+		artifacts = append(artifacts, c.artifact)
+	}
+	return artifacts
 }
 
 // dockerWorkloads re-shapes the scanned containers into workloads, one per
@@ -76,17 +62,18 @@ func dockerWorkloads(containers []fingerprintedContainer) []envreport.Workload {
 // last restarted, as that is the time the typed report sends.
 func dockerWorkload(c fingerprintedContainer) envreport.Workload {
 	name := containerName(c.summary)
+	sha := c.artifact.Digests[c.summary.Image]
 	return envreport.Workload{
 		ID:   c.summary.ID,
 		Name: name,
 		Kind: "container",
 		Components: []envreport.Component{{
 			Name:     name,
-			Artifact: envreport.Artifact{Name: c.summary.Image, Fingerprint: &c.sha},
+			Artifact: envreport.Artifact{Name: c.summary.Image, Fingerprint: &sha},
 		}},
 		Instances: []envreport.Instance{{
 			ID:        c.summary.ID,
-			StartedAt: envreport.UTCTime(time.Unix(c.summary.Created, 0)),
+			StartedAt: envreport.UTCTime(time.Unix(c.artifact.CreationTimestamp, 0)),
 		}},
 	}
 }

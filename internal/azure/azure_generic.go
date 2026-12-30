@@ -7,7 +7,7 @@ import (
 )
 
 // AzureWorkloads re-shapes the typed azure-apps report into workloads, one per
-// app, so the --generic path sends what the same fingerprinting found.
+// app, so the generic report sends what the same fingerprinting found.
 func AzureWorkloads(apps []*AppData) []envreport.Workload {
 	workloads := []envreport.Workload{}
 	for _, app := range apps {

@@ -109,7 +109,7 @@ func TestSnapshotReporterEnsuresTheEnvironmentBeforeCollectingBothReports(t *tes
 // A command that falls back tries the generic route on every run, so it has no
 // flag to ask for it.
 func TestSnapshotCommandsThatFallBackHaveNoGenericFlag(t *testing.T) {
-	for _, name := range []string{"ecs", "lambda", "path", "paths", "s3"} {
+	for _, name := range []string{"azure", "cloud-run", "docker", "ecs", "lambda", "path", "paths", "s3"} {
 		t.Run(name, func(t *testing.T) {
 			root, err := newRootCmd(io.Discard, io.Discard, nil)
 			require.NoError(t, err)
@@ -126,9 +126,15 @@ func TestSnapshotCommandsThatFallBackHaveNoGenericFlag(t *testing.T) {
 // Kosli at host, and returns what it printed.
 func runAWSSnapshot(t *testing.T, host string, snapshotArgs ...string) (string, error) {
 	t.Helper()
+	return runSnapshot(t, host, append(snapshotArgs,
+		"--aws-key-id", "key", "--aws-secret-key", "secret", "--aws-region", "eu-west-1")...)
+}
+
+// runSnapshot is runAWSSnapshot for a command that takes no AWS credentials.
+func runSnapshot(t *testing.T, host string, snapshotArgs ...string) (string, error) {
+	t.Helper()
 	args := append([]string{"snapshot"}, snapshotArgs...)
-	args = append(args, "--host", host, "--org", "acme", "--api-token", "secret",
-		"--aws-key-id", "key", "--aws-secret-key", "secret", "--aws-region", "eu-west-1")
+	args = append(args, "--host", host, "--org", "acme", "--api-token", "secret")
 	var out bytes.Buffer
 	cmd, err := newRootCmd(&out, &out, args)
 	require.NoError(t, err)
