@@ -157,8 +157,9 @@ func watchPaths(ctx context.Context, paths watchedPaths, source *pathsSource, re
 	}
 	defer watch.close()
 	watch.reload = func(always bool) (bool, error) {
-		next := paths
+		next, loadedFrom := paths, ""
 		if source != nil {
+			loadedFrom = watch.specPathLeadsTo()
 			if next, err = source.load(); err != nil {
 				return false, err
 			}
@@ -173,6 +174,9 @@ func watchPaths(ctx context.Context, paths watchedPaths, source *pathsSource, re
 		if err != nil {
 			return false, err
 		}
+		// What was loaded, not what is there now, is what the next check has to
+		// compare with to see a link that was swapped since the load began.
+		replacement.specTarget = loadedFrom
 		watch.replaceWith(replacement)
 		paths = next
 		return changed, nil
@@ -293,12 +297,15 @@ type pathsWatch struct {
 	// specFile is the paths file the artifacts were read from, absolute and
 	// with symlinks resolved, or empty when they were not read from a file.
 	specFile string
-	// specLink is the paths file as it was named, in the directory it was named
-	// in, when a symlink makes that another file than specFile. Empty otherwise.
-	specLink string
-	// specTarget is the file specLink led to when that was last looked at. It
+	// specPath is the paths file as it was named, absolute. The file or any
+	// directory above it can be a symlink.
+	specPath string
+	// specDir is the directory of specPath, with symlinks resolved, which is how
+	// the paths of its events are spelled.
+	specDir string
+	// specTarget is the file specPath led to when that was last looked at. It
 	// is not specFile after a link was pointed at a file that could not be
-	// loaded, and is empty while the link leads nowhere.
+	// loaded, and is empty while specPath leads nowhere.
 	specTarget string
 	// globDirs are the directories, with symlinks resolved, below which a
 	// change can alter which artifacts there are.
@@ -375,8 +382,9 @@ func (w *pathsWatch) close() {
 
 // watchSpecFile makes a change to the paths file one the watch sees. Like a
 // file artifact, the file is watched through its directory. When the file is
-// reached through a symlink, the directory it was named in is watched too: a
-// deployment can swap the file by pointing a link there at another target.
+// itself a symlink, the directory it was named in is watched too: a deployment
+// can swap the file by pointing a link there at another target. A link further
+// up is not watched: specPathRepointed finds that it was swapped.
 func (w *pathsWatch) watchSpecFile(specFile string) error {
 	abs, err := filepath.Abs(specFile)
 	if err != nil {
@@ -386,23 +394,21 @@ func (w *pathsWatch) watchSpecFile(specFile string) error {
 	if err != nil {
 		return err
 	}
-	// Events are spelled with their directory resolved, so the link is too.
-	linkDir, err := filepath.EvalSymlinks(filepath.Dir(abs))
+	specDir, err := filepath.EvalSymlinks(filepath.Dir(abs))
 	if err != nil {
 		return err
 	}
-	link := filepath.Join(linkDir, filepath.Base(abs))
 
 	dirs := []string{filepath.Dir(resolved)}
-	if link != resolved {
-		dirs = append(dirs, linkDir)
-		w.specLink = link
+	if specDir != dirs[0] {
+		dirs = append(dirs, specDir)
 	}
 	for _, dir := range dirs {
 		if err := notify.Watch(dir, w.events, notify.All); err != nil {
 			return fmt.Errorf("error setting up watcher for paths file %s: %v", specFile, err)
 		}
 	}
+	w.specPath, w.specDir = abs, specDir
 	w.specFile, w.specTarget = resolved, resolved
 	return nil
 }
@@ -449,21 +455,28 @@ func (w *pathsWatch) specFileChanged(path string) bool {
 	if path == w.specFile || path == w.specTarget {
 		return true
 	}
-	return isUnder(filepath.Dir(w.specLink), path) && w.specLinkRepointed()
+	return isUnder(w.specDir, path) && w.specPathRepointed()
 }
 
-// specLinkRepointed reports whether the paths file's link leads to another
+// specPathLeadsTo is the file the paths file's path leads to now, or empty when
+// it leads nowhere.
+func (w *pathsWatch) specPathLeadsTo() string {
+	target, err := filepath.EvalSymlinks(w.specPath)
+	if err != nil {
+		return ""
+	}
+	return target
+}
+
+// specPathRepointed reports whether the paths file's path leads to another
 // file than when it was last looked at. A new target counts once, so one that
-// cannot be loaded is not tried again on every look or change near the link,
+// cannot be loaded is not tried again on every look or change near the file,
 // only when the target itself changes.
-func (w *pathsWatch) specLinkRepointed() bool {
-	if w.specLink == "" {
+func (w *pathsWatch) specPathRepointed() bool {
+	if w.specPath == "" {
 		return false
 	}
-	target, err := filepath.EvalSymlinks(w.specLink)
-	if err != nil {
-		target = ""
-	}
+	target := w.specPathLeadsTo()
 	if target == w.specTarget {
 		return false
 	}
@@ -505,7 +518,8 @@ func (w *pathsWatch) replaceWith(next *pathsWatch) {
 		next.events <- <-w.events
 	}
 	w.paths, w.artifacts, w.events = next.paths, next.artifacts, next.events
-	w.specFile, w.specLink, w.specTarget = next.specFile, next.specLink, next.specTarget
+	w.specPath, w.specDir = next.specPath, next.specDir
+	w.specFile, w.specTarget = next.specFile, next.specTarget
 	w.globDirs = next.globDirs
 	w.watchNewDir = next.watchNewDir
 }
@@ -524,7 +538,10 @@ func (w *pathsWatch) affectsFingerprint(path string) bool {
 		return true
 	}
 	watchedForAnotherReason := slices.Clone(w.globDirs)
-	for _, file := range []string{w.specFile, w.specLink, w.specTarget} {
+	if w.specDir != "" {
+		watchedForAnotherReason = append(watchedForAnotherReason, w.specDir)
+	}
+	for _, file := range []string{w.specFile, w.specTarget} {
 		if file != "" {
 			watchedForAnotherReason = append(watchedForAnotherReason, filepath.Dir(file))
 		}
@@ -612,13 +629,13 @@ func (w *pathsWatch) run(ctx context.Context, report func() error, timing watchT
 
 			quiet.Reset(pending.wait(time.Now()))
 		case <-repointCheck:
-			specLinkRepointed, artifactRepointed := w.specLinkRepointed(), w.repointed()
-			if !specLinkRepointed && !artifactRepointed {
+			specPathRepointed, artifactRepointed := w.specPathRepointed(), w.repointed()
+			if !specPathRepointed && !artifactRepointed {
 				continue
 			}
 			logger.Debug("a watched path or the paths file leads somewhere else than before")
-			reloadAlways = reloadAlways || specLinkRepointed
-			reloadDue = reloadDue || specLinkRepointed
+			reloadAlways = reloadAlways || specPathRepointed
+			reloadDue = reloadDue || specPathRepointed
 			repointed = repointed || artifactRepointed
 			// Reported even when the new target cannot be watched, so that a
 			// path that leads nowhere is seen as a failing report.
