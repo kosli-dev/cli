@@ -979,7 +979,6 @@
   "exclude-regex": "stringSlice",
   "exclude-services": "stringSlice",
   "exclude-services-regex": "stringSlice",
-  "generic": "bool",
   "service-name": "string",
   "services": "stringSlice",
   "services-regex": "stringSlice"
@@ -1018,13 +1017,11 @@
   "function-name": "stringSlice",
   "function-names": "stringSlice",
   "function-names-regex": "stringSlice",
-  "function-version": "string",
-  "generic": "bool"
+  "function-version": "string"
  },
  "snapshot path": {
   "dry-run": "bool",
   "exclude": "stringSlice",
-  "generic": "bool",
   "name": "string",
   "path": "string",
   "watch": "bool",
@@ -1032,7 +1029,6 @@
  },
  "snapshot paths": {
   "dry-run": "bool",
-  "generic": "bool",
   "paths-file": "string",
   "watch": "bool",
   "watch-debounce": "duration"
@@ -1048,7 +1044,6 @@
   "exclude": "stringSlice",
   "exclude-regex": "stringSlice",
   "fingerprint-source": "string",
-  "generic": "bool",
   "include": "stringSlice",
   "include-regex": "stringSlice",
   "skip-unusable-checksums": "bool"
