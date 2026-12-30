@@ -34,6 +34,11 @@ restart_server()
 {
     echo restarting server ...
 
+    # The services that do not use the server image. Creating them pulls or
+    # builds their images, which overlaps with the pull of the server image.
+    docker compose create registry minio mongo-cli-1 &
+    local -r create_pid=$!
+
     if [[ "$KOSLI_SERVER_IMAGE" == *"@sha256:"* ]]; then
         ./bin/docker_login_aws.sh staging
         docker pull --platform "${KOSLI_SERVER_PLATFORM}" "${KOSLI_SERVER_IMAGE}" || true
@@ -44,6 +49,7 @@ restart_server()
     OAUTH_SIGNING_KEY="$(docker run --rm -i --platform "${KOSLI_SERVER_PLATFORM}" --entrypoint python "${KOSLI_SERVER_IMAGE}" - \
         < server-scripts/generate_oauth_signing_key.py)"
     export OAUTH_SIGNING_KEY
+    wait "${create_pid}"
     docker compose down || true
     echo -e "\033[38;5;208musing server image\033[0m ${KOSLI_SERVER_IMAGE}"
     docker compose up -d
