@@ -34,8 +34,6 @@ restart_server()
 {
     echo restarting server ...
 
-    docker compose down || true
-
     # The services that do not use the server image. Creating them pulls or
     # builds their images, which overlaps with the pull of the server image.
     docker compose create registry minio mongo-cli-1 &
@@ -52,6 +50,7 @@ restart_server()
         < server-scripts/generate_oauth_signing_key.py)"
     export OAUTH_SIGNING_KEY
     wait "${create_pid}"
+    docker compose down || true
     echo -e "\033[38;5;208musing server image\033[0m ${KOSLI_SERVER_IMAGE}"
     docker compose up -d
     ./mongo/ip_wait.sh localhost:9010/health
