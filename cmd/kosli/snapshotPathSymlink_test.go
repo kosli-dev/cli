@@ -185,7 +185,7 @@ func TestPathsWatchReloadsAPathsFileWhoseLinkIsSwappedWithoutAnEvent(t *testing.
 	reloads, reports := make(chan bool, 8), make(chan struct{}, 8)
 	watch := &pathsWatch{
 		events:   make(chan notify.EventInfo, 8),
-		specFile: target, specLink: link, specTarget: target,
+		specFile: target, specPath: link, specTarget: target,
 		reload: func(always bool) (bool, error) {
 			reloads <- always
 			return true, nil

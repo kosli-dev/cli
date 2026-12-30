@@ -235,6 +235,11 @@ func TestSnapshotPathsWatchReloadsAPathsFileBehindARepointedSymlink(t *testing.T
 			require.NoError(t, os.Symlink(filepath.Join("..data", "paths.yml"), specFile))
 			return specFile, data, "v2"
 		}},
+		{"a release directory, where the link is a directory above the paths file", func(t *testing.T, dir string) (string, string, string) {
+			current := filepath.Join(dir, "current")
+			require.NoError(t, os.Symlink("v1", current))
+			return filepath.Join(current, "paths.yml"), current, "v2"
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			forTypedAndGeneric(t, func(t *testing.T, generic bool) {
@@ -359,6 +364,73 @@ func TestWatchPathsFirstReportsThePathsLoadedBeforeWhenTheyCannotBeLoadedAgain(t
 	artifacts := firstReportOfWatchPaths(t, watchedPaths{spec: pathsSpecOf(first)}, invalidSince)
 
 	require.Equal(t, 1, artifacts)
+}
+
+// The paths file is read before the watch on what it names is set up, so a
+// swap in between leaves the watch with paths from a file the link has left.
+func TestWatchPathsSeesALinkSwappedWhileThePathsFileIsLoadedAgain(t *testing.T) {
+	dir, artifacts := t.TempDir(), []string{t.TempDir(), t.TempDir(), t.TempDir()}
+	version := func(n int) string { return filepath.Join(dir, fmt.Sprintf("v%d.yml", n)) }
+	for n := 1; n <= 3; n++ {
+		require.NoError(t, os.WriteFile(version(n), []byte(pathsFileContent(artifacts[:n]...)), 0o600))
+	}
+	link := filepath.Join(dir, "paths.yml")
+	require.NoError(t, os.Symlink(version(1), link))
+	loadLink := func() (watchedPaths, error) { return loadPaths(link, failOnUnmatched(link)) }
+	loaded, err := loadLink()
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	// The first load of v2 waits, once it has read the file, for the next swap.
+	v2Read, swappedAgain, waited := make(chan struct{}), make(chan struct{}), false
+	load := func() (watchedPaths, error) {
+		paths, err := loadLink()
+		if err == nil && len(paths.spec.Artifacts) == 2 && !waited {
+			waited = true
+			close(v2Read)
+			select {
+			case <-swappedAgain:
+			case <-ctx.Done():
+			}
+		}
+		return paths, err
+	}
+	reported := make(chan int, 64)
+	report := func(spec *server.PathsSpec) error {
+		reported <- len(spec.Artifacts)
+		return nil
+	}
+	requireReportNaming := func(artifacts int) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			select {
+			case named := <-reported:
+				return named == artifacts
+			default:
+				return false
+			}
+		}, 10*time.Second, 20*time.Millisecond, "no report named %d artifacts", artifacts)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- watchPaths(ctx, loaded, &pathsSource{specFile: link, load: load}, report, defaultWatchTiming(reloadDebounce))
+	}()
+	t.Cleanup(func() {
+		cancel()
+		require.NoError(t, <-done)
+	})
+	requireReportNaming(1)
+
+	replaceSymlink(t, version(2), link)
+	select {
+	case <-v2Read:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the paths file was not loaded after the first swap")
+	}
+	replaceSymlink(t, version(3), link)
+	close(swappedAgain)
+
+	requireReportNaming(3)
 }
 
 // watchPathsThatCannotBeSetUp runs watchPaths on an artifact with a paths
