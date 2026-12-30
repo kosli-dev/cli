@@ -29,6 +29,8 @@ func (suite *ListFlowsCommandTestSuite) SetupTest() {
 	// create flows with deterministic names so the --name / --case-sensitive tests
 	// can assert match / no-match behaviour reliably
 	CreateFlow("list-flows-search-target", suite.T())
+	// the paging tests need a second page
+	CreateFlow("list-flows-second-flow", suite.T())
 
 	global.Org = "acme-org"
 	global.ApiToken = "v3OWZiYWu9G2IMQStYg9BcPQUQ88lJNNnTJTNq8jfvmkR1C5wVpHSs7F00JcB5i6OGeUzrKt3CwRq7ndcN4TTfMeo8ASVJ5NdHpZT7DkfRfiFvm8s7GbsIHh2PtiQJYs2UoN13T8DblV5C4oKb6-yWH73h67OhotPlKfVKazR-c"
@@ -40,7 +42,7 @@ func (suite *ListFlowsCommandTestSuite) TestListFlowsCmd() {
 		{
 			name:   "listing flows works when there are flows",
 			cmd:    fmt.Sprintf(`list flows %s`, suite.defaultKosliArguments),
-			golden: "", // some flows exist from other tests
+			golden: "", // not compared, as other tests' flows may be listed too
 		},
 		{
 			name:   "listing flows works when there are no flows",

@@ -1,4 +1,4 @@
-.PHONY: help build compile clean clean-cache deps fmt lint vet vet_all docker ldflags ensure_golangci-lint check_dirty add_test_tag build_release ensure_network test_setup test_compile test_integration test_integration_full test_integration_ci test_integration_single licenses upgrade-deps helm-lint helm-test helm-docs docs release suggest-version-ai
+.PHONY: help build compile clean clean-cache deps fmt lint vet vet_all docker ldflags ensure_golangci-lint check_dirty add_test_tag build_release ensure_network test_setup test_shard_prepare test_shards_check test_shards_junit test_integration test_integration_full test_integration_ci test_integration_single licenses upgrade-deps helm-lint helm-test helm-docs docs release suggest-version-ai
 .DEFAULT: help
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
@@ -169,19 +169,49 @@ test_integration_full: deps vet ensure_network test_setup ## Run all tests
 	@[ -e ~/.kosli-renamed.yml ] && mv ~/.kosli-renamed.yml ~/.kosli.yml || true
 
 
-test_compile: ## Compile every test binary without running a test
-	@go test -cover -run '^$$' ./... > /dev/null
+# CI splits the tests into shards, a job for each. cmd/kosli's tests take most of
+# the time, and cannot run in parallel in one process: each command they run sets
+# the package variable global. SHARD is a share of them, such as 1/4, or
+# "packages" for every other package.
+SHARD_DIR = test-shard
+ifeq ($(SHARD),packages)
+SHARD_ARGS = $$(go list ./... | grep -v '/cmd/kosli$$')
+else
+SHARD_ARGS = -run "$$(cat $(SHARD_DIR)/pattern)" ./cmd/kosli
+endif
+
+# Compiles the shard's tests. The packages shard compiles and lists every test, for
+# test_shards_check.
+test_shard_prepare:
+	@rm -rf $(SHARD_DIR) && mkdir $(SHARD_DIR)
+ifeq ($(SHARD),packages)
+	@./hack/list-tests.sh ./... > $(SHARD_DIR)/tests.tsv
+else
+	@./hack/list-tests.sh ./cmd/kosli > $(SHARD_DIR)/kosli-tests.tsv
+	@cut -f 2 $(SHARD_DIR)/kosli-tests.tsv | ./hack/test-shard-pattern.sh "$(SHARD)" > $(SHARD_DIR)/pattern
+endif
 
 # For CI only: it leaves ~/.kosli.yml in place and needs GNU make 4 for
 # --output-sync. The Lint job checks go.mod, formatting and vet, so deps and
 # vet are left out, and the tests compile while the server starts.
 test_integration_ci: ensure_network
-	@$(MAKE) --no-print-directory -j2 --output-sync=target test_setup test_compile
-	@mkdir -p junit-test-results
+	@$(MAKE) --no-print-directory -j2 --output-sync=target test_setup test_shard_prepare
 # -count=1: the restored build cache also holds test results, and Go cannot see
 # that the server image or an external API changed, so it would replay them.
-	@export KOSLI_TESTS=true $(FAKE_CI_ENV) && $(GOTESTSUM) --junitfile junit-test-results/junit.xml -- -count=1 -p=8 -coverprofile=cover.out ./...
-	@go tool cover -func=cover.out
+# results.json holds no test output, which can have a secret in it: CI publishes
+# the file, and masks secrets only in logs.
+	@export KOSLI_TESTS=true $(FAKE_CI_ENV) && $(GOTESTSUM) --jsonfile-timing-events $(SHARD_DIR)/results.json -- -count=1 -p=8 -coverprofile=$(SHARD_DIR)/cover.out $(SHARD_ARGS)
+
+# SHARDS_DIR has the test-shard directory of every shard.
+SHARDS_DIR = test-shards
+
+test_shards_check: ## Check that the CI shards ran every test once
+	@./hack/check-every-test-ran.sh $(SHARDS_DIR)/*/tests.tsv $(SHARDS_DIR)/*/results.json
+
+# Succeeds when a test failed too: the failure is in the file, and failed its shard.
+test_shards_junit: ## Combine the results of the CI shards into one JUnit file
+	@mkdir -p junit-test-results
+	@$(GOTESTSUM) --junitfile junit-test-results/junit.xml --raw-command -- cat $(SHARDS_DIR)/*/results.json
 
 test_integration_restart_server: test_setup_restart_server
 	@[ -e ~/.kosli.yml ] && mv ~/.kosli.yml ~/.kosli-renamed.yml || true

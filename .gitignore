@@ -21,6 +21,8 @@ npm/*/kosli*.tgz
 tmp/
 junit.xml
 junit-test-results/.
+/test-shard/
+/test-shards/
 .claude/settings.local.json
 client_reference/
 __pycache__/

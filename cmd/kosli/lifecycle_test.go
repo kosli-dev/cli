@@ -118,6 +118,7 @@ func TestLifecyclePublishRegoPolicyIsVisibleAndNotBeta(t *testing.T) {
 }
 
 func TestLifecycleSnapshotGKEIsBetaAndVisible(t *testing.T) {
+	global = &GlobalOpts{}
 	cmd := newSnapshotGKECmd(io.Discard)
 	if cmd.Hidden {
 		t.Error("expected snapshot gke to be visible (not Hidden)")

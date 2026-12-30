@@ -139,6 +139,9 @@ jobs:
     - name: Test the server image lookup
       run: ./hack/test-get-server-image.sh
 
+    - name: Test the split of the tests into shards
+      run: ./hack/test-test-shards.sh
+
     - name: Report lint to Kosli
       if:  ${{ (success() || failure()) && inputs.report_to_kosli != 'none' }}
       env:
@@ -150,13 +153,20 @@ jobs:
            --org ${{ inputs.KOSLI_ORG }}
            --compliant=${{ steps.lint.outcome == 'success' && steps.tidy.outcome == 'success' && steps.vet-all.outcome == 'success' }}
 
-  test:
+  # Each shard has its own runner and Kosli server. The Makefile's SHARD says what
+  # each one runs, and the Test job checks that together they ran every test.
+  test-shard:
     if: ${{ inputs.run_test }}
-    name: Test
+    name: Test shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write
       contents: read
+    strategy:
+      # One failure must not cost the results of the other shards.
+      fail-fast: false
+      matrix:
+        shard: [packages, 1/4, 2/4, 3/4, 4/4]
     steps:
 
     - name: Harden Runner
@@ -171,7 +181,7 @@ jobs:
 
     # setup-go keys one cache for every job on go.sum alone, and the first job
     # to finish saves it, without the test builds. The two caches below belong
-    # to this job.
+    # to the shards.
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: '.go-version'
@@ -233,25 +243,103 @@ jobs:
         # some tests use git operations, therefore the git author on the CI VM needs to be set
         git config --global user.name "John Doe"
         git config --global user.email johndoe@example.com
-        make test_integration_ci
+        make test_integration_ci SHARD=${{ matrix.shard }}
 
-    # Every branch can restore a cache saved on main, so only main writes one.
+    # This repo is public, and so are its artifacts, so only files that cannot
+    # hold a secret are named here. Test output can, and stays in the log.
+    - name: Upload the results
+      if: ${{ success() || failure() }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: test-shard-${{ strategy.job-index }}
+        path: |
+          test-shard/results.json
+          test-shard/tests.tsv
+          test-shard/cover.out
+        # A re-run of a failed shard replaces its results.
+        overwrite: true
+
+    # Every branch can restore a cache saved on main, so only main writes one,
+    # from the shard that compiles every test.
     - name: Save the Go module cache
-      if: github.ref == 'refs/heads/main' && steps.tests.outcome == 'success' && steps.go-mod-cache.outputs.cache-hit != 'true'
+      if: github.ref == 'refs/heads/main' && matrix.shard == 'packages' && steps.tests.outcome == 'success' && steps.go-mod-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/go/pkg/mod
         key: go-test-mod-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum', 'tools/go.sum') }}
 
     - name: Save the Go build cache
-      if: github.ref == 'refs/heads/main' && steps.tests.outcome == 'success' && steps.go-build-cache.outputs.cache-hit != 'true'
+      if: github.ref == 'refs/heads/main' && matrix.shard == 'packages' && steps.tests.outcome == 'success' && steps.go-build-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/go-build
         key: go-test-build-${{ runner.os }}-${{ hashFiles('.go-version', 'go.sum', 'tools/go.sum') }}
 
+  # Branch protection requires this job by its name, "test / Test". GitHub counts
+  # a skipped check as passing, so this one runs, and fails, when a shard did not
+  # succeed. It is skipped only when the change needs no tests.
+  test:
+    needs: [test-shard]
+    if: ${{ always() && inputs.run_test }}
+    name: Test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+
+    - name: Harden Runner
+      uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+      with:
+        egress-policy: audit
+
+    - name: Check that every shard succeeded
+      env:
+        SHARDS_RESULT: ${{ needs.test-shard.result }}
+      run: |
+        echo "Test shards: ${SHARDS_RESULT}"
+        [ "${SHARDS_RESULT}" = "success" ]
+
+    # A failed test is still reported to Kosli, so the steps below also run after
+    # a failure. They do not run when the workflow is cancelled.
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      if: ${{ success() || failure() }}
+      with:
+        ref: ${{ inputs.checkout_ref || github.sha }}
+
+    - name: Download the results of every shard
+      id: download
+      if: ${{ success() || failure() }}
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: test-shard-*
+        path: test-shards
+
+    - name: Check that every test ran once
+      id: complete
+      if: ${{ (success() || failure()) && steps.download.outcome == 'success' }}
+      run: make test_shards_check
+
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      if: ${{ (success() || failure()) && steps.complete.outcome == 'success' && inputs.report_to_kosli != 'none' }}
+      with:
+        go-version-file: '.go-version'
+        check-latest: true
+
+    - name: setup-kosli-cli
+      if: ${{ (success() || failure()) && steps.complete.outcome == 'success' && inputs.report_to_kosli != 'none' }}
+      uses: kosli-dev/setup-cli-action@f91be03634db59cf9d71c9124242e2bf222f0a31 # v5.2.5
+      with:
+        version:
+          ${{ vars.KOSLI_CLI_VERSION }}
+
+    - name: Combine the results into one JUnit file
+      if: ${{ (success() || failure()) && steps.complete.outcome == 'success' && inputs.report_to_kosli != 'none' }}
+      run: make test_shards_junit
+
+    # Only complete results are reported. Without those of a shard that died, the
+    # rest could all be passes, and Kosli would record the tests as compliant.
     - name: Report test to Kosli
-      if:  ${{ (success() || failure()) && inputs.report_to_kosli != 'none' }}
+      if: ${{ (success() || failure()) && steps.complete.outcome == 'success' && inputs.report_to_kosli != 'none' }}
       env:
         KOSLI_API_TOKEN: ${{ secrets.kosli_reporting_api_token }}
       run: kosli attest junit
