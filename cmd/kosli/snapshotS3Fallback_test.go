@@ -27,7 +27,16 @@ func TestSnapshotS3SendsTheTypedReportWhenTheGenericRouteIsForbidden(t *testing.
 	require.Equal(t, "bucket acme-web-assets was reported to environment prod\n", out)
 	require.Len(t, fake.recorded, 2)
 	require.Equal(t, "/api/v2/environments/acme/prod/report", fake.recorded[0].path)
-	require.Equal(t, "1", fake.recorded[0].body["schema_version"])
+	require.Equal(t, genericReportOf(map[string]any{
+		"id":   "arn:aws:s3:::" + acmeS3Bucket,
+		"name": acmeS3Bucket,
+		"kind": "bucket",
+		"components": []any{map[string]any{
+			"name":     acmeS3Bucket,
+			"artifact": map[string]any{"name": acmeS3Bucket, "fingerprint": acmeS3Sha},
+		}},
+		"instances": []any{map[string]any{"started_at": "2025-11-24T16:00:00Z"}},
+	}), fake.recorded[0].body)
 	require.Equal(t, "/api/v2/environments/acme/prod/report/S3", fake.recorded[1].path)
 	require.Equal(t, map[string]any{"artifacts": []any{map[string]any{
 		"digests":           map[string]any{acmeS3Bucket: acmeS3Sha},

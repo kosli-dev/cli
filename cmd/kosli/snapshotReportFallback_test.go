@@ -129,6 +129,15 @@ func sendTypedReport(t *testing.T, envName, envType string, payload any) {
 	require.NoError(t, reporter.report(context.Background(), envName, envType, collected(payload, "")))
 }
 
+// genericReportOf is the body of a generic report whose one claim is workload.
+func genericReportOf(workload map[string]any) map[string]any {
+	return map[string]any{
+		"schema_version": "1",
+		"scope":          map[string]any{"all": true},
+		"claims":         []any{map[string]any{"type": "workload.observed", "workload": workload}},
+	}
+}
+
 // billingReports is one collection's generic and typed reports.
 func billingReports() (snapshotReports, error) {
 	generic, _, err := oneWorkload()

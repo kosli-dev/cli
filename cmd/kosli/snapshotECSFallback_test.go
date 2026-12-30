@@ -35,7 +35,17 @@ func TestSnapshotECSSendsTheTypedReportWhenTheGenericRouteIsForbidden(t *testing
 		"[1] containers were reported to environment prod\n", out)
 	require.Len(t, fake.recorded, 2)
 	require.Equal(t, "/api/v2/environments/acme/prod/report", fake.recorded[0].path)
-	require.Equal(t, "1", fake.recorded[0].body["schema_version"])
+	require.Equal(t, genericReportOf(map[string]any{
+		"id":       "arn:aws:ecs:eu-west-1:123456789012:service/prod/billing",
+		"name":     "billing",
+		"kind":     "service",
+		"metadata": map[string]any{"aws.ecs.cluster.name": "prod"},
+		"components": []any{map[string]any{
+			"name":     "billing",
+			"artifact": map[string]any{"name": billingECSImage, "fingerprint": billingECSSha},
+		}},
+		"instances": []any{map[string]any{"id": billingECSTaskArn, "started_at": "2025-11-24T16:00:00Z"}},
+	}), fake.recorded[0].body)
 	require.Equal(t, "/api/v2/environments/acme/prod/report/ECS", fake.recorded[1].path)
 	require.Equal(t, map[string]any{"artifacts": []any{map[string]any{
 		"taskArn":           billingECSTaskArn,

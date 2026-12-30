@@ -49,15 +49,27 @@ func TestSnapshotPathSendsTheTypedReportWhenTheGenericRouteIsForbidden(t *testin
 	file := writeWatchedFile(t, t.TempDir(), "ledger.conf")
 	modified := time.Unix(1764000000, 0)
 	require.NoError(t, os.Chtimes(file, modified, modified))
+	hostname, err := os.Hostname()
+	require.NoError(t, err)
 	o := &snapshotPathOptions{path: file, artifactName: "ledger-config"}
 
-	err := o.runWith(context.Background(), reporter, []string{"prod"})
+	err = o.runWith(context.Background(), reporter, []string{"prod"})
 
 	require.NoError(t, err)
 	require.Equal(t, "[1] artifacts were reported to environment prod\n", out.String())
 	require.Len(t, fake.recorded, 2)
 	require.Equal(t, "/api/v2/environments/acme/prod/report", fake.recorded[0].path)
-	require.Equal(t, "1", fake.recorded[0].body["schema_version"])
+	require.Equal(t, genericReportOf(map[string]any{
+		"id":       hostname + ":ledger-config",
+		"name":     "ledger-config",
+		"kind":     "path",
+		"metadata": map[string]any{"file.path": file, "kosli.path.exclude": []any{}},
+		"components": []any{map[string]any{
+			"name":     "ledger-config",
+			"artifact": map[string]any{"name": "ledger-config", "fingerprint": watchedFileSha},
+		}},
+		"instances": []any{map[string]any{"started_at": "2025-11-24T16:00:00Z"}},
+	}), fake.recorded[0].body)
 	require.Equal(t, "/api/v2/environments/acme/prod/report/server", fake.recorded[1].path)
 	require.Equal(t, map[string]any{"artifacts": []any{map[string]any{
 		"digests":           map[string]any{"ledger-config": watchedFileSha},
