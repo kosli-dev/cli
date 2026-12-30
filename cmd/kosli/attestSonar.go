@@ -76,7 +76,7 @@ kosli attest sonar \
 	--sonar-api-token yourSonarAPIToken \
 	--sonar-working-dir yourSonarWorkingDirPath \
 	--api-token yourAPIToken \
-	--org yourOrgName \
+	--org yourOrgName
 
 # report a SonarQube Server attestation about a trail using SonarQube's metadata, waiting for up to 60 seconds for the results to be available:
 kosli attest sonar \
@@ -98,7 +98,7 @@ kosli attest sonar \
 	--sonar-project-key yourSonarProjectKey \
 	--sonar-revision yourSonarRevision \
 	--api-token yourAPIToken \
-	--org yourOrgName \
+	--org yourOrgName
 
 # report a SonarQube Server attestation about a trail using key/revision:
 kosli attest sonar \
@@ -110,7 +110,7 @@ kosli attest sonar \
 	--sonar-project-key yourSonarProjectKey \
 	--sonar-revision yourSonarRevision \
 	--api-token yourAPIToken \
-	--org yourOrgName \
+	--org yourOrgName
 
 # report a SonarQube Cloud attestation about a trail using key/revision for a scan on a non-main branch:
 kosli attest sonar \
@@ -122,7 +122,7 @@ kosli attest sonar \
 	--sonar-revision yourSonarRevision \
 	--sonar-branch yourSonarBranchName \
 	--api-token yourAPIToken \
-	--org yourOrgName \
+	--org yourOrgName
 
 # report a SonarQube Cloud attestation about a trail for a pull request scan using key/pull-request:
 kosli attest sonar \
@@ -133,7 +133,7 @@ kosli attest sonar \
 	--sonar-project-key yourSonarProjectKey \
 	--pull-request yourPullRequestID \
 	--api-token yourAPIToken \
-	--org yourOrgName \
+	--org yourOrgName
 
 # report a SonarQube Cloud attestation about a trail for a pull request scan, failing unless the analysis is of the given commit:
 kosli attest sonar \
@@ -145,7 +145,7 @@ kosli attest sonar \
 	--pull-request yourPullRequestID \
 	--sonar-revision yourSonarRevision \
 	--api-token yourAPIToken \
-	--org yourOrgName \
+	--org yourOrgName
 
 # report a SonarQube Cloud attestation about a trail with an attachment using SonarQube's metadata, waiting for up to 300 seconds for the results to be available:
 kosli attest sonar \

@@ -45,7 +45,7 @@ kosli get artifact flowName@fingerprint \
 # get the latest artifact with a given fingerprint from a flow in a specific trail
 kosli get artifact flowName@fingerprint \
 	--api-token yourAPIToken \
-	--org orgName
+	--org orgName \
 	--trail trailName
 
 # get an artifact with a given commit SHA from a flow
@@ -56,7 +56,7 @@ kosli get artifact flowName:commitSHA \
 # get a list of artifacts with a given commit SHA from a flow in a particular trail
 kosli get artifact flowName:commitSHA \
 	--api-token yourAPIToken \
-	--org orgName
+	--org orgName \
 	--trail trailName`
 
 type getArtifactOptions struct {

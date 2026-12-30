@@ -1,6 +1,7 @@
 package docgen
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -191,6 +192,48 @@ func TestHashTitledExamplesFiltersEnvVars(t *testing.T) {
 	}
 }
 
+func TestHashTitledExamplesLineContinuations(t *testing.T) {
+	tests := []struct {
+		name  string
+		lines []string
+		want  []string
+	}{
+		{
+			name:  "continuations between kept lines stay",
+			lines: []string{"# t", "kosli x \\", "	--a 1 \\", "	--b 2"},
+			want:  []string{"# t", "kosli x \\", "	--a 1 \\", "	--b 2"},
+		},
+		{
+			name:  "removed last lines leave no dangling continuation",
+			lines: []string{"# t", "kosli x \\", "	--a 1 \\", "	--api-token yourToken \\", "	--org yourOrg", ""},
+			want:  []string{"# t", "kosli x \\", "	--a 1", ""},
+		},
+		{
+			name:  "a line removed from the middle keeps the command joined",
+			lines: []string{"# t", "kosli x \\", "	--org yourOrg \\", "	--a 1"},
+			want:  []string{"# t", "kosli x \\", "	--a 1"},
+		},
+		{
+			name:  "a second command is not joined to the first",
+			lines: []string{"# t", "kosli x \\", "	--org yourOrg", "kosli y"},
+			want:  []string{"# t", "kosli x", "kosli y"},
+		},
+		{
+			name:  "whitespace after the backslash is trimmed",
+			lines: []string{"# t", "kosli x \\ ", "	--a 1	"},
+			want:  []string{"# t", "kosli x \\", "	--a 1"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := HashTitledExamples(tt.lines)[0]
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestIsSetWithEnvVar(t *testing.T) {
 	tests := []struct {
 		line string
@@ -217,7 +260,7 @@ func TestChoppedLineContinuation(t *testing.T) {
 		input string
 		want  string
 	}{
-		{"kosli attest snyk foo \\", "kosli attest snyk foo "},
+		{"kosli attest snyk foo \\", "kosli attest snyk foo"},
 		{"kosli attest snyk foo", "kosli attest snyk foo"},
 		{"kosli attest snyk foo  \t", "kosli attest snyk foo"},
 	}

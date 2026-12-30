@@ -156,7 +156,7 @@ kosli attest jira \
 	--jira-base-url https://kosli.atlassian.net \
 	--jira-username user@domain.com \
 	--jira-api-token yourJiraAPIToken \
-	--jira-issue-fields "summary,description,creator"
+	--jira-issue-fields "summary,description,creator" \
 	--api-token yourAPIToken \
 	--org yourOrgName
 

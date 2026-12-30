@@ -113,17 +113,25 @@ func RenderFlagsTables(cmd *cobra.Command) (flags, inherited string) {
 }
 
 // HashTitledExamples splits example lines into groups where each group starts
-// with a line beginning with '#'.
+// with a line beginning with '#'. Lines setting a flag that is typically
+// provided via environment variable are left out.
 func HashTitledExamples(lines []string) [][]string {
 	result := make([][]string, 0)
 	example := make([]string, 0)
 	for _, line := range lines {
+		line = strings.TrimRightFunc(line, unicode.IsSpace)
 		if strings.HasPrefix(line, "#") {
 			result = append(result, example)
 			example = make([]string, 0)
 		}
 		if !IsSetWithEnvVar(line) {
-			example = append(example, ChoppedLineContinuation(line))
+			example = append(example, line)
+			continue
+		}
+		// Leaving out the last line of a command makes the line before it the
+		// last one, and a continuation there would join whatever follows.
+		if last := len(example) - 1; last >= 0 && !strings.HasSuffix(line, "\\") {
+			example[last] = ChoppedLineContinuation(example[last])
 		}
 	}
 	result = append(result, example)
@@ -142,8 +150,8 @@ func IsSetWithEnvVar(line string) bool {
 	return false
 }
 
-// ChoppedLineContinuation trims trailing whitespace and removes trailing backslash.
+// ChoppedLineContinuation removes a trailing backslash and the whitespace around it.
 func ChoppedLineContinuation(line string) string {
 	trimmed := strings.TrimRightFunc(line, unicode.IsSpace)
-	return strings.TrimSuffix(trimmed, "\\")
+	return strings.TrimRightFunc(strings.TrimSuffix(trimmed, "\\"), unicode.IsSpace)
 }

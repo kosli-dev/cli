@@ -34,17 +34,17 @@ to them.
 
 const createEnvironmentExample = `
 # create a Kosli environment:
-kosli create environment yourEnvironmentName
+kosli create environment yourEnvironmentName \
 	--type K8S \
 	--description "my new env" \
 	--api-token yourAPIToken \
 	--org yourOrgName 
 
 # create a Kosli logical environment:
-kosli create environment yourLogicalEnvironmentName
+kosli create environment yourLogicalEnvironmentName \
 	--type logical \
-	--included-environments realEnv1,realEnv2,realEnv3
-	--description "my full prod" \	
+	--included-environments realEnv1,realEnv2,realEnv3 \
+	--description "my full prod" \
 	--api-token yourAPIToken \
 	--org yourOrgName 
 

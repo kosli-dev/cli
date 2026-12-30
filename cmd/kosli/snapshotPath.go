@@ -50,7 +50,7 @@ kosli snapshot path yourEnvironmentName \
 kosli snapshot path yourEnvironmentName \
 	--path path/to/your/artifact/dir \
 	--name yourArtifactDisplayName \
-	--exclude **/log,unwanted.txt,path/**/output.txt
+	--exclude **/log,unwanted.txt,path/**/output.txt \
 	--api-token yourAPIToken \
 	--org yourOrgName
 

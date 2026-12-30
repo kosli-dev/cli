@@ -79,20 +79,20 @@ These examples all assume that the flags  `--api-token`, `--org`, `--host`, (and
 <AccordionGroup>
 <Accordion title="Report to a Kosli flow that a file type artifact has been created">
 ```shell
-kosli report artifact FILE.tgz 
-	--artifact-type file 
-	--build-url https://exampleci.com 
-	--commit-url https://github.com/YourOrg/YourProject/commit/yourCommitShaThatThisArtifactWasBuiltFrom 
-	--git-commit yourCommitShaThatThisArtifactWasBuiltFrom 
+kosli report artifact FILE.tgz \
+	--artifact-type file \
+	--build-url https://exampleci.com \
+	--commit-url https://github.com/YourOrg/YourProject/commit/yourCommitShaThatThisArtifactWasBuiltFrom \
+	--git-commit yourCommitShaThatThisArtifactWasBuiltFrom
 
 ```
 </Accordion>
 <Accordion title="Report to a Kosli flow that an artifact with a provided fingerprint (sha256) has been created">
 ```shell
-kosli report artifact ANOTHER_FILE.txt 
-	--build-url https://exampleci.com 
-	--commit-url https://github.com/YourOrg/YourProject/commit/yourCommitShaThatThisArtifactWasBuiltFrom 
-	--git-commit yourCommitShaThatThisArtifactWasBuiltFrom 
+kosli report artifact ANOTHER_FILE.txt \
+	--build-url https://exampleci.com \
+	--commit-url https://github.com/YourOrg/YourProject/commit/yourCommitShaThatThisArtifactWasBuiltFrom \
+	--git-commit yourCommitShaThatThisArtifactWasBuiltFrom \
 	--fingerprint yourArtifactFingerprint
 ```
 </Accordion>

@@ -42,7 +42,7 @@ kosli list artifacts \
 
 # list the last 30 artifacts for a flow (in JSON):
 kosli list artifacts \
-	--flow yourFlowName \	
+	--flow yourFlowName \
 	--page-limit 30 \
 	--api-token yourAPIToken \
 	--org yourOrgName \

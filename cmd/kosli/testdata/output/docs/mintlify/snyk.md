@@ -84,54 +84,54 @@ These examples all assume that the flags  `--api-token`, `--org`, `--host`, (and
 <AccordionGroup>
 <Accordion title="report a snyk attestation about a pre-built docker artifact (kosli calculates the fingerprint)">
 ```shell
-kosli attest snyk yourDockerImageName 
-	--artifact-type docker 
-	--name yourAttestationName 
-	--scan-results yourSnykSARIFScanResults 
+kosli attest snyk yourDockerImageName \
+	--artifact-type docker \
+	--name yourAttestationName \
+	--scan-results yourSnykSARIFScanResults
 
 ```
 </Accordion>
 <Accordion title="report a snyk attestation about a pre-built docker artifact (you provide the fingerprint)">
 ```shell
-kosli attest snyk 
-	--fingerprint yourDockerImageFingerprint 
-	--name yourAttestationName 
-	--scan-results yourSnykSARIFScanResults 
+kosli attest snyk \
+	--fingerprint yourDockerImageFingerprint \
+	--name yourAttestationName \
+	--scan-results yourSnykSARIFScanResults
 
 ```
 </Accordion>
 <Accordion title="report a snyk attestation about a trail">
 ```shell
-kosli attest snyk 
-	--name yourAttestationName 
-	--scan-results yourSnykSARIFScanResults 
+kosli attest snyk \
+	--name yourAttestationName \
+	--scan-results yourSnykSARIFScanResults
 
 ```
 </Accordion>
 <Accordion title="report a snyk attestation about an artifact which has not been reported yet in a trail">
 ```shell
-kosli attest snyk 
-	--name yourTemplateArtifactName.yourAttestationName 
-	--commit yourArtifactGitCommit 
-	--scan-results yourSnykSARIFScanResults 
+kosli attest snyk \
+	--name yourTemplateArtifactName.yourAttestationName \
+	--commit yourArtifactGitCommit \
+	--scan-results yourSnykSARIFScanResults
 
 ```
 </Accordion>
 <Accordion title="report a snyk attestation about a trail with an attachment">
 ```shell
-kosli attest snyk 
-	--name yourAttestationName 
-	--scan-results yourSnykSARIFScanResults 
-	--attachments yourEvidencePathName 
+kosli attest snyk \
+	--name yourAttestationName \
+	--scan-results yourSnykSARIFScanResults \
+	--attachments yourEvidencePathName
 
 ```
 </Accordion>
 <Accordion title="report a snyk attestation about a trail without uploading the snyk results file">
 ```shell
-kosli attest snyk 
-	--name yourAttestationName 
-	--scan-results yourSnykSARIFScanResults 
-	--upload-results=false 
+kosli attest snyk \
+	--name yourAttestationName \
+	--scan-results yourSnykSARIFScanResults \
+	--upload-results=false
 ```
 </Accordion>
 </AccordionGroup>
