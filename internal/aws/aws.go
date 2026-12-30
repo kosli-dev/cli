@@ -107,8 +107,8 @@ func (s *AWSStaticCreds) GetConfigOptFns() []func(*config.LoadOptions) error {
 // 3) shared AWS configuration/credentials files (see https://docs.aws.amazon.com/sdkref/latest/guide/file-format.html)
 //
 // Retry: uses adaptive mode (up to MaxAttempts attempts) with a shared in-memory token
-// bucket. Commands like "kosli snapshot lambda" fetch functions concurrently
-// (see GetLambdaPackageData), which can trigger AWS rate limits (HTTP 429).
+// bucket. Commands like "kosli snapshot ecs" scan clusters and services concurrently
+// (see GetEcsReports), which can trigger AWS rate limits (HTTP 429).
 // The shared token bucket slows down the entire batch of goroutines when
 // throttling is detected, rather than each goroutine retrying independently.
 //
