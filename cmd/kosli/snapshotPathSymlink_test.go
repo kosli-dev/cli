@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kosli-dev/cli/internal/server"
+	"github.com/rjeczalik/notify"
 	"github.com/stretchr/testify/require"
 )
 
@@ -171,4 +172,45 @@ func TestPathsWatchCountsARepointedPathOnce(t *testing.T) {
 
 	require.True(t, watch.repointed())
 	require.False(t, watch.repointed())
+}
+
+// Without cgo, macOS often gives no event for a link swapped by a rename, so
+// nothing is ever sent on this watch's events before the swap is found.
+func TestPathsWatchReloadsAPathsFileWhoseLinkIsSwappedWithoutAnEvent(t *testing.T) {
+	v1, v2, _ := releases(t)
+	link := filepath.Join(t.TempDir(), "paths.yml")
+	require.NoError(t, os.Symlink(filepath.Join(v1, "app"), link))
+	target, err := filepath.EvalSymlinks(link)
+	require.NoError(t, err)
+	reloads, reports := make(chan bool, 8), make(chan struct{}, 8)
+	watch := &pathsWatch{
+		events:   make(chan notify.EventInfo, 8),
+		specFile: target, specLink: link, specTarget: target,
+		reload: func(always bool) (bool, error) {
+			reloads <- always
+			return true, nil
+		},
+	}
+	defer watch.close()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- watch.run(ctx, func() error { reports <- struct{}{}; return nil },
+			watchTiming{debounce: 20 * time.Millisecond, repointCheck: 20 * time.Millisecond})
+	}()
+
+	replaceSymlink(t, filepath.Join(v2, "app"), link)
+
+	select {
+	case always := <-reloads:
+		require.True(t, always, "the paths file itself was not taken to have changed")
+	case <-time.After(2 * time.Second):
+		t.Error("the paths file was not loaded again")
+	}
+	// Many checks later, the one swap is still one reload and one report.
+	time.Sleep(200 * time.Millisecond)
+	cancel()
+	require.NoError(t, <-done)
+	require.Empty(t, reloads)
+	require.Len(t, reports, 1)
 }

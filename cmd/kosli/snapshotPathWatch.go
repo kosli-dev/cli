@@ -32,8 +32,9 @@ type watchTiming struct {
 	// changes keep arriving. Zero is no limit.
 	maxDelay time.Duration
 	retry    watchRetry
-	// repointCheck is how often the watched paths are looked at for a symlink
-	// that now leads somewhere else. Zero is never.
+	// repointCheck is how often the watched paths and the paths file are looked
+	// at for a symlink that now leads somewhere else. Not every platform gives
+	// an event for that. Zero is never.
 	repointCheck time.Duration
 }
 
@@ -440,9 +441,7 @@ func (w *pathsWatch) matchesMayChange(path string) bool {
 }
 
 // specFileChanged reports whether a change to path is one to the paths file:
-// to the file itself, or to a link that now leads to another file. A link's
-// new target counts once, so a target that cannot be loaded is not tried again
-// on every change near the link, only when the target itself changes.
+// to the file itself, or to a link that now leads to another file.
 func (w *pathsWatch) specFileChanged(path string) bool {
 	if w.specFile == "" {
 		return false
@@ -450,7 +449,15 @@ func (w *pathsWatch) specFileChanged(path string) bool {
 	if path == w.specFile || path == w.specTarget {
 		return true
 	}
-	if w.specLink == "" || !isUnder(filepath.Dir(w.specLink), path) {
+	return isUnder(filepath.Dir(w.specLink), path) && w.specLinkRepointed()
+}
+
+// specLinkRepointed reports whether the paths file's link leads to another
+// file than when it was last looked at. A new target counts once, so one that
+// cannot be loaded is not tried again on every look or change near the link,
+// only when the target itself changes.
+func (w *pathsWatch) specLinkRepointed() bool {
+	if w.specLink == "" {
 		return false
 	}
 	target, err := filepath.EvalSymlinks(w.specLink)
@@ -605,13 +612,17 @@ func (w *pathsWatch) run(ctx context.Context, report func() error, timing watchT
 
 			quiet.Reset(pending.wait(time.Now()))
 		case <-repointCheck:
-			if !w.repointed() {
+			specLinkRepointed, artifactRepointed := w.specLinkRepointed(), w.repointed()
+			if !specLinkRepointed && !artifactRepointed {
 				continue
 			}
-			logger.Debug("a watched path leads somewhere else than before")
+			logger.Debug("a watched path or the paths file leads somewhere else than before")
+			reloadAlways = reloadAlways || specLinkRepointed
+			reloadDue = reloadDue || specLinkRepointed
+			repointed = repointed || artifactRepointed
 			// Reported even when the new target cannot be watched, so that a
 			// path that leads nowhere is seen as a failing report.
-			repointed, reportDue = true, true
+			reportDue = true
 			quiet.Reset(pending.wait(time.Now()))
 		case <-quiet.C:
 			// select picks at random among ready cases, so the stop can be one.
