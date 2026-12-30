@@ -25,7 +25,8 @@ func requireJoinedLines(t *testing.T, text string) {
 			"whitespace after the continuation in %q", line)
 		if strings.HasSuffix(line, `\`) {
 			next = strings.TrimSpace(next)
-			require.False(t, next == "" || strings.HasPrefix(next, "```"), "nothing follows the continuation in %q", line)
+			require.False(t, next == "" || strings.HasPrefix(next, "```") || strings.HasPrefix(next, "#") || strings.HasPrefix(next, "kosli "),
+				"no argument follows the continuation in %q", line)
 		} else {
 			require.False(t, flagLine.MatchString(next), "%q needs a continuation before %q", line, next)
 		}
