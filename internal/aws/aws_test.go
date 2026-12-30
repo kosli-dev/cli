@@ -307,11 +307,12 @@ func (suite *AWSTestSuite) TestAWSClients() {
 // they are skipped
 // All cases will run in CI
 
-// TestGetLambdaPackageData is a smoke test for the real AWS integration.
+// TestGetLambdaReports is a smoke test for the real AWS integration.
 // Filtering logic and fingerprint processing are covered by fake-backed tests
-// (TestGetFilteredLambdaFuncs, TestGetLambdaPackageDataFromClient).
-// These cases prove the real SDK wiring works.
-func (suite *AWSTestSuite) TestGetLambdaPackageData() {
+// (TestGetFilteredLambdaFuncs, TestLambdaReports).
+// These cases prove the real SDK wiring works, and that a real listing holds
+// what fetching each function gives.
+func (suite *AWSTestSuite) TestGetLambdaReports() {
 	type expectedFunction struct {
 		name        string
 		fingerprint string
@@ -357,10 +358,15 @@ func (suite *AWSTestSuite) TestGetLambdaPackageData() {
 	} {
 		suite.Run(t.name, func() {
 			skipIfCredsUnset(suite.T(), t.requireEnvVars, t.creds)
-			data, err := t.creds.GetLambdaPackageData(context.Background(), t.filter, logger.NewStandardLogger())
+			reports, err := t.creds.GetLambdaReports(context.Background(), t.filter, logger.NewStandardLogger())
 			require.False(suite.T(), (err != nil) != t.wantErr,
-				"GetLambdaPackageData(context.Background()) error = %v, wantErr %v", err, t.wantErr)
+				"GetLambdaReports(context.Background()) error = %v, wantErr %v", err, t.wantErr)
 			if !t.wantErr {
+				data := reports.LambdaData
+				fetched, err := t.creds.GetLambdaPackageData(context.Background(), t.filter, logger.NewStandardLogger())
+				require.NoError(suite.T(), err)
+				require.ElementsMatch(suite.T(), fetched, data)
+				require.Len(suite.T(), reports.Workloads, len(t.expectedFunctions))
 				require.Len(suite.T(), data, len(t.expectedFunctions))
 				for _, expected := range t.expectedFunctions {
 					found := false

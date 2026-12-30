@@ -9,6 +9,8 @@ import (
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/kosli-dev/cli/internal/aws"
+	"github.com/kosli-dev/cli/internal/filters"
+	log "github.com/kosli-dev/cli/internal/logger"
 	"github.com/stretchr/testify/require"
 )
 
@@ -44,14 +46,19 @@ func (suite *SnapshotLambdaTestSuite) TestSnapshotLambdaGenericCmd() {
 }
 
 // The generic report of the functions a typed report has just recorded has the same
-// fingerprints, so the server records no second snapshot.
-func (suite *SnapshotLambdaTestSuite) TestSnapshotLambdaGenericCmdAfterTypedAddsNoSnapshot() {
-	envName := "snapshot-lambda-generic-after-typed-env"
+// fingerprints, so the server records no second snapshot. --generic never falls
+// back, so its success shows that the server takes the generic route.
+func (suite *SnapshotLambdaTestSuite) TestSnapshotLambdaCmdAfterTypedAddsNoSnapshot() {
+	envName := "snapshot-lambda-after-typed-env"
 	CreateEnv(global.Org, envName, "lambda", suite.T())
 	useFakeLambdaFunctions()
+	lambdaData, err := new(aws.AWSStaticCreds).GetLambdaPackageData(context.Background(), &filters.ResourceFilterOptions{}, log.NewLogger(io.Discard, io.Discard, false))
+	suite.Require().NoError(err)
+	sendTypedReport(suite.T(), envName, "lambda", &aws.LambdaEnvRequest{Artifacts: lambdaData})
+
 	runTestCmd(suite.T(), []cmdTestCase{
 		{
-			name:   "snapshot lambda records the functions",
+			name:   "snapshot lambda reports the same functions",
 			cmd:    fmt.Sprintf(`snapshot lambda %s %s`, envName, suite.defaultKosliArguments),
 			golden: "2 lambda functions were reported to environment " + envName + "\n",
 		},
@@ -59,6 +66,11 @@ func (suite *SnapshotLambdaTestSuite) TestSnapshotLambdaGenericCmdAfterTypedAdds
 			name:   "snapshot lambda --generic reports the same functions",
 			cmd:    fmt.Sprintf(`snapshot lambda %s --generic %s`, envName, suite.defaultKosliArguments),
 			golden: "[2] workloads were reported to environment " + envName + "\n",
+		},
+		{
+			name:       "the typed report's snapshot holds both functions",
+			cmd:        fmt.Sprintf(`get snapshot %s#1 --output json %s`, envName, suite.defaultKosliArguments),
+			goldenJson: []jsonCheck{{"artifacts", "length:2"}},
 		},
 		{
 			wantError: true,

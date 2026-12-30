@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/kosli-dev/cli/internal/aws"
+	"github.com/kosli-dev/cli/internal/envreport"
 	"github.com/kosli-dev/cli/internal/filters"
 	"github.com/spf13/cobra"
 )
@@ -134,12 +135,15 @@ func (o *snapshotLambdaOptions) run(ctx context.Context, args []string) error {
 		return o.runGeneric(ctx, args)
 	}
 	envName := args[0]
-	return newSnapshotReporter().report(ctx, envName, "lambda", func() (any, string, error) {
-		lambdaData, err := o.awsStaticCreds.GetLambdaPackageData(ctx, o.filter, logger)
+	return newSnapshotReporter().reportGenericOrTyped(ctx, envName, "lambda", func() (snapshotReports, error) {
+		reports, err := o.awsStaticCreds.GetLambdaReports(ctx, o.filter, logger)
 		if err != nil {
-			return nil, "", err
+			return snapshotReports{}, err
 		}
-		reported := fmt.Sprintf("%d lambda functions were reported to environment %s", len(lambdaData), envName)
-		return &aws.LambdaEnvRequest{Artifacts: lambdaData}, reported, nil
+		return snapshotReports{
+			generic:  envreport.FullReport(reports.Workloads),
+			typed:    &aws.LambdaEnvRequest{Artifacts: reports.LambdaData},
+			reported: fmt.Sprintf("%d lambda functions were reported to environment %s", len(reports.LambdaData), envName),
+		}, nil
 	})
 }

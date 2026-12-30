@@ -221,7 +221,7 @@ func defaultNewLambdaClient(ctx context.Context, creds *AWSStaticCreds) (LambdaA
 	return creds.NewLambdaClient(ctx)
 }
 
-// NewLambdaClientFunc is the factory used by GetLambdaPackageData to create a
+// NewLambdaClientFunc is the factory used by GetLambdaReports to create a
 // LambdaAPI client. Tests can replace this to inject a FakeLambdaClient.
 var NewLambdaClientFunc = defaultNewLambdaClient
 
@@ -293,7 +293,10 @@ func getFilteredLambdaFuncs(ctx context.Context, client LambdaAPI, nextMarker *s
 	return allFunctions, listed, nil
 }
 
-// GetLambdaPackageData returns a digest and metadata of a Lambda function package
+// GetLambdaPackageData returns a digest and metadata of a Lambda function package.
+// No command calls it: snapshot lambda calls GetLambdaReports, whose typed report
+// the tests hold to getLambdaPackageDataFromClient, which this calls. Delete both
+// once GetLambdaReports is released and proven in production.
 func (staticCreds *AWSStaticCreds) GetLambdaPackageData(ctx context.Context, filter *filters.ResourceFilterOptions, logger *logger.Logger) ([]*LambdaData, error) {
 	client, err := NewLambdaClientFunc(ctx, staticCreds)
 	if err != nil {
