@@ -99,6 +99,7 @@ jobs:
 
   init-kosli:
     needs: [pre-build]
+    if: ${{ needs.pre-build.outputs.report_to_kosli != 'none' }}
     uses: ./.github/workflows/init_kosli.yml
     with:
       FLOW_NAME: cli
@@ -113,6 +114,11 @@ jobs:
 
   test:
     needs: [pre-build, init-kosli]
+    # A run that reports to Kosli needs the trail init-kosli begins. In any other
+    # run init-kosli is skipped, and without !cancelled() this would be too.
+    if: >-
+      ${{ !cancelled() && needs.pre-build.result == 'success' &&
+      (needs.init-kosli.result == 'success' || needs.pre-build.outputs.report_to_kosli == 'none') }}
     uses: ./.github/workflows/test.yml
     with:
       AWS_ACCOUNT_ID: 772819027869
@@ -157,8 +163,12 @@ jobs:
       registry_cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'read-write' || 'read' }}
 
   docker:
-    needs: [pre-build, test, init-kosli, docker-build]
-    if: ${{ needs.pre-build.outputs.run_tests == 'true' }}
+    needs: [pre-build, test, docker-build]
+    # !cancelled() keeps a skipped init-kosli, which test needs, from skipping
+    # this, so what has to have succeeded is named.
+    if: >-
+      ${{ !cancelled() && needs.pre-build.outputs.run_tests == 'true' &&
+      needs.test.result == 'success' && needs.docker-build.result == 'success' }}
     uses: ./.github/workflows/docker.yml
     with:
       tag: ${{ needs.pre-build.outputs.tag }}
