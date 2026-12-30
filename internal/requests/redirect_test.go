@@ -178,6 +178,7 @@ func TestCheckCredentialRedirect(t *testing.T) {
 		{name: "https on another port", from: "http://jira.example/a", to: "https://jira.example:8443/a", refused: true},
 		{name: "https from a port of its own", from: "http://jira.example:8080/a", to: "https://jira.example/a", refused: true},
 		{name: "plain http on the same host", from: "https://jira.example/a", to: "http://jira.example/a", refused: true},
+		{name: "plain http on another host", from: "https://jira.example/a", to: "http://elsewhere.example/a", refused: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			first, err := http.NewRequest(http.MethodGet, tt.from, nil)
@@ -193,7 +194,12 @@ func TestCheckCredentialRedirect(t *testing.T) {
 			}
 			var elsewhere *CrossOriginRedirectError
 			require.ErrorAs(t, err, &elsewhere)
-			require.ErrorContains(t, err, "If "+elsewhere.To+" is the right address, set the base URL to it")
+			hint := "If " + elsewhere.To + " is the right address, set the base URL to it"
+			if first.URL.Scheme == "https" && next.URL.Scheme == "http" {
+				require.NotContains(t, err.Error(), hint)
+			} else {
+				require.ErrorContains(t, err, hint)
+			}
 		})
 	}
 }

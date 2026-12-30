@@ -115,7 +115,9 @@ func CheckCredentialRedirect(req *http.Request, via []*http.Request) error {
 		return checkRedirectCount(via)
 	}
 	err := CheckSameOriginRedirect(req, via)
-	if IsCrossOriginRedirectError(err) {
+	// Setting the base URL to plain http would send the credentials in clear text.
+	downgrade := via[0].URL.Scheme == "https" && req.URL.Scheme == "http"
+	if IsCrossOriginRedirectError(err) && !downgrade {
 		return fmt.Errorf("%w. If %s is the right address, set the base URL to it", err, schemeAndHost(req.URL))
 	}
 	return err
