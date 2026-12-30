@@ -7,7 +7,7 @@ import (
 )
 
 // S3Workloads re-shapes the typed S3 report into workloads, one per bucket,
-// so the --generic path sends what the same bucket scan found.
+// so a generic report sends what the same bucket scan found.
 func S3Workloads(data []*S3Data) []envreport.Workload {
 	workloads := []envreport.Workload{}
 	for _, scanned := range data {
