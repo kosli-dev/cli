@@ -13,12 +13,11 @@ func leadsOutside(path, boundary string) string {
 	return "policy path " + path + " leads outside " + boundary + " through a link, so it is not read: give the path it leads to"
 }
 
-// workingDir resolves links: macOS reaches t.TempDir through one.
-func workingDir(t *testing.T) string {
+// physicalTempDir has no link on the way to it, on any system: macOS reaches
+// t.TempDir through one, and the errors name a directory by its physical path.
+func physicalTempDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.Getwd()
-	require.NoError(t, err)
-	dir, err = filepath.EvalSymlinks(dir)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	return dir
 }
@@ -26,7 +25,7 @@ func workingDir(t *testing.T) string {
 // untrustedCheckout builds a directory with links leading out of it, and runs
 // the test from it.
 func (suite *EvaluatePolicyCommandTestSuite) untrustedCheckout() string {
-	base := suite.T().TempDir()
+	base := physicalTempDir(suite.T())
 	writeFile(suite.T(), filepath.Join(base, "outside", "secret.txt"), "TOKEN=outside-secret\n")
 	checkout := filepath.Join(base, "checkout")
 	writeFile(suite.T(), filepath.Join(checkout, "real", "policy.rego"), "package policy\n")
@@ -40,7 +39,6 @@ func (suite *EvaluatePolicyCommandTestSuite) untrustedCheckout() string {
 
 func (suite *EvaluatePolicyCommandTestSuite) TestAPathLeadingOutOfTheWorkingDirectoryIsRefused() {
 	checkout := suite.untrustedCheckout()
-	boundary := workingDir(suite.T())
 
 	for _, tc := range []struct{ name, path string }{
 		{"a link to a file", "policy.rego"},
@@ -54,7 +52,7 @@ func (suite *EvaluatePolicyCommandTestSuite) TestAPathLeadingOutOfTheWorkingDire
 
 			_, _, _, _, err := executeCommandC(suite.policyCmd(server.URL, tc.path))
 
-			require.EqualError(suite.T(), err, leadsOutside(tc.path, boundary))
+			require.EqualError(suite.T(), err, leadsOutside(tc.path, checkout))
 			require.Empty(suite.T(), fake.created)
 		})
 	}
@@ -87,7 +85,7 @@ func (suite *EvaluatePolicyCommandTestSuite) TestAPathLinkedWithinTheWorkingDire
 // gitCheckout builds a repository with links leading out of it. The test
 // runs from elsewhere.
 func (suite *EvaluatePolicyCommandTestSuite) gitCheckout() string {
-	base := suite.T().TempDir()
+	base := physicalTempDir(suite.T())
 	writeFile(suite.T(), filepath.Join(base, "outside", "secret.txt"), "TOKEN=outside-secret\n")
 	writeFile(suite.T(), filepath.Join(base, "outside", ".git", "HEAD"), "ref: refs/heads/main\n")
 	checkout := filepath.Join(base, "checkout")
@@ -323,18 +321,18 @@ func (suite *EvaluatePolicyCommandTestSuite) TestTheHelpSaysWhatToGiveInPlaceOfA
 
 // A parse error prints the failing line, so a link's target must not be read.
 func (suite *EvaluatePolicyCommandTestSuite) TestLocalEvaluationRefusesAPolicyLeadingOutOfTheWorkingDirectory() {
-	suite.untrustedCheckout()
+	checkout := suite.untrustedCheckout()
 	input := filepath.Join(suite.T().TempDir(), "input.json")
 	writeFile(suite.T(), input, "{}")
 
 	_, output, _, _, err := executeCommandC("evaluate input --input-file " + input + " --policy policy.rego")
 
-	require.EqualError(suite.T(), err, leadsOutside("policy.rego", workingDir(suite.T())))
+	require.EqualError(suite.T(), err, leadsOutside("policy.rego", checkout))
 	require.NotContains(suite.T(), output, "outside-secret")
 }
 
 func (suite *PublishRegoPolicyCommandTestSuite) TestAPathLeadingOutOfTheWorkingDirectoryIsRefused() {
-	base := suite.T().TempDir()
+	base := physicalTempDir(suite.T())
 	writeFile(suite.T(), filepath.Join(base, "outside", "secret.txt"), "TOKEN=outside-secret\n")
 	checkout := filepath.Join(base, "checkout")
 	require.NoError(suite.T(), os.MkdirAll(checkout, 0755))
@@ -344,6 +342,6 @@ func (suite *PublishRegoPolicyCommandTestSuite) TestAPathLeadingOutOfTheWorkingD
 
 	_, _, _, _, err := executeCommandC(suite.publishCmd(server.URL, "pr-approved --path policies --input-schema trails"))
 
-	require.EqualError(suite.T(), err, leadsOutside("policies", workingDir(suite.T())))
+	require.EqualError(suite.T(), err, leadsOutside("policies", checkout))
 	require.Empty(suite.T(), fake.published)
 }

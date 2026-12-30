@@ -55,6 +55,10 @@ To run all the tests"
 To run only the tests in a single test suite, eg TestAttestJunitCommandTestSuite
 `make test_integration_single TARGET=TestAttestJunitCommandTestSuite`
 
+CI splits the tests into shards, one job for each, and its `Test` job then checks that every test
+ran. When `Test` fails, the failed test's output is in the log of its `Test shard` job. New tests
+are put in a shard automatically.
+
 ## Releasing
 
 See the [release guide](/release-guide.md) for details on CI/CD pipelines and the release process.
