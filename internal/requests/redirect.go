@@ -114,7 +114,11 @@ func CheckCredentialRedirect(req *http.Request, via []*http.Request) error {
 	if isHTTPSUpgrade(via[0].URL, req.URL) {
 		return checkRedirectCount(via)
 	}
-	return CheckSameOriginRedirect(req, via)
+	err := CheckSameOriginRedirect(req, via)
+	if IsCrossOriginRedirectError(err) {
+		return fmt.Errorf("%w. If %s is the right address, set the base URL to it", err, schemeAndHost(req.URL))
+	}
+	return err
 }
 
 // isHTTPSUpgrade reports whether to is the host of from, moved from http to

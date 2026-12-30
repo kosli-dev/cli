@@ -193,6 +193,7 @@ func TestCheckCredentialRedirect(t *testing.T) {
 			}
 			var elsewhere *CrossOriginRedirectError
 			require.ErrorAs(t, err, &elsewhere)
+			require.ErrorContains(t, err, "If "+elsewhere.To+" is the right address, set the base URL to it")
 		})
 	}
 }

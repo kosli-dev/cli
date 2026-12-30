@@ -40,11 +40,12 @@ func (c *GitlabConfig) NewGitlabClientFromToken() (*gitlab.Client, error) {
 	return client, nil
 }
 
-// checkRetry declines to retry a refused redirect or an unknown host, which
-// fail the same way every time.
+// checkRetry declines to retry a refused redirect, an unknown host or an
+// https URL answered in http, which fail the same way every time.
 func checkRetry(ctx context.Context, resp *http.Response, err error) (bool, error) {
 	var dnsErr *net.DNSError
-	if requests.IsCrossOriginRedirectError(err) || (errors.As(err, &dnsErr) && dnsErr.IsNotFound) {
+	if requests.IsCrossOriginRedirectError(err) || errors.Is(err, http.ErrSchemeMismatch) ||
+		(errors.As(err, &dnsErr) && dnsErr.IsNotFound) {
 		return false, err
 	}
 	return retryablehttp.DefaultRetryPolicy(ctx, resp, err)

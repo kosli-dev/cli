@@ -49,13 +49,14 @@ func TestGitlabRetriesOnlyWhatMayPass(t *testing.T) {
 		err    error
 		retry  bool
 	}{
-		"a refused redirect":  {status: http.StatusFound, err: &requests.CrossOriginRedirectError{}},
-		"an unknown host":     {err: &net.DNSError{IsNotFound: true}},
-		"a DNS server error":  {err: &net.DNSError{IsTemporary: true}, retry: true},
-		"a refused dial":      {err: &net.OpError{Op: "dial", Err: errors.New("connection refused")}, retry: true},
-		"a rate limit":        {status: http.StatusTooManyRequests, retry: true},
-		"a server error":      {status: http.StatusBadGateway, retry: true},
-		"a request not found": {status: http.StatusNotFound},
+		"a refused redirect":   {status: http.StatusFound, err: &requests.CrossOriginRedirectError{}},
+		"an unknown host":      {err: &net.DNSError{IsNotFound: true}},
+		"http on an https URL": {err: http.ErrSchemeMismatch},
+		"a DNS server error":   {err: &net.DNSError{IsTemporary: true}, retry: true},
+		"a refused dial":       {err: &net.OpError{Op: "dial", Err: errors.New("connection refused")}, retry: true},
+		"a rate limit":         {status: http.StatusTooManyRequests, retry: true},
+		"a server error":       {status: http.StatusBadGateway, retry: true},
+		"a request not found":  {status: http.StatusNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var resp *http.Response
