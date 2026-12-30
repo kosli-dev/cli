@@ -48,6 +48,12 @@ services:
       SECRET_KEY: cli-integration-tests-only-not-a-secret
       # A throwaway RSA JWK set that bin/reset-or-start-server.sh generates.
       OAUTH_SIGNING_KEY: ${OAUTH_SIGNING_KEY:-}
+      # Dummies: the server refuses to start when one of these is not set.
+      DESCOPE_MANAGEMENT_KEY: not-a-key
+      DESCOPE_PROJECT_ID: not-a-project
+      DESCOPE_WEBHOOK_SECRET_KEY: cli-integration-tests-only-not-a-secret
+      UI_TO_API_AUTH_SECRET_KEY: cli-integration-tests-only-not-a-secret
+      USER_INVITATION_SECRET_KEY: cli-integration-tests-only-not-a-secret
       EVIDENCE_BUCKET_ENDPOINT_URL: http://minio:9000
       EVIDENCE_BUCKET_NAME: cli-tests-evidence
       LANDING_BUCKET_ENDPOINT_URL: http://minio:9000
