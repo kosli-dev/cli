@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"testing"
@@ -102,6 +103,30 @@ func TestSnapshotReporterEnsuresTheEnvironmentBeforeCollectingBothReports(t *tes
 	require.NoError(t, err)
 	require.Equal(t, []string{"prod/ECS"}, ensuredWhenCollecting)
 	require.Equal(t, []string{"prod/ECS"}, ensured.calls)
+}
+
+// runAWSSnapshot runs kosli snapshot, with the args that follow it, against a
+// Kosli at host, and returns what it printed.
+func runAWSSnapshot(t *testing.T, host string, snapshotArgs ...string) (string, error) {
+	t.Helper()
+	args := append([]string{"snapshot"}, snapshotArgs...)
+	args = append(args, "--host", host, "--org", "acme", "--api-token", "secret",
+		"--aws-key-id", "key", "--aws-secret-key", "secret", "--aws-region", "eu-west-1")
+	var out bytes.Buffer
+	cmd, err := newRootCmd(&out, &out, args)
+	require.NoError(t, err)
+	cmd.SetArgs(args)
+	err = cmd.ExecuteContext(context.Background())
+	return out.String(), err
+}
+
+// sendTypedReport sends payload to envName by the typed route alone, at the
+// Kosli that global names.
+func sendTypedReport(t *testing.T, envName, envType string, payload any) {
+	t.Helper()
+	reporter, _, _ := newTestSnapshotReporter(t, global.Host, false)
+	reporter.org, reporter.token = global.Org, global.ApiToken
+	require.NoError(t, reporter.report(context.Background(), envName, envType, collected(payload, "")))
 }
 
 // billingReports is one collection's generic and typed reports.

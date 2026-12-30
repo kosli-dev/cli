@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/kosli-dev/cli/internal/aws"
+	"github.com/kosli-dev/cli/internal/envreport"
 	"github.com/spf13/cobra"
 )
 
@@ -186,13 +187,16 @@ func (o *snapshotS3Options) run(ctx context.Context, args []string) error {
 		return o.runGeneric(ctx, args)
 	}
 	envName := args[0]
-	return newSnapshotReporter().report(ctx, envName, "S3", func() (any, string, error) {
+	return newSnapshotReporter().reportGenericOrTyped(ctx, envName, "S3", func() (snapshotReports, error) {
 		s3Data, err := o.harvest(ctx)
 		if err != nil {
-			return nil, "", err
+			return snapshotReports{}, err
 		}
-		reported := fmt.Sprintf("bucket %s was reported to environment %s", o.bucket, envName)
-		return &aws.S3EnvRequest{Artifacts: s3Data}, reported, nil
+		return snapshotReports{
+			generic:  envreport.FullReport(aws.S3Workloads(s3Data)),
+			typed:    &aws.S3EnvRequest{Artifacts: s3Data},
+			reported: fmt.Sprintf("bucket %s was reported to environment %s", o.bucket, envName),
+		}, nil
 	})
 }
 

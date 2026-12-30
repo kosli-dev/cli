@@ -17,9 +17,7 @@ func reportTypedPaths(t *testing.T, envName string, spec *server.PathsSpec) {
 	t.Helper()
 	artifacts, err := server.CreatePathsArtifactsData(spec, logger)
 	require.NoError(t, err)
-	reporter, _, _ := newTestSnapshotReporter(t, global.Host, false)
-	reporter.org, reporter.token = global.Org, global.ApiToken
-	require.NoError(t, reporter.report(context.Background(), envName, "server", collected(&server.ServerEnvRequest{Artifacts: artifacts}, "")))
+	sendTypedReport(t, envName, "server", &server.ServerEnvRequest{Artifacts: artifacts})
 }
 
 // An absolute path is reported in full without the current directory.

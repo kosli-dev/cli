@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -28,7 +27,7 @@ func TestSnapshotECSSendsTheTypedReportWhenTheGenericRouteIsForbidden(t *testing
 	server, fake := newFakeSnapshotServer(t)
 	fake.statusByPath = map[string]int{"/api/v2/environments/acme/prod/report": http.StatusForbidden}
 
-	out, err := runSnapshotECS(t, server.URL)
+	out, err := runAWSSnapshot(t, server.URL, "ecs", "prod")
 
 	require.NoError(t, err)
 	require.Equal(t, "all ECS clusters in the AWS account will be scanned\n"+
@@ -52,7 +51,7 @@ func TestSnapshotECSGenericDoesNotFallBackWhenForbidden(t *testing.T) {
 	server, fake := newFakeSnapshotServer(t)
 	fake.statusByPath = map[string]int{"/api/v2/environments/acme/prod/report": http.StatusForbidden}
 
-	_, err := runSnapshotECS(t, server.URL, "--generic")
+	_, err := runAWSSnapshot(t, server.URL, "ecs", "prod", "--generic")
 
 	require.ErrorContains(t, err, "HTTP 403 Forbidden")
 	require.Len(t, fake.recorded, 1)
@@ -69,9 +68,7 @@ func (suite *SnapshotECSTestSuite) TestSnapshotECSCmdAfterTypedAddsNoSnapshot() 
 	everything := &filters.ResourceFilterOptions{}
 	reports, err := new(aws.AWSStaticCreds).GetEcsReports(context.Background(), everything, everything, log.NewLogger(io.Discard, io.Discard, false))
 	suite.Require().NoError(err)
-	reporter, _, _ := newTestSnapshotReporter(suite.T(), global.Host, false)
-	reporter.org, reporter.token = global.Org, global.ApiToken
-	suite.Require().NoError(reporter.report(context.Background(), envName, "ECS", collected(&aws.EcsEnvRequest{Artifacts: reports.TasksData}, "")))
+	sendTypedReport(suite.T(), envName, "ECS", &aws.EcsEnvRequest{Artifacts: reports.TasksData})
 
 	scanned := "all ECS clusters in the AWS account will be scanned\nall ECS services in cluster [prod] will be scanned\n"
 	runTestCmd(suite.T(), []cmdTestCase{
@@ -98,20 +95,6 @@ func (suite *SnapshotECSTestSuite) TestSnapshotECSCmdAfterTypedAddsNoSnapshot() 
 				envName + "#2'. len(snapshots) == 1. Indexes are 1-based\n",
 		},
 	})
-}
-
-// runSnapshotECS runs kosli snapshot ecs for the prod environment of a Kosli
-// at host, and returns what it printed.
-func runSnapshotECS(t *testing.T, host string, flags ...string) (string, error) {
-	t.Helper()
-	args := append([]string{"snapshot", "ecs", "prod", "--host", host, "--org", "acme", "--api-token", "secret",
-		"--aws-key-id", "key", "--aws-secret-key", "secret", "--aws-region", "eu-west-1"}, flags...)
-	var out bytes.Buffer
-	cmd, err := newRootCmd(&out, &out, args)
-	require.NoError(t, err)
-	cmd.SetArgs(args)
-	err = cmd.ExecuteContext(context.Background())
-	return out.String(), err
 }
 
 // useFakeECSBillingService makes ECS clients created during the test find one
