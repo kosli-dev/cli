@@ -51,3 +51,10 @@ func TestExamplesHaveValidLineContinuations(t *testing.T) {
 	}
 	walk(root)
 }
+
+// The generator leaves out "--trail " lines, which would hide the flag these examples are about.
+func TestGetArtifactTrailExamplesShowTheTrailFlag(t *testing.T) {
+	cmd := newGetArtifactCmd(io.Discard)
+	rendered := docgen.MintlifyFormatter{}.ExampleUseCases("kosli get artifact", cmd.Example)
+	require.Equal(t, 2, strings.Count(rendered, "--trail=trailName"))
+}

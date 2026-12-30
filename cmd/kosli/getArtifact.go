@@ -46,7 +46,7 @@ kosli get artifact flowName@fingerprint \
 kosli get artifact flowName@fingerprint \
 	--api-token yourAPIToken \
 	--org orgName \
-	--trail trailName
+	--trail=trailName
 
 # get an artifact with a given commit SHA from a flow
 kosli get artifact flowName:commitSHA \
@@ -57,7 +57,7 @@ kosli get artifact flowName:commitSHA \
 kosli get artifact flowName:commitSHA \
 	--api-token yourAPIToken \
 	--org orgName \
-	--trail trailName`
+	--trail=trailName`
 
 type getArtifactOptions struct {
 	output string
