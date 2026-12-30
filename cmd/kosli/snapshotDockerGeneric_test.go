@@ -12,6 +12,8 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/kosli-dev/cli/internal/digest"
+	"github.com/kosli-dev/cli/internal/envreport"
+	"github.com/kosli-dev/cli/internal/server"
 	"github.com/moby/moby/api/types/container"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,37 +25,28 @@ const (
 	schedulerSha = "34b8788644712298469df102da499cf66b2f576e2801b992b5dcfc4c3b0a7ac9"
 )
 
-func TestSnapshotDockerHasAHiddenGenericFlag(t *testing.T) {
-	previous := global
-	global = &GlobalOpts{}
-	t.Cleanup(func() { global = previous })
-	cmd := newSnapshotDockerCmd(io.Discard)
-
-	flag := cmd.Flags().Lookup("generic")
-
-	require.NotNil(t, flag)
-	require.True(t, flag.Hidden)
-	require.Equal(t, "false", flag.DefValue)
-}
-
 // The generic report of the container a typed report has just recorded has the same
-// fingerprint, so the server records no second snapshot. The fake daemon keeps other
-// tests' containers, which come and go, from changing the host between the two.
-func (suite *SnapshotDockerTestSuite) TestSnapshotDockerGenericCmdAfterTypedAddsNoSnapshot() {
-	envName := "snapshot-docker-generic-after-typed-env"
+// fingerprint, so the server records no second snapshot. sendGenericReport never falls
+// back, so its success shows that the server takes the generic route. The fake daemon
+// keeps other tests' containers, which come and go, from changing the host in between.
+func (suite *SnapshotDockerTestSuite) TestSnapshotDockerCmdAfterTypedAddsNoSnapshot() {
+	envName := "snapshot-docker-after-typed-env"
 	CreateEnv(global.Org, envName, "docker", suite.T())
 	useFakeDockerDaemon(suite.T())
+	containers := suite.runningContainers()
+	sendTypedReport(suite.T(), envName, "docker", &server.ServerEnvRequest{Artifacts: dockerArtifacts(containers)})
+	sendGenericReport(suite.T(), envName, "docker", envreport.FullReport(dockerWorkloads(containers)))
 
 	tests := []cmdTestCase{
 		{
-			name:   "snapshot docker records the container",
+			name:   "snapshot docker reports the same container",
 			cmd:    fmt.Sprintf(`snapshot docker %s %s`, envName, suite.defaultKosliArguments),
 			golden: "[1] containers were reported to environment " + envName + "\n",
 		},
 		{
-			name:   "snapshot docker --generic reports the same container",
-			cmd:    fmt.Sprintf(`snapshot docker %s %s --generic`, envName, suite.defaultKosliArguments),
-			golden: "[1] workloads were reported to environment " + envName + "\n",
+			name:       "the typed report's snapshot holds the container",
+			cmd:        fmt.Sprintf(`get snapshot %s#1 --output json %s`, envName, suite.defaultKosliArguments),
+			goldenJson: []jsonCheck{{"artifacts", "length:1"}},
 		},
 		{
 			wantError: true,
@@ -95,8 +88,16 @@ func useFakeDockerDaemon(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "tcp://"+daemon.Listener.Addr().String())
 }
 
+// schedulerArtifact is the typed artifact of a container of the scheduler's image.
+func schedulerArtifact(created int64) *server.ServerData {
+	return &server.ServerData{
+		Digests:           map[string]string{"acme/scheduler:0.9.2": schedulerSha},
+		CreationTimestamp: created,
+	}
+}
+
 func TestFingerprintContainers(t *testing.T) {
-	t.Run("keeps each container the typed report keeps, whole, with its image's sha", func(t *testing.T) {
+	t.Run("keeps each container the typed report keeps, whole, with its typed artifact", func(t *testing.T) {
 		scheduler := container.Summary{ID: schedulerID, Names: []string{"/scheduler"}, Image: "acme/scheduler:0.9.2", Created: 1764000000}
 		builtLocally := container.Summary{ID: "5c1f", Names: []string{"/ledger-dev"}, Image: "ledger:dev", Created: 1764000010}
 		imageRemoved := container.Summary{ID: "9e2a", Names: []string{"/reports"}, Image: "acme/reports:1.4.0", Created: 1764000020}
@@ -116,8 +117,8 @@ func TestFingerprintContainers(t *testing.T) {
 
 		require.NoError(t, err)
 		require.Equal(t, []fingerprintedContainer{
-			{summary: scheduler, sha: schedulerSha},
-			{summary: standby, sha: schedulerSha},
+			{summary: scheduler, artifact: schedulerArtifact(1764000000)},
+			{summary: standby, artifact: schedulerArtifact(1764000060)},
 		}, actual)
 	})
 
@@ -143,7 +144,7 @@ func TestDockerWorkloads(t *testing.T) {
 				Image:   "acme/scheduler:0.9.2",
 				Created: 1764000000,
 			},
-			sha: schedulerSha,
+			artifact: schedulerArtifact(1764000000),
 		}}
 
 		actual, err := json.Marshal(dockerWorkloads(containers))
@@ -163,8 +164,8 @@ func TestDockerWorkloads(t *testing.T) {
 
 	t.Run("two containers of one image are two workloads with their own ids", func(t *testing.T) {
 		containers := []fingerprintedContainer{
-			{summary: container.Summary{ID: schedulerID, Names: []string{"/scheduler"}, Image: "acme/scheduler:0.9.2", Created: 1764000000}, sha: schedulerSha},
-			{summary: container.Summary{ID: standbyID, Names: []string{"/scheduler-standby"}, Image: "acme/scheduler:0.9.2", Created: 1764000060}, sha: schedulerSha},
+			{summary: container.Summary{ID: schedulerID, Names: []string{"/scheduler"}, Image: "acme/scheduler:0.9.2", Created: 1764000000}, artifact: schedulerArtifact(1764000000)},
+			{summary: container.Summary{ID: standbyID, Names: []string{"/scheduler-standby"}, Image: "acme/scheduler:0.9.2", Created: 1764000060}, artifact: schedulerArtifact(1764000060)},
 		}
 
 		workloads := dockerWorkloads(containers)
@@ -176,10 +177,13 @@ func TestDockerWorkloads(t *testing.T) {
 		require.Equal(t, []string{schedulerID, standbyID}, ids)
 	})
 
-	t.Run("a host running nothing has an empty list of workloads", func(t *testing.T) {
-		actual, err := json.Marshal(dockerWorkloads([]fingerprintedContainer{}))
-
+	t.Run("a host running nothing has an empty list in both reports", func(t *testing.T) {
+		workloads, err := json.Marshal(dockerWorkloads([]fingerprintedContainer{}))
 		require.NoError(t, err)
-		require.Equal(t, "[]", string(actual))
+		artifacts, err := json.Marshal(dockerArtifacts([]fingerprintedContainer{}))
+		require.NoError(t, err)
+
+		require.Equal(t, "[]", string(workloads))
+		require.Equal(t, "[]", string(artifacts))
 	})
 }

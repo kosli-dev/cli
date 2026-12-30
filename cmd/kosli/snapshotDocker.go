@@ -9,6 +9,7 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/kosli-dev/cli/internal/digest"
+	"github.com/kosli-dev/cli/internal/envreport"
 	log "github.com/kosli-dev/cli/internal/logger"
 	"github.com/kosli-dev/cli/internal/server"
 	"github.com/moby/moby/api/types/container"
@@ -36,12 +37,7 @@ kosli snapshot docker yourEnvironmentName \
 	--api-token yourAPIToken \
 	--org yourOrgName`
 
-type snapshotDockerOptions struct {
-	generic bool
-}
-
 func newSnapshotDockerCmd(out io.Writer) *cobra.Command {
-	o := new(snapshotDockerOptions)
 	cmd := &cobra.Command{
 		Use:     "docker ENVIRONMENT-NAME",
 		Short:   snapshotDockerShortDesc,
@@ -57,41 +53,42 @@ func newSnapshotDockerCmd(out io.Writer) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.run(cmd.Context(), args)
+			return snapshotDocker(cmd.Context(), args[0])
 		},
 	}
-	addGenericFlag(cmd, &o.generic)
 	addDryRunFlag(cmd)
 	return cmd
 }
 
-func (o *snapshotDockerOptions) run(ctx context.Context, args []string) error {
-	if o.generic {
-		return o.runGeneric(ctx, args)
-	}
-	envName := args[0]
-	return newSnapshotReporter().report(ctx, envName, "docker", func() (any, string, error) {
-		artifacts, err := CreateDockerArtifactsData(ctx)
+// snapshotDocker reports the host's running containers to envName, leaving out
+// those whose image has no digest to report.
+func snapshotDocker(ctx context.Context, envName string) error {
+	return newSnapshotReporter().reportGenericOrTyped(ctx, envName, "docker", func() (snapshotReports, error) {
+		containers, err := runningDockerContainers(ctx)
 		if err != nil {
-			return nil, "", err
+			return snapshotReports{}, err
 		}
-		reported := fmt.Sprintf("[%d] containers were reported to environment %s", len(artifacts), envName)
-		return &server.ServerEnvRequest{Artifacts: artifacts}, reported, nil
+		return snapshotReports{
+			generic:  envreport.FullReport(dockerWorkloads(containers)),
+			typed:    &server.ServerEnvRequest{Artifacts: dockerArtifacts(containers)},
+			reported: fmt.Sprintf("[%d] containers were reported to environment %s", len(containers), envName),
+		}, nil
 	})
 }
 
-func CreateDockerArtifactsData(ctx context.Context) ([]*server.ServerData, error) {
+// runningDockerContainers asks the docker host for its containers once, for both reports.
+func runningDockerContainers(ctx context.Context) ([]fingerprintedContainer, error) {
 	cli, err := client.New(client.FromEnv)
 	if err != nil {
-		return []*server.ServerData{}, err
+		return nil, err
 	}
 
-	containers, err := cli.ContainerList(ctx, client.ContainerListOptions{})
+	running, err := cli.ContainerList(ctx, client.ContainerListOptions{})
 	if err != nil {
-		return []*server.ServerData{}, err
+		return nil, err
 	}
 
-	return dockerArtifactsFromContainers(containers.Items, dockerImageDigest(ctx), logger)
+	return fingerprintContainers(running.Items, dockerImageDigest(ctx), logger)
 }
 
 func dockerImageDigest(ctx context.Context) func(imageID string) (string, error) {

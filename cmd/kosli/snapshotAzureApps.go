@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/kosli-dev/cli/internal/azure"
+	"github.com/kosli-dev/cli/internal/envreport"
 	"github.com/kosli-dev/cli/internal/filters"
 	"github.com/spf13/cobra"
 )
@@ -120,7 +121,6 @@ var getAzureAppsData = (*azure.AzureStaticCredentials).GetAzureAppsData
 type snapshotAzureAppsOptions struct {
 	azureStaticCredentials *azure.AzureStaticCredentials
 	appsFilter             *filters.ResourceFilterOptions
-	generic                bool
 }
 
 func newSnapshotAzureAppsCmd(out io.Writer) *cobra.Command {
@@ -170,7 +170,6 @@ func newSnapshotAzureAppsCmd(out io.Writer) *cobra.Command {
 		exclude:      filterFlag{name: "exclude", usage: azureExcludeFlag},
 		excludeRegex: filterFlag{name: "exclude-regex", usage: azureExcludeRegexFlag},
 	})
-	addGenericFlag(cmd, &o.generic)
 	addDryRunFlag(cmd)
 
 	err := RequireFlags(cmd, []string{
@@ -185,16 +184,16 @@ func newSnapshotAzureAppsCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *snapshotAzureAppsOptions) run(ctx context.Context, args []string) error {
-	if o.generic {
-		return o.runGeneric(ctx, args)
-	}
 	envName := args[0]
-	return newSnapshotReporter().report(ctx, envName, "azure-apps", func() (any, string, error) {
+	return newSnapshotReporter().reportGenericOrTyped(ctx, envName, "azure-apps", func() (snapshotReports, error) {
 		webAppsData, err := getAzureAppsData(o.azureStaticCredentials, ctx, o.appsFilter.Compile(), logger)
 		if err != nil {
-			return nil, "", err
+			return snapshotReports{}, err
 		}
-		reported := fmt.Sprintf("%d azure apps were reported to environment %s", len(webAppsData), envName)
-		return &azure.AzureAppsRequest{Artifacts: webAppsData}, reported, nil
+		return snapshotReports{
+			generic:  envreport.FullReport(azure.AzureWorkloads(webAppsData)),
+			typed:    &azure.AzureAppsRequest{Artifacts: webAppsData},
+			reported: fmt.Sprintf("%d azure apps were reported to environment %s", len(webAppsData), envName),
+		}, nil
 	})
 }

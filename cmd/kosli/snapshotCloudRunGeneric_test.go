@@ -3,38 +3,21 @@ package main
 import (
 	"context"
 	"fmt"
-	"io"
-	"testing"
 	"time"
 
 	"github.com/kosli-dev/cli/internal/cloudrun"
-	"github.com/stretchr/testify/require"
+	"github.com/kosli-dev/cli/internal/envreport"
+	"github.com/kosli-dev/cli/internal/filters"
 )
 
-func TestSnapshotCloudRunHasAHiddenGenericFlag(t *testing.T) {
-	previous := global
-	global = &GlobalOpts{}
-	t.Cleanup(func() { global = previous })
-	cmd := newSnapshotCloudRunCmd(io.Discard)
-
-	flag := cmd.Flags().Lookup("generic")
-
-	require.NotNil(t, flag)
-	require.True(t, flag.Hidden)
-	require.Equal(t, "false", flag.DefValue)
-}
-
-// The excluded service would be a third workload and a fourth artifact.
-func (suite *SnapshotCloudRunTestSuite) TestSnapshotCloudRunGenericCmd() {
+// The excluded service would be a fourth artifact.
+func (suite *SnapshotCloudRunTestSuite) TestSnapshotCloudRunGenericReport() {
 	envName := "snapshot-cloud-run-generic-only-env"
 	CreateEnv(global.Org, envName, "cloud-run", suite.T())
 	useAcmeCloudRun()
+	services, jobs := suite.selected("kosli-reporter")
+	sendGenericReport(suite.T(), envName, "cloud-run", envreport.FullReport(cloudrun.CloudRunWorkloads(services, jobs)))
 	runTestCmd(suite.T(), []cmdTestCase{
-		{
-			name:   "snapshot cloud-run --generic reports a workload per service and job the filters keep",
-			cmd:    fmt.Sprintf(`snapshot cloud-run %s --generic --exclude kosli-reporter --project acme --region europe-west1 %s`, envName, suite.defaultKosliArguments),
-			golden: "[2] workloads were reported to environment " + envName + "\n",
-		},
 		{
 			name:       "the snapshot holds one artifact per revision and job",
 			cmd:        fmt.Sprintf(`get snapshot %s --output json %s`, envName, suite.defaultKosliArguments),
@@ -45,8 +28,10 @@ func (suite *SnapshotCloudRunTestSuite) TestSnapshotCloudRunGenericCmd() {
 
 // The generic report of the services and jobs a typed report has just recorded has the
 // same revisions, images and digests, so the server records no second snapshot.
-func (suite *SnapshotCloudRunTestSuite) TestSnapshotCloudRunGenericCmdAfterTypedAddsNoSnapshot() {
-	envName := "snapshot-cloud-run-generic-after-typed-env"
+// sendGenericReport never falls back, so its success shows that the server takes the
+// generic route.
+func (suite *SnapshotCloudRunTestSuite) TestSnapshotCloudRunCmdAfterTypedAddsNoSnapshot() {
+	envName := "snapshot-cloud-run-after-typed-env"
 	CreateEnv(global.Org, envName, "cloud-run", suite.T())
 	unresolved := "docker.io/acme/cleanup:0.3.1"
 	useAcmeCloudRun(cloudrun.Job{
@@ -55,16 +40,19 @@ func (suite *SnapshotCloudRunTestSuite) TestSnapshotCloudRunGenericCmdAfterTyped
 		Digests:    map[string]string{unresolved: ""},
 		CreatedAt:  time.Date(2025, 11, 22, 3, 0, 0, 0, time.UTC),
 	})
+	services, jobs := suite.selected()
+	sendTypedReport(suite.T(), envName, "cloud-run", cloudrun.ToEnvRequest(services, jobs))
+	sendGenericReport(suite.T(), envName, "cloud-run", envreport.FullReport(cloudrun.CloudRunWorkloads(services, jobs)))
 	runTestCmd(suite.T(), []cmdTestCase{
 		{
-			name:   "snapshot cloud-run records the services and jobs",
+			name:   "snapshot cloud-run reports the same services and jobs",
 			cmd:    fmt.Sprintf(`snapshot cloud-run %s --project acme --region europe-west1 %s`, envName, suite.defaultKosliArguments),
 			golden: "[5] artifacts were reported to environment " + envName + "\n",
 		},
 		{
-			name:   "snapshot cloud-run --generic reports the same services and jobs",
-			cmd:    fmt.Sprintf(`snapshot cloud-run %s --generic --project acme --region europe-west1 %s`, envName, suite.defaultKosliArguments),
-			golden: "[4] workloads were reported to environment " + envName + "\n",
+			name:       "the typed report's snapshot holds all five artifacts",
+			cmd:        fmt.Sprintf(`get snapshot %s#1 --output json %s`, envName, suite.defaultKosliArguments),
+			goldenJson: []jsonCheck{{"artifacts", "length:5"}},
 		},
 		{
 			wantError: true,
@@ -74,6 +62,17 @@ func (suite *SnapshotCloudRunTestSuite) TestSnapshotCloudRunGenericCmdAfterTyped
 				envName + "#2'. len(snapshots) == 1. Indexes are 1-based\n",
 		},
 	})
+}
+
+// selected is the services and jobs the command reports when it excludes these names.
+func (suite *SnapshotCloudRunTestSuite) selected(exclude ...string) ([]cloudrun.Service, []cloudrun.Job) {
+	o := &snapshotCloudRunOptions{
+		project: "acme", region: "europe-west1",
+		resourceFilter: &filters.ResourceFilterOptions{ExcludeNames: exclude},
+	}
+	services, jobs, err := o.selected(context.Background())
+	suite.Require().NoError(err)
+	return services, jobs
 }
 
 // useAcmeCloudRun supplies a service with its traffic split over two revisions that

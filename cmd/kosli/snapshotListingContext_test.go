@@ -57,17 +57,10 @@ func TestSnapshotGKEListsPodsWithTheCommandsContext(t *testing.T) {
 // The Docker client refuses a cancelled context before it reaches the daemon,
 // so this needs none running.
 func TestSnapshotDockerCancelledFailsListingItsContainers(t *testing.T) {
-	for name, args := range map[string][]string{
-		"typed":   {"snapshot", "docker", "prod"},
-		"generic": {"snapshot", "docker", "prod", "--generic"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			cancelled, cancel := context.WithCancel(context.Background())
-			cancel()
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
 
-			err := executeSnapshotWith(t, cancelled, args...)
+	err := executeSnapshotWith(t, cancelled, "snapshot", "docker", "prod")
 
-			require.ErrorIs(t, err, context.Canceled)
-		})
-	}
+	require.ErrorIs(t, err, context.Canceled)
 }

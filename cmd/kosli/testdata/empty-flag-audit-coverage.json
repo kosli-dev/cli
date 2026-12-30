@@ -947,7 +947,6 @@
   "dry-run": "bool",
   "exclude": "stringSlice",
   "exclude-regex": "stringSlice",
-  "generic": "bool",
   "include": "stringSlice",
   "include-regex": "stringSlice",
   "zip": "bool"
@@ -956,7 +955,6 @@
   "dry-run": "bool",
   "exclude": "stringSlice",
   "exclude-regex": "stringSlice",
-  "generic": "bool",
   "include": "stringSlice",
   "include-regex": "stringSlice",
   "project": "string",
@@ -964,8 +962,7 @@
   "resolve-names": "bool"
  },
  "snapshot docker": {
-  "dry-run": "bool",
-  "generic": "bool"
+  "dry-run": "bool"
  },
  "snapshot ecs": {
   "aws-key-id": "string",

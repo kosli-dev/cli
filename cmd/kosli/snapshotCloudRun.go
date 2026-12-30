@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/kosli-dev/cli/internal/cloudrun"
+	"github.com/kosli-dev/cli/internal/envreport"
 	"github.com/kosli-dev/cli/internal/filters"
 	"github.com/spf13/cobra"
 )
@@ -101,7 +102,6 @@ type snapshotCloudRunOptions struct {
 	region         string
 	resolveNames   bool
 	resourceFilter *filters.ResourceFilterOptions
-	generic        bool
 }
 
 func newSnapshotCloudRunCmd(out io.Writer) *cobra.Command {
@@ -133,7 +133,6 @@ func newSnapshotCloudRunCmd(out io.Writer) *cobra.Command {
 		exclude:      filterFlag{name: "exclude", usage: cloudRunExcludeFlag},
 		excludeRegex: filterFlag{name: "exclude-regex", usage: cloudRunExcludeRegexFlag},
 	})
-	addGenericFlag(cmd, &o.generic)
 	addDryRunFlag(cmd)
 
 	if err := RequireFlags(cmd, []string{"project", "region"}); err != nil {
@@ -144,18 +143,18 @@ func newSnapshotCloudRunCmd(out io.Writer) *cobra.Command {
 }
 
 func (o *snapshotCloudRunOptions) run(ctx context.Context, args []string) error {
-	if o.generic {
-		return o.runGeneric(ctx, args)
-	}
 	envName := args[0]
-	return newSnapshotReporter().report(ctx, envName, "cloud-run", func() (any, string, error) {
+	return newSnapshotReporter().reportGenericOrTyped(ctx, envName, "cloud-run", func() (snapshotReports, error) {
 		services, jobs, err := o.selected(ctx)
 		if err != nil {
-			return nil, "", err
+			return snapshotReports{}, err
 		}
-		payload := cloudrun.ToEnvRequest(services, jobs)
-		reported := fmt.Sprintf("[%d] artifacts were reported to environment %s", len(payload.Artifacts), envName)
-		return payload, reported, nil
+		typed := cloudrun.ToEnvRequest(services, jobs)
+		return snapshotReports{
+			generic:  envreport.FullReport(cloudrun.CloudRunWorkloads(services, jobs)),
+			typed:    typed,
+			reported: fmt.Sprintf("[%d] artifacts were reported to environment %s", len(typed.Artifacts), envName),
+		}, nil
 	})
 }
 
