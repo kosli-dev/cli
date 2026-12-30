@@ -103,7 +103,6 @@ type snapshotPathsOptions struct {
 	pathSpecFile  string
 	watch         bool
 	watchDebounce time.Duration
-	generic       bool
 }
 
 func newSnapshotPathsCmd(out io.Writer) *cobra.Command {
@@ -131,7 +130,6 @@ func newSnapshotPathsCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().BoolVar(&o.watch, "watch", false, pathsWatchFlag)
 	cmd.Flags().DurationVar(&o.watchDebounce, "watch-debounce", defaultWatchDebounce, pathsWatchDebounceFlag)
 	addDryRunFlag(cmd)
-	addGenericFlag(cmd, &o.generic)
 
 	if err := RequireFlags(cmd, []string{"paths-file"}); err != nil {
 		logger.Error("failed to configure required flags: %v", err)
@@ -163,7 +161,7 @@ func (o *snapshotPathsOptions) runWith(ctx context.Context, reporter *snapshotRe
 		return err
 	}
 
-	report := pathsReport(ctx, reporter, envName, o.generic)
+	report := pathsReport(ctx, reporter, envName)
 	if o.watch {
 		source := &pathsSource{specFile: o.pathSpecFile, load: func() (watchedPaths, error) { return loadPaths(o.pathSpecFile, unmatched) }}
 		return watchPaths(ctx, paths, source, report, defaultWatchTiming(o.watchDebounce))

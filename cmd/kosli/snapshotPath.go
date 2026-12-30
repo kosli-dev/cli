@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"time"
 
 	"github.com/kosli-dev/cli/internal/envreport"
@@ -83,7 +84,6 @@ type snapshotPathOptions struct {
 	exclude       []string
 	watch         bool
 	watchDebounce time.Duration
-	generic       bool
 }
 
 func newSnapshotPathCmd(out io.Writer) *cobra.Command {
@@ -113,7 +113,6 @@ func newSnapshotPathCmd(out io.Writer) *cobra.Command {
 	cmd.Flags().BoolVar(&o.watch, "watch", false, pathsWatchFlag)
 	cmd.Flags().DurationVar(&o.watchDebounce, "watch-debounce", defaultWatchDebounce, pathsWatchDebounceFlag)
 	addDryRunFlag(cmd)
-	addGenericFlag(cmd, &o.generic)
 
 	if err := RequireFlags(cmd, []string{"path", "name"}); err != nil {
 		logger.Error("failed to configure required flags: %v", err)
@@ -146,7 +145,7 @@ func (o *snapshotPathOptions) runWith(ctx context.Context, reporter *snapshotRep
 		},
 	}
 
-	report := pathsReport(ctx, reporter, envName, o.generic)
+	report := pathsReport(ctx, reporter, envName)
 	if o.watch {
 		return watchPaths(ctx, watchedPaths{spec: ps}, nil, report, defaultWatchTiming(o.watchDebounce))
 	}
@@ -154,12 +153,9 @@ func (o *snapshotPathOptions) runWith(ctx context.Context, reporter *snapshotRep
 	return report(ps)
 }
 
-// pathsReport is a report of a spec's named paths to envName: a version 1
-// report when generic, otherwise one that can fall back to the typed route.
-func pathsReport(ctx context.Context, reporter *snapshotReporter, envName string, generic bool) func(*server.PathsSpec) error {
-	if generic {
-		return func(ps *server.PathsSpec) error { return reportArtifactsGeneric(ctx, reporter, ps, envName) }
-	}
+// pathsReport is reportArtifacts to envName as a function of the spec alone,
+// which a watch calls for each report.
+func pathsReport(ctx context.Context, reporter *snapshotReporter, envName string) func(*server.PathsSpec) error {
 	return func(ps *server.PathsSpec) error { return reportArtifacts(ctx, reporter, ps, envName) }
 }
 
@@ -177,4 +173,10 @@ func reportArtifacts(ctx context.Context, reporter *snapshotReporter, ps *server
 			reported: fmt.Sprintf("[%d] artifacts were reported to environment %s", len(artifacts), envName),
 		}, nil
 	})
+}
+
+// pathsWorkloads is the workloads of the spec's fingerprinted paths, as found
+// on this host from the current directory.
+func pathsWorkloads(ps *server.PathsSpec, artifacts []*server.ServerData) []envreport.Workload {
+	return server.PathsWorkloads(ps, artifacts, os.Hostname, os.Getwd)
 }

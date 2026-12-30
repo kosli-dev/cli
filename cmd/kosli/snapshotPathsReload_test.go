@@ -37,16 +37,16 @@ func pathsFileContent(dirs ...string) string {
 
 // startPathsFileWatch watches a paths file holding content and returns once
 // the first report was sent.
-func startPathsFileWatch(t *testing.T, generic bool, content string) *pathsFileWatch {
+func startPathsFileWatch(t *testing.T, content string) *pathsFileWatch {
 	t.Helper()
 	specFile := filepath.Join(t.TempDir(), "paths.yml")
 	require.NoError(t, os.WriteFile(specFile, []byte(content), 0o600))
-	return startWatchOnPathsFile(t, generic, specFile)
+	return startWatchOnPathsFile(t, specFile)
 }
 
 // startWatchOnPathsFile watches the existing paths file specFile and returns
 // once the first report was sent.
-func startWatchOnPathsFile(t *testing.T, generic bool, specFile string) *pathsFileWatch {
+func startWatchOnPathsFile(t *testing.T, specFile string) *pathsFileWatch {
 	t.Helper()
 	srv, fake := newFakeSnapshotServer(t)
 	reporter, _, _ := newTestSnapshotReporter(t, srv.URL, false)
@@ -56,7 +56,7 @@ func startWatchOnPathsFile(t *testing.T, generic bool, specFile string) *pathsFi
 		done:     make(chan error, 1),
 	}
 	w.ctx, w.stop = context.WithCancel(context.Background())
-	o := &snapshotPathsOptions{pathSpecFile: w.specFile, watch: true, generic: generic, watchDebounce: reloadDebounce}
+	o := &snapshotPathsOptions{pathSpecFile: w.specFile, watch: true, watchDebounce: reloadDebounce}
 	go func() {
 		w.done <- o.runWith(w.ctx, reporter, []string{"prod"})
 	}()
@@ -115,45 +115,35 @@ func (w *pathsFileWatch) requireNoReportAfter(sent int) {
 	require.Never(w.t, func() bool { return recordedCount(w.fake) > sent }, 4*reloadDebounce, 20*time.Millisecond)
 }
 
-func forTypedAndGeneric(t *testing.T, test func(t *testing.T, generic bool)) {
-	for _, generic := range []bool{false, true} {
-		t.Run(fmt.Sprintf("generic=%t", generic), func(t *testing.T) { test(t, generic) })
-	}
-}
-
 func TestSnapshotPathsWatchReportsAnArtifactAddedToThePathsFile(t *testing.T) {
-	forTypedAndGeneric(t, func(t *testing.T, generic bool) {
-		configDir, binDir := t.TempDir(), t.TempDir()
-		w := startPathsFileWatch(t, generic, pathsFileContent(configDir))
+	configDir, binDir := t.TempDir(), t.TempDir()
+	w := startPathsFileWatch(t, pathsFileContent(configDir))
 
-		w.eventually(
-			func() { w.write(pathsFileContent(configDir, binDir)) },
-			func() bool { return w.lastReportedArtifacts() == 2 },
-		)
+	w.eventually(
+		func() { w.write(pathsFileContent(configDir, binDir)) },
+		func() bool { return w.lastReportedArtifacts() == 2 },
+	)
 
-		sent := w.settle()
-		w.eventually(
-			func() { writeWatchedFile(t, binDir, "app") },
-			func() bool { return recordedCount(w.fake) > sent },
-		)
-		require.Equal(t, 2, w.lastReportedArtifacts())
-	})
+	sent := w.settle()
+	w.eventually(
+		func() { writeWatchedFile(t, binDir, "app") },
+		func() bool { return recordedCount(w.fake) > sent },
+	)
+	require.Equal(t, 2, w.lastReportedArtifacts())
 }
 
 func TestSnapshotPathsWatchDropsAnArtifactRemovedFromThePathsFile(t *testing.T) {
-	forTypedAndGeneric(t, func(t *testing.T, generic bool) {
-		configDir, binDir := t.TempDir(), t.TempDir()
-		w := startPathsFileWatch(t, generic, pathsFileContent(configDir, binDir))
+	configDir, binDir := t.TempDir(), t.TempDir()
+	w := startPathsFileWatch(t, pathsFileContent(configDir, binDir))
 
-		w.eventually(
-			func() { w.write(pathsFileContent(configDir)) },
-			func() bool { return w.lastReportedArtifacts() == 1 },
-		)
+	w.eventually(
+		func() { w.write(pathsFileContent(configDir)) },
+		func() bool { return w.lastReportedArtifacts() == 1 },
+	)
 
-		sent := w.settle()
-		writeWatchedFile(t, binDir, "app")
-		w.requireNoReportAfter(sent)
-	})
+	sent := w.settle()
+	writeWatchedFile(t, binDir, "app")
+	w.requireNoReportAfter(sent)
 }
 
 func TestSnapshotPathsWatchKeepsTheLastValidPathsFile(t *testing.T) {
@@ -167,44 +157,40 @@ func TestSnapshotPathsWatchKeepsTheLastValidPathsFile(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			forTypedAndGeneric(t, func(t *testing.T, generic bool) {
-				configDir := t.TempDir()
-				w := startPathsFileWatch(t, generic, pathsFileContent(configDir))
-				// A report after a change shows the watch is set up, so the edit below is seen.
-				w.eventually(
-					func() { writeWatchedFile(t, configDir, "app.conf") },
-					func() bool { return recordedCount(w.fake) >= 2 },
-				)
+			configDir := t.TempDir()
+			w := startPathsFileWatch(t, pathsFileContent(configDir))
+			// A report after a change shows the watch is set up, so the edit below is seen.
+			w.eventually(
+				func() { writeWatchedFile(t, configDir, "app.conf") },
+				func() bool { return recordedCount(w.fake) >= 2 },
+			)
 
-				sent := w.settle()
-				w.write(tc.content(configDir))
-				require.Eventually(t, func() bool { return recordedCount(w.fake) > sent }, 10*time.Second, 20*time.Millisecond)
-				require.Equal(t, 1, w.lastReportedArtifacts())
+			sent := w.settle()
+			w.write(tc.content(configDir))
+			require.Eventually(t, func() bool { return recordedCount(w.fake) > sent }, 10*time.Second, 20*time.Millisecond)
+			require.Equal(t, 1, w.lastReportedArtifacts())
 
-				sent = w.settle()
-				w.eventually(
-					func() { writeWatchedFile(t, configDir, "app.conf") },
-					func() bool { return recordedCount(w.fake) > sent },
-				)
-				require.Equal(t, 1, w.lastReportedArtifacts())
-			})
+			sent = w.settle()
+			w.eventually(
+				func() { writeWatchedFile(t, configDir, "app.conf") },
+				func() bool { return recordedCount(w.fake) > sent },
+			)
+			require.Equal(t, 1, w.lastReportedArtifacts())
 		})
 	}
 }
 
 func TestSnapshotPathsWatchDoesNotReportAChangeNextToThePathsFile(t *testing.T) {
-	forTypedAndGeneric(t, func(t *testing.T, generic bool) {
-		configDir := t.TempDir()
-		w := startPathsFileWatch(t, generic, pathsFileContent(configDir))
-		w.eventually(
-			func() { writeWatchedFile(t, configDir, "app.conf") },
-			func() bool { return recordedCount(w.fake) >= 2 },
-		)
+	configDir := t.TempDir()
+	w := startPathsFileWatch(t, pathsFileContent(configDir))
+	w.eventually(
+		func() { writeWatchedFile(t, configDir, "app.conf") },
+		func() bool { return recordedCount(w.fake) >= 2 },
+	)
 
-		sent := w.settle()
-		writeWatchedFile(t, filepath.Dir(w.specFile), "notes.txt")
-		w.requireNoReportAfter(sent)
-	})
+	sent := w.settle()
+	writeWatchedFile(t, filepath.Dir(w.specFile), "notes.txt")
+	w.requireNoReportAfter(sent)
 }
 
 // replaceSymlink points link at target the way a deployment does: by renaming a
@@ -242,66 +228,62 @@ func TestSnapshotPathsWatchReloadsAPathsFileBehindARepointedSymlink(t *testing.T
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			forTypedAndGeneric(t, func(t *testing.T, generic bool) {
-				configDir, binDir, dir := t.TempDir(), t.TempDir(), t.TempDir()
-				for version, content := range map[string]string{
-					"v1": pathsFileContent(configDir),
-					"v2": pathsFileContent(configDir, binDir),
-				} {
-					require.NoError(t, os.Mkdir(filepath.Join(dir, version), 0o700))
-					require.NoError(t, os.WriteFile(filepath.Join(dir, version, "paths.yml"), []byte(content), 0o600))
-				}
-				specFile, link, v2Target := tc.layout(t, dir)
-				w := startWatchOnPathsFile(t, generic, specFile)
+			configDir, binDir, dir := t.TempDir(), t.TempDir(), t.TempDir()
+			for version, content := range map[string]string{
+				"v1": pathsFileContent(configDir),
+				"v2": pathsFileContent(configDir, binDir),
+			} {
+				require.NoError(t, os.Mkdir(filepath.Join(dir, version), 0o700))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, version, "paths.yml"), []byte(content), 0o600))
+			}
+			specFile, link, v2Target := tc.layout(t, dir)
+			w := startWatchOnPathsFile(t, specFile)
 
-				w.eventually(
-					func() { replaceSymlink(t, v2Target, link) },
-					func() bool { return w.lastReportedArtifacts() == 2 },
-				)
+			w.eventually(
+				func() { replaceSymlink(t, v2Target, link) },
+				func() bool { return w.lastReportedArtifacts() == 2 },
+			)
 
-				// The watch has moved to the new target: an edit there is picked up.
-				w.eventually(
-					func() {
-						require.NoError(t, os.WriteFile(filepath.Join(dir, "v2", "paths.yml"), []byte(pathsFileContent(binDir)), 0o600))
-					},
-					func() bool { return w.lastReportedArtifacts() == 1 },
-				)
-			})
+			// The watch has moved to the new target: an edit there is picked up.
+			w.eventually(
+				func() {
+					require.NoError(t, os.WriteFile(filepath.Join(dir, "v2", "paths.yml"), []byte(pathsFileContent(binDir)), 0o600))
+				},
+				func() bool { return w.lastReportedArtifacts() == 1 },
+			)
 		})
 	}
 }
 
 func TestSnapshotPathsWatchTriesAnInvalidLinkTargetOnceUntilItIsSaved(t *testing.T) {
-	forTypedAndGeneric(t, func(t *testing.T, generic bool) {
-		configDir, binDir, dir := t.TempDir(), t.TempDir(), t.TempDir()
-		v1, v2 := filepath.Join(dir, "v1"), filepath.Join(dir, "v2")
-		for target, content := range map[string]string{
-			v1: pathsFileContent(configDir),
-			v2: "version: 1\nartifacts: [\n",
-		} {
-			require.NoError(t, os.Mkdir(target, 0o700))
-			require.NoError(t, os.WriteFile(filepath.Join(target, "paths.yml"), []byte(content), 0o600))
-		}
-		link := filepath.Join(dir, "paths.yml")
-		require.NoError(t, os.Symlink(filepath.Join(v1, "paths.yml"), link))
-		w := startWatchOnPathsFile(t, generic, link)
-		w.eventually(
-			func() { writeWatchedFile(t, configDir, "app.conf") },
-			func() bool { return recordedCount(w.fake) >= 2 },
-		)
+	configDir, binDir, dir := t.TempDir(), t.TempDir(), t.TempDir()
+	v1, v2 := filepath.Join(dir, "v1"), filepath.Join(dir, "v2")
+	for target, content := range map[string]string{
+		v1: pathsFileContent(configDir),
+		v2: "version: 1\nartifacts: [\n",
+	} {
+		require.NoError(t, os.Mkdir(target, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(target, "paths.yml"), []byte(content), 0o600))
+	}
+	link := filepath.Join(dir, "paths.yml")
+	require.NoError(t, os.Symlink(filepath.Join(v1, "paths.yml"), link))
+	w := startWatchOnPathsFile(t, link)
+	w.eventually(
+		func() { writeWatchedFile(t, configDir, "app.conf") },
+		func() bool { return recordedCount(w.fake) >= 2 },
+	)
 
-		sent := w.settle()
-		replaceSymlink(t, filepath.Join(v2, "paths.yml"), link)
-		require.Eventually(t, func() bool { return recordedCount(w.fake) > sent }, 10*time.Second, 20*time.Millisecond)
-		require.Equal(t, 1, w.lastReportedArtifacts())
+	sent := w.settle()
+	replaceSymlink(t, filepath.Join(v2, "paths.yml"), link)
+	require.Eventually(t, func() bool { return recordedCount(w.fake) > sent }, 10*time.Second, 20*time.Millisecond)
+	require.Equal(t, 1, w.lastReportedArtifacts())
 
-		sent = w.settle()
-		writeWatchedFile(t, dir, "notes.txt")
-		w.requireNoReportAfter(sent)
+	sent = w.settle()
+	writeWatchedFile(t, dir, "notes.txt")
+	w.requireNoReportAfter(sent)
 
-		require.NoError(t, os.WriteFile(filepath.Join(v2, "paths.yml"), []byte(pathsFileContent(configDir, binDir)), 0o600))
-		require.Eventually(t, func() bool { return w.lastReportedArtifacts() == 2 }, 10*time.Second, 20*time.Millisecond)
-	})
+	require.NoError(t, os.WriteFile(filepath.Join(v2, "paths.yml"), []byte(pathsFileContent(configDir, binDir)), 0o600))
+	require.Eventually(t, func() bool { return w.lastReportedArtifacts() == 2 }, 10*time.Second, 20*time.Millisecond)
 }
 
 // pathsSpecOf is a spec naming each of dirs as an artifact.

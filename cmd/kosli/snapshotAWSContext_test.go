@@ -27,9 +27,7 @@ func runWithMarkedContext(t *testing.T, ctx context.Context, args ...string) err
 func TestSnapshotLambdaAndS3CallAWSWithTheCommandsContext(t *testing.T) {
 	for name, args := range map[string][]string{
 		"lambda":                  {"snapshot", "lambda", "prod"},
-		"lambda generic":          {"snapshot", "lambda", "prod", "--generic"},
 		"s3":                      {"snapshot", "s3", "prod", "--bucket", "releases"},
-		"s3 generic":              {"snapshot", "s3", "prod", "--bucket", "releases", "--generic"},
 		"s3 from object metadata": {"snapshot", "s3", "prod", "--bucket", "releases", "--fingerprint-source", "metadata"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -56,17 +54,10 @@ func TestSnapshotLambdaAndS3CallAWSWithTheCommandsContext(t *testing.T) {
 // snapshot ecs is run on the real AWS client, with a context that is already
 // cancelled, which that client refuses before it sends anything.
 func TestSnapshotECSCancelledFailsBeforeAnythingIsSent(t *testing.T) {
-	for name, args := range map[string][]string{
-		"typed":   {"snapshot", "ecs", "prod"},
-		"generic": {"snapshot", "ecs", "prod", "--generic"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			cancelled, cancel := context.WithCancel(context.Background())
-			cancel()
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
 
-			err := runWithMarkedContext(t, cancelled, args...)
+	err := runWithMarkedContext(t, cancelled, "snapshot", "ecs", "prod")
 
-			require.ErrorContains(t, err, "context canceled")
-		})
-	}
+	require.ErrorContains(t, err, "context canceled")
 }

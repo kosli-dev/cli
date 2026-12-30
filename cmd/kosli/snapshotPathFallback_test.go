@@ -7,17 +7,31 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kosli-dev/cli/internal/envreport"
 	"github.com/kosli-dev/cli/internal/server"
 	"github.com/stretchr/testify/require"
 )
 
-// reportTypedPaths sends the spec's paths to envName by the typed route alone, at the
+// sendTypedPaths sends the spec's paths to envName by the typed route alone, at the
 // Kosli that global names.
-func reportTypedPaths(t *testing.T, envName string, spec *server.PathsSpec) {
+func sendTypedPaths(t *testing.T, envName string, spec *server.PathsSpec) {
+	t.Helper()
+	sendTypedReport(t, envName, "server", &server.ServerEnvRequest{Artifacts: fingerprintedPaths(t, spec)})
+}
+
+// sendGenericPaths sends the spec's paths to envName by the generic route alone, at
+// the Kosli that global names.
+func sendGenericPaths(t *testing.T, envName string, spec *server.PathsSpec) {
+	t.Helper()
+	sendGenericReport(t, envName, "server", envreport.FullReport(pathsWorkloads(spec, fingerprintedPaths(t, spec))))
+}
+
+// fingerprintedPaths is the artifact of each of the spec's paths.
+func fingerprintedPaths(t *testing.T, spec *server.PathsSpec) []*server.ServerData {
 	t.Helper()
 	artifacts, err := server.CreatePathsArtifactsData(spec, logger)
 	require.NoError(t, err)
-	sendTypedReport(t, envName, "server", &server.ServerEnvRequest{Artifacts: artifacts})
+	return artifacts
 }
 
 // An absolute path is reported in full without the current directory.
