@@ -14,7 +14,7 @@ import (
 // IsLoopbackHost reports whether hostname names this machine: localhost or a
 // loopback IP address.
 func IsLoopbackHost(hostname string) bool {
-	if strings.EqualFold(hostname, "localhost") {
+	if LowerHost(hostname) == "localhost" {
 		return true
 	}
 	ip := net.ParseIP(hostname)

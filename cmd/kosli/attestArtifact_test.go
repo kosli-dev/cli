@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kosli-dev/cli/internal/requests"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
@@ -372,6 +373,13 @@ func TestAttestArtifactFailOnAttestErrorByStatus(t *testing.T) {
 		t.Cleanup(server.Close)
 		return server.URL
 	}
+	redirectingTo := func(target string) string {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, target+r.URL.Path, http.StatusMovedPermanently)
+		}))
+		t.Cleanup(server.Close)
+		return server.URL
+	}
 	out := filepath.Join(t.TempDir(), "out.bin")
 	args := "--artifact-type file --name cli --commit HEAD --build-url http://www.example.com --commit-url http://www.example.com --flow attest-artifact --trail test-123 --repo-root ../.. --max-api-retries 0 --org docs-cmd-test-user --api-token secret-token --fail-on-attest-error=false"
 
@@ -403,8 +411,19 @@ func TestAttestArtifactFailOnAttestErrorByStatus(t *testing.T) {
 			cmd:         fmt.Sprintf("attest artifact %s %s --host %s -- cp testdata/file1 %s", out, args, kosliAnswering(http.StatusNotFound), out),
 			goldenRegex: `Error: status 404 from the stub`,
 		},
+		{
+			wantError:   true,
+			name:        "still fails on a token refused after a redirect to another address",
+			cmd:         fmt.Sprintf("attest artifact %s %s --host %s -- cp testdata/file1 %s", out, args, redirectingTo(kosliAnswering(http.StatusUnauthorized)), out),
+			goldenRegex: `Error: redirect from http://127\.0\.0\.1:\d+ to http://127\.0\.0\.1:\d+ was followed without your credentials`,
+		},
 	}
 	runTestCmd(t, tests)
+}
+
+func TestIsSetupErrorCountsARefusedRedirect(t *testing.T) {
+	refused := fmt.Errorf("attesting: %w", &requests.CrossOriginRedirectError{From: "https://app.kosli.com", To: "http://app.kosli.com"})
+	require.True(t, isSetupError(refused), "a redirect from https onto plain http is refused every time, so it must not be softened to a warning")
 }
 
 // fakeKosliHost records what each attestation request carried.

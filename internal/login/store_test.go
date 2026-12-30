@@ -59,6 +59,17 @@ func TestAPortOrASchemeMakesADifferentHost(t *testing.T) {
 	}
 }
 
+func TestALookAlikeCapitalLetterMakesADifferentHost(t *testing.T) {
+	keyring.MockInit()
+	require.NoError(t, Save("https://app.kosli.com", aLogin()))
+	require.NoError(t, Save("app.kosli.com", aLogin()))
+
+	for _, host := range []string{"https://app.kosl\u0130.com", "app.kosl\u0130.com"} {
+		_, err := Load(host)
+		require.ErrorIs(t, err, ErrNotLoggedIn, host)
+	}
+}
+
 func TestLoadWithNothingStored(t *testing.T) {
 	keyring.MockInit()
 

@@ -109,6 +109,7 @@ func TestSameHost(t *testing.T) {
 		{"http://localhost:8001", "http://localhost:8002/api", false},
 		{"https://app.kosli.com", "http://app.kosli.com/api", false},
 		{"https://app.kosli.com", "https://app.us.kosli.com/api", false},
+		{"https://app.kosli.com", "https://app.\u212Aosli.com/api", false},
 		{"https://app.kosli.com", "https://bucket.s3.amazonaws.com/app.kosli.com", false},
 	} {
 		t.Run(tt.a+" vs "+tt.b, func(t *testing.T) {

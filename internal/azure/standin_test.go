@@ -37,6 +37,8 @@ type azureStandin struct {
 	sites []map[string]any
 	// zips holds the package Kudu serves at each host.
 	zips map[string][]byte
+	// zipRedirect, when set, is where Kudu redirects a package download.
+	zipRedirect string
 	// dockerLogs and dockerLogZips hold what Resource Manager answers for each
 	// site's docker log, as text and as an archive.
 	dockerLogs    map[string][]byte
@@ -129,6 +131,10 @@ func (s *azureStandin) serve(w http.ResponseWriter, r *http.Request) {
 	case "/api/zip/site/wwwroot/":
 		if r.Header.Get("Authorization") != "Bearer "+standinToken {
 			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if s.zipRedirect != "" && r.URL.RawQuery == "" {
+			http.Redirect(w, r, s.zipRedirect, http.StatusFound)
 			return
 		}
 		pkg, ok := s.zips[r.Host]

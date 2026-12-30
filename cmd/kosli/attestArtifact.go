@@ -454,10 +454,16 @@ func (o *attestArtifactOptions) attestTo(ctx context.Context, host, token string
 }
 
 // isSetupError reports a 4xx response other than 429, such as an invalid token
-// or an unknown flow: a mistake that persists until fixed, not an outage.
+// or an unknown flow, or a redirect that was refused or took the request on
+// without its token: a mistake that persists until fixed, not an outage.
 // Responses the client retries (5xx, 429, 409) arrive as a plain error once
 // it gives up, so they are not APIErrors here.
 func isSetupError(err error) bool {
+	var redirected *requests.RedirectedWithoutCredentialsError
+	var refused *requests.CrossOriginRedirectError
+	if errors.As(err, &redirected) || errors.As(err, &refused) {
+		return true
+	}
 	var apiErr *requests.APIError
 	if !errors.As(err, &apiErr) {
 		return false

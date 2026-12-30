@@ -26,6 +26,7 @@ func TestIsSonarCloudHost(t *testing.T) {
 		{"localhost:9000", false},
 		{"notsonarcloud.io", false},       // must not match by accident
 		{"sonarcloud.io.evil.com", false}, // suffix-spoof must be rejected
+		{"sonarcloud.\u0130o", false},
 	}
 	for _, c := range cases {
 		if got := isSonarCloudHost(c.host); got != c.want {
@@ -47,6 +48,7 @@ func TestSonarRedirectPolicy(t *testing.T) {
 		{"subdomain of the configured host", "https://sonar.example.com/x", "https://api.sonar.example.com/x", "cross-host redirect"},
 		{"different port", "https://sonar.example.com/x", "https://sonar.example.com:8443/x", "cross-host redirect"},
 		{"https to http downgrade", "https://sonar.example.com/x", "http://sonar.example.com/x", "https to http"},
+		{"hostname with a look-alike capital letter", "https://ci.example.com/x", "https://c\u0130.example.com/x", "cross-host redirect"},
 		{"hostname differs only by case", "https://sonar.example.com/x", "https://SONAR.Example.com/y", ""},
 		{"explicit default https port added", "https://sonar.example.com/x", "https://sonar.example.com:443/x", ""},
 		{"explicit default http port dropped", "http://sonar.example.com:80/x", "http://sonar.example.com/x", ""},

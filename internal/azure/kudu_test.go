@@ -2,12 +2,15 @@ package azure
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	armappservice "github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/appservice/armappservice/v2"
 	"github.com/kosli-dev/cli/internal/logger"
+	"github.com/kosli-dev/cli/internal/requests"
 	"github.com/stretchr/testify/require"
 )
 
@@ -197,6 +200,7 @@ func TestTrustedKuduHostRefusesAnyOtherHost(t *testing.T) {
 		{"public", "myapp-a1b2.scm.east.us.azurewebsites.net"},
 		{"public", "myappx-a1b2.scm.eastus-01.azurewebsites.net"},
 		{"public", "myapp.scm.myase.p.azurewebsites.net"},
+		{"public", "myapp.scm.azurewebs\u0130tes.net"},
 		{"china", "myapp.scm.azurewebsites.net"},
 		{"usgov", "myapp.scm.azurewebsites.net"},
 	} {
@@ -205,6 +209,10 @@ func TestTrustedKuduHostRefusesAnyOtherHost(t *testing.T) {
 			require.EqualError(t, err, "app [myapp] lists Kudu host ["+tc.host+"], which is not its own App Service SCM host in the ["+tc.cloud+"] Azure cloud, so its package is not downloaded and no token is sent there. Set --azure-resource-manager-url to trust the host names your Resource Manager lists")
 		})
 	}
+}
+
+func TestTrustedKuduHostRefusesTheSCMHostOfALookAlikeAppName(t *testing.T) {
+	require.Error(t, checkKuduHost("public", "myap\u0130", "myapi.scm.azurewebsites.net"))
 }
 
 func TestFingerprintZipServiceRefusesAnUntrustedKuduHostBeforeAskingForAToken(t *testing.T) {
@@ -220,4 +228,75 @@ func TestFingerprintZipServiceRefusesAnUntrustedKuduHostBeforeAskingForAToken(t 
 
 	require.ErrorContains(t, err, "lists Kudu host [attacker.example]")
 	require.Empty(t, standin.received(), "nothing may be requested for an untrusted host")
+}
+
+func TestKuduDownloadSendsNoTokenToARedirectOffItsOrigin(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		server func(http.Handler) *httptest.Server
+	}{
+		{"another port", httptest.NewTLSServer},
+		{"plain http", httptest.NewServer},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var received []string
+			elsewhere := tc.server(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				received = append(received, r.Header.Get("Authorization"))
+			}))
+			t.Cleanup(elsewhere.Close)
+			standin, creds := standinWithZipApps(t)
+			standin.zipRedirect = elsewhere.URL + "/api/zip/site/wwwroot/"
+			client, err := creds.newAzureClient(standin.srv.Client())
+			require.NoError(t, err)
+			site := siteWithHostNames("myapp", map[string]armappservice.HostType{standin.host(): armappservice.HostTypeRepository})
+
+			_, err = client.fingerprintZipService(context.Background(), site, logger.NewStandardLogger())
+
+			require.Empty(t, received, "nothing may be requested off the Kudu host's origin")
+			var refused *requests.CrossOriginRedirectError
+			require.ErrorAs(t, err, &refused)
+		})
+	}
+}
+
+func TestKuduClientWithNoTransportRefusesARedirectOffItsOrigin(t *testing.T) {
+	var received []string
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received = append(received, r.Header.Get("Authorization"))
+	}))
+	t.Cleanup(elsewhere.Close)
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL+"/api/zip/site/wwwroot/", http.StatusFound)
+	}))
+	t.Cleanup(origin.Close)
+	req, err := http.NewRequest("GET", origin.URL+"/api/zip/site/wwwroot/", nil)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer token")
+
+	_, err = kuduClient(nil).Do(req)
+
+	require.Empty(t, received, "nothing may be requested off the Kudu host's origin")
+	var refused *requests.CrossOriginRedirectError
+	require.ErrorAs(t, err, &refused)
+}
+
+func TestKuduDownloadFollowsARedirectOnItsOrigin(t *testing.T) {
+	standin, creds := standinWithZipApps(t)
+	standin.zipRedirect = standin.srv.URL + "/api/zip/site/wwwroot/?moved"
+	client, err := creds.newAzureClient(standin.srv.Client())
+	require.NoError(t, err)
+	site := siteWithHostNames("myapp", map[string]armappservice.HostType{standin.host(): armappservice.HostTypeRepository})
+
+	appData, err := client.fingerprintZipService(context.Background(), site, logger.NewStandardLogger())
+
+	require.NoError(t, err)
+	require.Regexp(t, `^[0-9a-f]{64}$`, appData.Digests["myapp"])
+	var downloads int
+	for _, r := range standin.received() {
+		if r.Path == "/api/zip/site/wwwroot/" {
+			downloads++
+			require.Equal(t, "Bearer "+standinToken, r.Authorization)
+		}
+	}
+	require.Equal(t, 2, downloads, "the download is redirected once")
 }
