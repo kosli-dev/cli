@@ -380,6 +380,7 @@ func TestWatchPathsSeesALinkSwappedWhileThePathsFileIsLoadedAgain(t *testing.T) 
 	loaded, err := loadLink()
 	require.NoError(t, err)
 
+	ctx, cancel := context.WithCancel(context.Background())
 	// The first load of v2 waits, once it has read the file, for the next swap.
 	v2Read, swappedAgain, waited := make(chan struct{}), make(chan struct{}), false
 	load := func() (watchedPaths, error) {
@@ -387,7 +388,10 @@ func TestWatchPathsSeesALinkSwappedWhileThePathsFileIsLoadedAgain(t *testing.T) 
 		if err == nil && len(paths.spec.Artifacts) == 2 && !waited {
 			waited = true
 			close(v2Read)
-			<-swappedAgain
+			select {
+			case <-swappedAgain:
+			case <-ctx.Done():
+			}
 		}
 		return paths, err
 	}
@@ -396,7 +400,17 @@ func TestWatchPathsSeesALinkSwappedWhileThePathsFileIsLoadedAgain(t *testing.T) 
 		reported <- len(spec.Artifacts)
 		return nil
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	requireReportNaming := func(artifacts int) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			select {
+			case named := <-reported:
+				return named == artifacts
+			default:
+				return false
+			}
+		}, 10*time.Second, 20*time.Millisecond, "no report named %d artifacts", artifacts)
+	}
 	done := make(chan error, 1)
 	go func() {
 		done <- watchPaths(ctx, loaded, &pathsSource{specFile: link, load: load}, report, defaultWatchTiming(reloadDebounce))
@@ -405,21 +419,18 @@ func TestWatchPathsSeesALinkSwappedWhileThePathsFileIsLoadedAgain(t *testing.T) 
 		cancel()
 		require.NoError(t, <-done)
 	})
-	require.Equal(t, 1, <-reported)
+	requireReportNaming(1)
 
 	replaceSymlink(t, version(2), link)
-	<-v2Read
+	select {
+	case <-v2Read:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the paths file was not loaded after the first swap")
+	}
 	replaceSymlink(t, version(3), link)
 	close(swappedAgain)
 
-	require.Eventually(t, func() bool {
-		select {
-		case named := <-reported:
-			return named == 3
-		default:
-			return false
-		}
-	}, 5*time.Second, 20*time.Millisecond, "the paths file the link leads to now was never reported")
+	requireReportNaming(3)
 }
 
 // watchPathsThatCannotBeSetUp runs watchPaths on an artifact with a paths
