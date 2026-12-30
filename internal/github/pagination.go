@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kosli-dev/cli/internal/requests"
 	"github.com/shurcooL/graphql"
 )
 
@@ -85,8 +86,8 @@ func (c *GithubConfig) retry(ctx context.Context, attempt func() error) error {
 				return errors.Join(err, waitErr)
 			}
 		}
-		if err = attempt(); err == nil {
-			return nil
+		if err = attempt(); err == nil || requests.IsCrossOriginRedirectError(err) {
+			return err
 		}
 	}
 	return err

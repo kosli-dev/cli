@@ -12,6 +12,7 @@ import (
 
 	jira "github.com/andygrunwald/go-jira"
 	"github.com/kosli-dev/cli/internal/logger"
+	"github.com/kosli-dev/cli/internal/requests"
 )
 
 // LookupStatus records what a lookup established, which IssueExists cannot: Jira answers
@@ -77,6 +78,8 @@ func (jc *JiraConfig) NewJiraClient() (*jira.Client, error) {
 	} else {
 		return nil, fmt.Errorf("either (username and API token) or personal access token must be provided to create a jira client")
 	}
+
+	httpClient.CheckRedirect = requests.CheckCredentialRedirect
 
 	jiraClient, err := jira.NewClient(httpClient, jc.BaseURL)
 	if err != nil {

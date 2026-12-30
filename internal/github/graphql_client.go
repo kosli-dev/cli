@@ -17,10 +17,11 @@ func (c *GithubConfig) newGraphQLClient(ctx context.Context) (*graphql.Client, e
 	if err != nil {
 		return nil, err
 	}
-	httpClient := &http.Client{Transport: &nullFieldErrorTransport{
-		base:  ghClient.Client().Transport,
+	httpClient := ghClient.Client()
+	httpClient.Transport = &nullFieldErrorTransport{
+		base:  httpClient.Transport,
 		debug: c.debugOut(),
-	}}
+	}
 	return graphql.NewClient(graphqlEndpoint(c.BaseURL), httpClient), nil
 }
 

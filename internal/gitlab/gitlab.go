@@ -2,10 +2,14 @@ package gitlab
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"time"
 
+	retryablehttp "github.com/hashicorp/go-retryablehttp"
+	"github.com/kosli-dev/cli/internal/requests"
 	"github.com/kosli-dev/cli/internal/types"
 	gitlab "gitlab.com/gitlab-org/api/client-go"
 )
@@ -19,7 +23,7 @@ type GitlabConfig struct {
 
 // GetClientOptFns creates a list of ClientOptionFunc
 func (c *GitlabConfig) GetClientOptFns() []gitlab.ClientOptionFunc {
-	clientOptFns := []gitlab.ClientOptionFunc{}
+	clientOptFns := []gitlab.ClientOptionFunc{gitlab.WithCustomRetry(checkRetry)}
 	if c.BaseURL != "" {
 		clientOptFns = append(clientOptFns, gitlab.WithBaseURL(c.BaseURL))
 	}
@@ -32,7 +36,19 @@ func (c *GitlabConfig) NewGitlabClientFromToken() (*gitlab.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	client.HTTPClient().CheckRedirect = requests.CheckCredentialRedirect
 	return client, nil
+}
+
+// checkRetry declines to retry a refused redirect, an unknown host or an
+// https URL answered in http, which fail the same way every time.
+func checkRetry(ctx context.Context, resp *http.Response, err error) (bool, error) {
+	var dnsErr *net.DNSError
+	if requests.IsCrossOriginRedirectError(err) || errors.Is(err, http.ErrSchemeMismatch) ||
+		(errors.As(err, &dnsErr) && dnsErr.IsNotFound) {
+		return false, err
+	}
+	return retryablehttp.DefaultRetryPolicy(ctx, resp, err)
 }
 
 // projectID returns a project ID that can be
