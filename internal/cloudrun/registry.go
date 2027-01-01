@@ -311,11 +311,20 @@ func splitDigestPinnedAR(image string) (digestPinnedRefParts, error) {
 	if idx < 0 {
 		return digestPinnedRefParts{}, fmt.Errorf("image %q is not digest-pinned", image)
 	}
-	host, path, _ := strings.Cut(image[:idx], "/")
+	host, path, _ := strings.Cut(untagged(image[:idx]), "/")
 	img, err := artifactRegistryRepoFor(host, path)
 	if err != nil {
 		return digestPinnedRefParts{}, err
 	}
 	// image[idx+1:] strips "@", leaving "sha256:<hex>".
 	return digestPinnedRefParts{arImage: img, digest: image[idx+1:]}, nil
+}
+
+// untagged drops the tag from an image reference that has no digest. A colon
+// before the last "/" is a registry port, not a tag.
+func untagged(ref string) string {
+	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
+		return ref[:i]
+	}
+	return ref
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"cloud.google.com/go/run/apiv2/runpb"
 	"github.com/kosli-dev/cli/internal/requests"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
@@ -211,4 +212,27 @@ func TestLatestTag_NonGCPRegistrySendsNoRequest(t *testing.T) {
 
 	require.Error(t, err)
 	require.Empty(t, registry.requested)
+}
+
+func TestListJobs_ImagesOfOneDigestShareItsLongestTag(t *testing.T) {
+	const image = "europe-west1-docker.pkg.dev/proj/repo/img"
+	registry := &fakeRegistry{responses: map[string]fakeResponse{
+		"artifactregistry.googleapis.com/v1/projects/proj/locations/europe-west1/repositories/repo/dockerImages/img@sha256:" + testHex: {
+			status: http.StatusOK, body: `{"tags":["v1","release-1"]}`,
+		},
+	}}
+	c := &Client{
+		api: &fakeAPI{jobs: []*runpb.Job{
+			jobWithContainers("job1", nil, image+":v1@sha256:"+testHex, image+"@sha256:"+testHex),
+		}},
+		tagResolver: &gcpArtifactRegistryTagResolver{tokens: staticToken(), client: newFakeRegistryClient(t, registry), log: newDiscardLogger(t)},
+		log:         newDiscardLogger(t),
+	}
+
+	jobs, err := c.ListJobs(context.Background(), "p", "r")
+
+	require.NoError(t, err)
+	require.Len(t, jobs, 1)
+	require.Equal(t, map[string]string{image + ":release-1": testHex}, jobs[0].Digests)
+	require.Equal(t, []Container{{Image: image + ":release-1"}, {Image: image + ":release-1"}}, jobs[0].Containers)
 }

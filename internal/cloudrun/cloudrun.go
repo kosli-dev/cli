@@ -278,8 +278,9 @@ func (c *Client) resolveTagPinnedDigests(ctx context.Context, digests map[string
 // resolveNamesForDigestPinned walks the digests map and, for each entry
 // whose image string is digest-pinned (contains "@sha256:"), asks the tag
 // resolver for a tag pointing at the digest. On success the digest-pinned
-// key is replaced with a tag-pinned key ("image:<tag>"); the hex value
-// (the digest) is preserved. Failures are logged at debug level and leave
+// key is replaced with a tag-pinned key ("image:<tag>"), where <tag> also
+// replaces any tag written before the digest; the hex value (the digest) is
+// preserved. Failures are logged at debug level and leave
 // the entry untouched — never fatal. It returns the tag-pinned key of each
 // digest-pinned one it replaced.
 //
@@ -300,7 +301,7 @@ func (c *Client) resolveNamesForDigestPinned(ctx context.Context, digests map[st
 			c.log.Debug("tag resolution failed for %q: %v", image, err)
 			continue
 		}
-		tagPinned := image[:idx] + ":" + tag
+		tagPinned := untagged(image[:idx]) + ":" + tag
 		delete(digests, image)
 		digests[tagPinned] = hex
 		renamed[image] = tagPinned
