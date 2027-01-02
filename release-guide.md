@@ -87,6 +87,11 @@ Creates a trail on the `cli-release` flow with the release version as the trail 
 
 Verifies the "never alone" policy — ensures commits had peer review.
 
+It reads the `never-alone-data` attestation that each commit's `Main` run sends to the `cli` flow. A commit without one, for example because its run was cancelled early, makes `never-alone-trail` non-compliant, but the release is still published.
+
+- **Before the release:** re-run the commit's `Main` run.
+- **After the release:** `bin/never_alone/add_pr_to_release.sh -r <release> -c <commit>` adds the missing evidence, one commit at a time. It needs `KOSLI_ORG=kosli-public`, a `KOSLI_API_TOKEN` that can write to it, and an authenticated `gh`. The script is rarely used, so check the result in Kosli.
+
 ### 4. Test
 
 Full test suite (same as the `main` pipeline): lint, integration tests, Snyk code and dependency scans.

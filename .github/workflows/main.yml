@@ -7,8 +7,10 @@ on:
   pull_request_target:
     types: [opened, synchronize, reopened]
 
+# Every commit on main has its own Kosli trail, so a later merge must not cancel its run.
+# Elsewhere a new push replaces the run before it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.sha) || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -197,7 +199,7 @@ jobs:
         docker-build,
         docker
       ]
-    # Not on a cancelled run: a newer commit replaces it, and the test job fails in it.
+    # Not on a cancelled run: someone stopped it, and the test job fails in it.
     if: ${{ !cancelled() && contains(join(needs.*.result, ','), 'failure') && github.ref == 'refs/heads/main' }}
     steps:
       - name: Harden Runner
