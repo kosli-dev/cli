@@ -216,6 +216,20 @@ func TestSplitDigestPinnedAR_GCRHosts(t *testing.T) {
 	}
 }
 
+func TestSplitDigestPinnedAR_TagBeforeDigestIsDropped(t *testing.T) {
+	for image, want := range map[string]arImage{
+		"europe-west1-docker.pkg.dev/proj/repo/img:v1@sha256:abc":      {project: "proj", location: "europe-west1", repo: "repo", image: "img"},
+		"europe-west1-docker.pkg.dev/proj/repo/team/img:v1@sha256:abc": {project: "proj", location: "europe-west1", repo: "repo", image: "team/img"},
+		"eu.gcr.io/proj/team/img:v1@sha256:abc":                        {project: "proj", location: "europe", repo: "eu.gcr.io", image: "team/img"},
+	} {
+		t.Run(image, func(t *testing.T) {
+			parts, err := splitDigestPinnedAR(image)
+			require.NoError(t, err)
+			require.Equal(t, digestPinnedRefParts{arImage: want, digest: "sha256:abc"}, parts)
+		})
+	}
+}
+
 func TestSplitDigestPinnedAR_NonARHostRejected(t *testing.T) {
 	_, err := splitDigestPinnedAR("docker.io/proj/repo/img@sha256:abc")
 	require.Error(t, err)
@@ -295,6 +309,24 @@ func TestResolveNamesForDigestPinned_RewritesDigestToTag(t *testing.T) {
 	require.Equal(t, map[string]string{
 		"europe-west1-docker.pkg.dev/proj/repo/img:v1.0.0": "abc",
 	}, digests, "digest-pinned key must be replaced by tag-pinned key; hex value preserved")
+}
+
+func TestResolveNamesForDigestPinned_ReplacesTagBeforeDigest(t *testing.T) {
+	for image, want := range map[string]string{
+		"europe-west1-docker.pkg.dev/proj/repo/img:v1@sha256:abc": "europe-west1-docker.pkg.dev/proj/repo/img:v1.0.0",
+		"localhost:5000/img:v1@sha256:abc":                        "localhost:5000/img:v1.0.0",
+		"localhost:5000/img@sha256:abc":                           "localhost:5000/img:v1.0.0",
+	} {
+		t.Run(image, func(t *testing.T) {
+			digests := map[string]string{image: "abc"}
+
+			c := &Client{tagResolver: &fakeTagResolver{tags: map[string]string{image: "v1.0.0"}}}
+			renamed := c.resolveNamesForDigestPinned(context.Background(), digests)
+
+			require.Equal(t, map[string]string{want: "abc"}, digests)
+			require.Equal(t, map[string]string{image: want}, renamed)
+		})
+	}
 }
 
 func TestResolveNamesForDigestPinned_LeavesTagPinnedAlone(t *testing.T) {
