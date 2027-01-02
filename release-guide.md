@@ -89,8 +89,8 @@ Verifies the "never alone" policy — ensures commits had peer review.
 
 It reads the `never-alone-data` attestation that each commit's `Main` run sends to the `cli` flow. A commit without one, for example because its run was cancelled early, makes `never-alone-trail` non-compliant, but the release is still published.
 
-- **Before the release:** re-run the commit's `Main` run.
-- **After the release:** `bin/never_alone/add_pr_to_release.sh -r <release> -c <commit>` adds the missing evidence, one commit at a time. It needs `KOSLI_ORG=kosli-public`, a `KOSLI_API_TOKEN` that can write to it, and an authenticated `gh`. The script is rarely used, so check the result in Kosli.
+- **Before the release:** re-run the commit's `Main` run. GitHub allows this for 30 days after the original run.
+- **After the release:** `bin/never_alone/add_pr_to_release.sh -r <release> -c <commit>` adds the missing evidence, one commit at a time. It needs the `kosli` CLI, `jq`, an authenticated `gh`, `KOSLI_ORG=kosli-public` and a `KOSLI_API_TOKEN` that can write to it. It adds nothing for a commit without a pull request, and the script is rarely used, so check the result in Kosli.
 
 ### 4. Test
 
